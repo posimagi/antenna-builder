@@ -1,0 +1,28 @@
+# NEC-5 is licensed software from LLNL. Never commit the engine, its source, or its manuals.
+NEC5*.exe
+NEC5*.pdf
+NEC-5*.pdf
+NEC5CL_x13*/
+Nec*.f
+NEC*.F
+SOMG*.f
+SOM*.F
+
+# Engine working files
+*.NEX
+*.OUT
+SOMMPD*
+EZParam.txt
+
+# Build / environment
+node_modules/
+dist/
+out/
+.venv/
+__pycache__/
+*.pyc
+target/
+.vscode/
+
+# Local config with machine-specific engine paths
+*.local.json
