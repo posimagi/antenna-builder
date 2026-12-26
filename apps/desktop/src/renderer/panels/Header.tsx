@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Project } from "@app/core";
-import { BANDS, bandOf, groundOf, SOILS } from "@app/parts";
+import { bandMenu, bandOf, groundOf, SOILS } from "@app/parts";
 import { beginGesture, changeSettings, edit, endGesture, isUnsaved, openDialog, openProject, redo, saveProject, setBand, undo, useApp } from "../store.ts";
 import { swrText } from "../diagram/Diagram.tsx";
 import { summarize } from "../charts/scale.ts";
@@ -16,9 +16,13 @@ export function NumberInput({ label, value, min, max, put }: { label: string; va
     onKeyDown={(e) => { if (e.key === "Enter") done(); if (e.key === "Escape") { setDraft(null); e.stopPropagation(); } }} /></label>;
 }
 
+export function BandOptions({ leaveOut }: { leaveOut?: string[] }) {
+  const region = useApp((s) => s.settings.region);
+  return <>{bandMenu(region, [], leaveOut).map((g) => <optgroup key={g.label} label={g.label}>{g.bands.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</optgroup>)}</>;
+}
+
 export function Header() {
   const s = useApp(), soil = SOILS.find((x) => x.id === s.project.site.soil), unsaved = isUnsaved(s);
-  const spare = BANDS.filter((b) => !s.project.bands.includes(b.id));
   return (
     <header>
       <div className="row">
@@ -28,6 +32,7 @@ export function Header() {
         <div className="group"><button disabled={!s.past.length && !s.gesture} onClick={undo} title="Ctrl+Z">Undo</button><button disabled={!s.future.length} onClick={redo} title="Ctrl+Y">Redo</button></div>
         <span className="grow" />
         <label>Units <select value={s.settings.units} onChange={(e) => void changeSettings({ units: e.target.value as "metric" | "feet" })}><option value="metric">Metric</option><option value="feet">Feet</option></select></label>
+        <label title="Which bands to choose from, and where each mode is used">Band plan <select value={s.settings.region} onChange={(e) => void changeSettings({ region: e.target.value as "us" })}><option value="us">US</option><option value="global">Global</option></select></label>
         <label>Theme <select value={s.settings.theme} onChange={(e) => void changeSettings({ theme: e.target.value as "system" })}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
         <button onClick={() => openDialog("about")}>About</button>
         <button onClick={() => openDialog("deck")} disabled={!s.compiled.ok}>Engine input</button>
@@ -41,7 +46,7 @@ export function Header() {
             return <span key={id} className={`band ${id === s.band ? "on" : ""}`}><button aria-pressed={id === s.band} onClick={() => setBand(id)}>{bandOf(id).label}{best && <small>SWR {swrText(best.best.swr)}</small>}</button>
               {s.project.bands.length > 1 && <button className="x" aria-label={`Remove ${bandOf(id).label}`} title="Remove band" onClick={() => edit((p) => ({ ...p, bands: p.bands.filter((b) => b !== id) }))}>×</button>}</span>;
           })}
-          <select aria-label="Add a band" value="" onChange={(e) => { const id = e.target.value; edit((p) => ({ ...p, bands: [...p.bands, id] })); setBand(id); }}><option value="">Add band…</option>{spare.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</select>
+          <select aria-label="Add a band" value="" onChange={(e) => { const id = e.target.value; edit((p) => ({ ...p, bands: [...p.bands, id] })); setBand(id); }}><option value="">Add band…</option><BandOptions leaveOut={s.project.bands} /></select>
         </div>
         <label>Ground <select value={s.project.site.soil} onChange={(e) => { const id = e.target.value; edit((p) => ({ ...p, site: id === "custom" ? { ...soilNumbers(p), soil: id } : { soil: id } })); }}>{SOILS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}<option value="custom">Custom soil…</option></select></label>
         {soil ? <span className="muted">{soil.about}</span> : <>

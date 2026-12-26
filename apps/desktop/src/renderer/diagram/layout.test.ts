@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compile, emptyProject, format, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
+import { areasOf, compile, emptyProject, format, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
 import { addPart, designMHz, groundOf, PARTS, STARTERS } from "@app/parts";
 import { along, layout, project as nearest, type Scene } from "./layout.ts";
 
@@ -15,8 +15,17 @@ function sound(p: Project, s: Scene) {
     expect(q.x).toBeGreaterThanOrEqual(-1); expect(q.x).toBeLessThanOrEqual(s.width + 1);
     expect(q.y).toBeGreaterThanOrEqual(-1); expect(q.y).toBeLessThanOrEqual(s.height + 1);
   }
-  expect(s.lines).toHaveLength(p.wires.length);
+  expect(s.lines.reduce((n, l) => n + (l.look === "wire" ? 1 : 2), 0)).toBe(p.wires.length); // a cable stands for two lines
   expect(new Set(s.pins.map((q) => q.ref)).size).toBe(s.pins.length);
+  // Everything sits in its own area, so that only lines cross from one to another.
+  const areas = areasOf(p), zone = (id: string) => s.zones.find((z) => z.id === areas.get(id))!;
+  expect(s.zones.map((z) => z.id)).toEqual(["antenna", "feedline", "shack"]);
+  s.zones.forEach((z, i) => { if (i) expect(z.top).toBe(s.zones[i - 1].bottom); expect(z.bottom).toBeGreaterThan(z.top); });
+  const within = (id: string, y: number) => { expect(y, `${id} in its area`).toBeGreaterThanOrEqual(zone(id).top - 1); expect(y, `${id} in its area`).toBeLessThanOrEqual(zone(id).bottom + 1); };
+  for (const b of s.boxes) { within(b.block, b.y); within(b.block, b.y + b.h); }
+  for (const b of s.bars) for (const q of b.pts) within(b.block, q.y);
+  for (const q of s.pins) within(q.block, q.y);
+  for (const b of p.blocks) for (const t of terminalsOf(b, p)) if (t.spec.required && t.spec.plug && !s.boxes.some((x) => x.block === b.id && x.loose)) expect(s.pins.map((q) => q.ref), "every side of every connector is shown").toContain(t.ref);
 }
 
 describe("block diagram", () => {
@@ -27,8 +36,28 @@ describe("block diagram", () => {
   it("draws an empty project", () => { const s = scene(emptyProject()); expect(s.width).toBeGreaterThan(0); expect(s.bars).toHaveLength(0); });
 
   it("keeps feed blocks from covering each other", () => {
-    const p = everything(), boxes = scene(p).boxes.filter((b) => b.h > 30);
+    const p = everything(), boxes = scene(p).boxes.filter((b) => !b.chip);
     for (const a of boxes) for (const b of boxes) if (a !== b) expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.block} and ${b.block}`).toBe(true);
+  });
+  it("puts each part where it belongs", () => {
+    const at = (id: string) => areasOf(STARTERS.find((s) => s.id === id)!.project);
+    expect(Object.fromEntries(at("doublet"))).toEqual({ mast: "antenna", driven: "antenna", ladder: "feedline", balun: "feedline", coax: "feedline", radio: "shack" });
+    expect(at("hairpin-yagi").get("hairpin")).toBe("antenna"); expect(at("remote-tuner").get("tuner")).toBe("feedline"); expect(at("gamma-yagi").get("gamma")).toBe("antenna");
+    // Ladder line into a balun beside the tuner: the balun and the short coax between them are in the shack.
+    const p = ["transformer", "feedline", "tuner", "radio"].reduce<Project>((q, x) => ({ ...q, blocks: [...q.blocks, { id: `${x}1`, type: x as "radio" }] }), { ...emptyProject(), blocks: [{ id: "driven", type: "element", fed: true, feed: "center", orientation: "across" }, { id: "ladder", type: "feedline", cable: "Window line" }] });
+    const w: [string, string][] = [["ladder.antenna.pin", "driven.arm1"], ["ladder.antenna.shield", "driven.arm2"]];
+    const cable = (a: string, b: string): [string, string][] => [[`${a}.radio.pin`, `${b}.antenna.pin`], [`${a}.radio.shield`, `${b}.antenna.shield`]];
+    const all = { ...p, wires: [...w, ...cable("ladder", "transformer1"), ...cable("transformer1", "feedline1"), ...cable("feedline1", "tuner1"), ...cable("tuner1", "radio1")] };
+    expect(Object.fromEntries(areasOf(all))).toEqual({ driven: "antenna", ladder: "feedline", transformer1: "feedline", feedline1: "feedline", tuner1: "shack", radio1: "shack" });
+    const near = { ...p, blocks: p.blocks.filter((b) => b.id !== "feedline1"), wires: [...w, ...cable("ladder", "transformer1"), ...cable("transformer1", "tuner1"), ...cable("tuner1", "radio1")] };
+    expect(areasOf(near).get("transformer1")).toBe("shack");
+    sound(all, scene(all)); sound(near, scene(near));
+  });
+  it("runs a cable straight down from the feedpoint, and from the coax to the radio", () => {
+    const s = scene(STARTERS.find((x) => x.id === "dipole")!.project, { w: 1000, h: 660 }), cables = s.lines.filter((l) => l.look === "coax"), last = cables.find((l) => Math.max(l.a.y, l.b.y) > s.zones[2].top)!;
+    expect(cables).toHaveLength(2); expect(last.a.x).toBeCloseTo(last.b.x, 0);
+    const arms = s.plugs.find((q) => q.ref === "driven.feedpoint")!, balun = s.plugs.find((q) => q.ref === "balun.antenna")!;
+    expect(arms.x).toBeCloseTo(balun.x, 0);
   });
   it("shows what isn't mounted in the tray", () => {
     const yagi = STARTERS.find((s) => s.id === "yagi")!.project, p = removeBlock(yagi, "boom"), s = scene(p);

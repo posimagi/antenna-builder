@@ -3,6 +3,7 @@
 import type { Answer, SolveRequest } from "@app/analysis";
 import type { Issue, Project, UnitSystem } from "@app/core";
 import type { EngineInfo } from "@app/engines";
+import type { Region } from "@app/parts";
 
 /** `main` is what the user is looking at. `back` fills in the other bands when there is nothing better to do. */
 export type Channel = "main" | "back";
@@ -15,6 +16,7 @@ export type ToSolver =
   | { t: "solve"; ch: Channel; id: number; q: SolveRequest }
   | { t: "stop"; ch: Channel }
   | { t: "trim"; id: number; project: Project; block: string; prop: string; band: string; focus?: number; units: UnitSystem }
+  | { t: "match"; id: number; project: Project; block: string; band: string; focus?: number; units: UnitSystem }
   | { t: "answer"; id: number; q: SolveRequest }
   | { t: "stability"; id: number; project: Project; band: string; focus?: number }
   | { t: "deck"; id: number; project: Project; band: string; focus?: number };
@@ -30,7 +32,7 @@ export type FromSolver =
 /** An engine that the user added. The name and version are what it said about itself when it last worked. */
 export interface KnownEngine { path: string; name: string; version: string | null }
 
-export interface Settings { engines: KnownEngine[]; /** Path of the one used last, which the app connects to at the start. */ engine?: string; units: UnitSystem; theme: "system" | "light" | "dark"; started: boolean; autoUpdate: boolean; /** Used last for opening or saving. Only the main process sets it. */ folder?: string }
+export interface Settings { engines: KnownEngine[]; /** Path of the one used last, which the app connects to at the start. */ engine?: string; units: UnitSystem; theme: "system" | "light" | "dark"; /** Which bands to offer, and whose sub-bands. */ region: Region; started: boolean; autoUpdate: boolean; /** Used last for opening or saving. Only the main process sets it. */ folder?: string }
 
 /** What came of looking for a newer version. More answers follow when there are releases to look for. */
 export interface UpdateCheck { state: "unsupported" }
@@ -46,7 +48,10 @@ export interface Bridge {
   saveFile(path: string | null, text: string, name: string): Promise<string | null>;
   exportText(text: string, name: string, extension: string): Promise<string | null>;
   setTitle(title: string, unsaved: boolean): void;
-  onSaveAndClose(run: () => void): void;
+  /** The user wants to close the window, and there are changes. `closeNow` closes it. */
+  onClosing(run: () => void): void;
+  /** The solver keeps stopping, so it isn't started again. */
+  onSolverGone(run: () => void): void;
   closeNow(): void;
   connectSolver(): void;
 }

@@ -1,7 +1,7 @@
 // Divides conductors into straight wires with segment counts. How finely depends on the engine and on what the user asks for.
 // Segment lengths are the only thing decided here: no answer is ever corrected afterward.
 
-import { type Compiled, type Ground, type Piece, SAME, type Strand, TOUCH } from "./compile.ts";
+import { type Compiled, type Ground, type Piece, type Strand } from "./compile.ts";
 import { CONDUCTIVITY, INSULATION } from "./materials.ts";
 import { LIGHT } from "./units.ts";
 import { dist, lerp, type Vec3 } from "./vec.ts";
@@ -109,9 +109,9 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
   const ends = c.strands.flatMap((s, i) => ([0, 1] as const).map((end) => ({ i, end, at: tip(s, end) }))), fed = c.ports.map((p) => tip(c.strands[p.strand], p.end));
   const share = (i: number, end: 0 | 1) => {
     const s = c.strands[i], at = tip(s, end);
-    if (fed.some((v) => dist(v, at) < SAME)) return rules.feeds;
-    const hub = s.copies && s.copies.count > 1 && dist(at, s.copies.center) < SAME;
-    const joined = hub || ends.some((e) => (e.i !== i || e.end !== end) && dist(e.at, at) < SAME) || (ground.kind !== "free" && at[2] < TOUCH);
+    if (fed.some((v) => dist(v, at) < c.same)) return rules.feeds;
+    const hub = s.copies && s.copies.count > 1 && dist(at, s.copies.center) < c.same;
+    const joined = hub || ends.some((e) => (e.i !== i || e.end !== end) && dist(e.at, at) < c.same) || (ground.kind !== "free" && at[2] < c.touch);
     return joined ? 1 : rules.tips;
   };
   const halvings = (segment: number, radius: number, to: number) => Math.max(0, Math.min(Math.round(-Math.log2(to)), Math.floor(Math.log2(segment / radius / rules.shortest))));

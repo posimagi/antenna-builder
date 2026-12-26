@@ -4,21 +4,21 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type Block, compile, mesh, type Project, updateBlock } from "@app/core";
+import { type Block, compile, emptyProject, mesh, type Project, updateBlock } from "@app/core";
 import { Cancelled, EngineError, findNec5, type FrequencyResult, NEC5_RULES, Nec5Engine, writeDeck } from "@app/engines";
-import { bandOf, groundOf, STARTERS } from "@app/parts";
+import { addPart, bandOf, BANDS, groundOf, STARTERS } from "@app/parts";
 import { combine, figures, reflection, Simulator, solveFeed, type Update } from "../src/index.ts";
 
 const path = await findNec5();
 let engine: Nec5Engine, sim: Simulator, dir: string;
 
-const project = (blocks: Block[], wires: [string, string][], soil: string, band: string): Project => ({ format: 1, name: "t", blocks, wires, site: { soil }, bands: [band] });
-const radio: Block = { id: "radio", type: "transmitter" };
+const project = (blocks: Block[], wires: [string, string][], soil: string, band: string): Project => ({ name: "t", blocks, wires, site: { soil }, bands: [band] });
+const radio: Block = { id: "radio", type: "radio" };
 const never = new AbortController().signal;
 
 /** Equal segments everywhere, as in the runs that the reference values come from. The app's own rules are tested against much finer ones. */
 const EQUAL = { ...NEC5_RULES, density: 40, tips: 1, feeds: 1 };
-/** Impedance at the transmitter, at any frequency, with a mesh made for that frequency. */
+/** Impedance at the radio, at any frequency, with a mesh made for that frequency. */
 async function solve(p: Project, f: number, pattern = false, quality: "fine" | "coarse" = "fine", rules = EQUAL, site = p.site) {
   p = { ...p, site };
   const ground = groundOf(p), c = compile(p, { ground, designMHz: f });
@@ -32,8 +32,8 @@ async function solve(p: Project, f: number, pattern = false, quality: "fine" | "
 const close = (z: { re: number; im: number }, re: number, im: number, tol: number) => {
   expect(Math.hypot(z.re - re, z.im - im), `${z.re.toFixed(2)} ${z.im.toFixed(2)}j against ${re} ${im}j`).toBeLessThan(tol);
 };
-/** Whatever is wired to the feedpoint, straight to the transmitter. */
-const direct = (a: string, b: string): [string, string][] => [["radio.out.hot", a], ["radio.out.return", b]];
+/** Whatever is wired to the feedpoint, straight to the radio. */
+const direct = (a: string, b: string): [string, string][] => [["radio.antenna.pin", a], ["radio.antenna.shield", b]];
 
 describe.skipIf(!path)("with NEC-5", () => {
   beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), "n5t-")); engine = new Nec5Engine({ path: path!, cacheDir: join(dir, "cache") }); sim = new Simulator(engine); });
@@ -48,7 +48,7 @@ describe.skipIf(!path)("with NEC-5", () => {
   const dipole = (soil: string, height = "10 m") => project([
     { id: "m", type: "mast", height, mount: { on: "ground" } },
     { id: "d", type: "element", length: "10.14 m", fed: true, orientation: "across", diameter: "2 mm", material: "perfect", mount: { on: "m" } }, radio,
-  ], direct("d.a", "d.b"), soil, "20m");
+  ], direct("d.arm1", "d.arm2"), soil, "20m");
 
   it("matches the free-space dipole", async () => {
     const s = await solve(dipole("free-space"), 14.15, true);
@@ -95,6 +95,14 @@ describe.skipIf(!path)("with NEC-5", () => {
     expect(r!.y[1]).toBeCloseTo(s.r.y[1], 5);
   });
 
+  it("takes two sets of four radials on one base for one set of eight", async () => {
+    const one = vertical("8", "average"), two = vertical("4", "average"), r = two.blocks.find((b) => b.id === "r")!;
+    const both = { ...two, blocks: [...two.blocks, { ...r, id: "s" }], wires: [...two.wires, ["r.hub", "s.hub"] as [string, string]] };
+    const a = await solve(one, 7.1, true), b = await solve(both, 7.1, true);
+    close(b.z, a.z.re, a.z.im, 0.1);
+    expect(b.figures!.gain).toBeCloseTo(a.figures!.gain, 2);
+  });
+
   it("agrees with the engine's own traps", async () => {
     const f = 14.15;
     for (const [uh, pf, re, im] of [[1, 20, 80.74, 98.97], [5, 40, 39.26, -426.53]]) {
@@ -111,7 +119,7 @@ describe.skipIf(!path)("with NEC-5", () => {
     const l = (id: string, length: string): Block => ({ id, type: "feedline", cable: "Lossless 50 ohm", length });
     for (const [a, b, re, im] of [["8 m", "12 m", 18.67, 5.82], ["5 m", "14.5 m", 14.21, 4.4]] as const) {
       const p = project([v("v1", "0 m"), v("v2", "10 m"), r("r1", "v1"), r("r2", "v2"), l("l1", a), l("l2", b), radio], [
-        ["l1.near.hot", "v1.base"], ["l1.near.return", "r1.hub"], ["l2.near.hot", "v2.base"], ["l2.near.return", "r2.hub"], ["l1.far", "radio.out"], ["l2.far", "radio.out"],
+        ["l1.antenna.pin", "v1.base"], ["l1.antenna.shield", "r1.hub"], ["l2.antenna.pin", "v2.base"], ["l2.antenna.shield", "r2.hub"], ["l1.radio", "radio.antenna"], ["l2.radio", "radio.antenna"],
       ], "perfect", "40m");
       close((await solve(p, 7.1)).z, re, im, 0.3);
     }
@@ -121,7 +129,7 @@ describe.skipIf(!path)("with NEC-5", () => {
   it("agrees with the engine where three conductors meet, and with coax whose outside is part of the antenna", async () => {
     const f = 14.1, p = dipole("average", "5.3 m"); // a quarter wave of coax, which matters most
     p.blocks.push({ id: "coax", type: "feedline", cable: "Lossless 50 ohm", length: "10 m", outside: "include" });
-    p.wires = [["coax.near.hot", "d.a"], ["coax.near.return", "d.b"], ["coax.far", "radio.out"]];
+    p.wires = [["coax.antenna.pin", "d.arm1"], ["coax.antenna.shield", "d.arm2"], ["coax.radio", "radio.antenna"]];
     const s = await solve(p, f);
     // The engine alone: the same three wires joined at one point, one source on the first arm. Then remove our 10 m of line.
     expect(s.c.ports).toHaveLength(1);
@@ -130,7 +138,7 @@ describe.skipIf(!path)("with NEC-5", () => {
     // An isolating balun leaves the shield unconnected, so that junction has two ports and the shield's own current is free.
     const balun = structuredClone(bare);
     balun.blocks.push({ id: "xf", type: "transformer" });
-    balun.wires = [["xf.a", "d.a"], ["xf.b", "d.b"], ["xf.line", "coax.near"], ["coax.far", "radio.out"], ["d.b", "coax.shield"]];
+    balun.wires = [["xf.antenna.pin", "d.arm1"], ["xf.antenna.shield", "d.arm2"], ["xf.radio", "coax.antenna"], ["coax.radio", "radio.antenna"], ["d.arm2", "coax.antenna.shield"]];
     const t = await solve(balun, f);
     close(t.parts.coax.z!, load.re, load.im, 0.05); // joined by hand, it is the same antenna
     balun.wires.pop();
@@ -145,18 +153,18 @@ describe.skipIf(!path)("with NEC-5", () => {
     // Ending a wire at exactly z = 0 makes the engine bond it to the soil: 65.5 + j37.9 here instead of 50.9 + j19.9.
     let p = STARTERS.find((s) => s.id === "efhw")!.project;
     p = updateBlock(p, "coax", { outside: "include" });
-    p = { ...p, blocks: p.blocks.filter((b) => b.type !== "counterpoise"), wires: [...p.wires.filter((w) => !w.some((t) => t.startsWith("counterpoise"))), ["unun.b", "coax.shield"]] };
+    p = { ...p, blocks: p.blocks.filter((b) => b.type !== "counterpoise"), wires: [...p.wires.filter((w) => !w.some((t) => t.startsWith("counterpoise"))), ["unun.antenna.shield", "coax.antenna.shield"]] };
     const s = await solve(p, 7.15);
     close(s.z, 50.9, 19.9, 1);
   });
   it("a big choke does what disconnecting the shield does", async () => {
     const f = 14.1, p = dipole("average", "5.3 m"); // a quarter wave of coax, which matters most
     p.blocks.push({ id: "coax", type: "feedline", cable: "Lossless 50 ohm", length: "10 m", outside: "include" }, { id: "k", type: "choke", impedance: "1000000 ohm", mount: { on: "coax", at: "0 m" } });
-    p.wires = [["coax.near.hot", "d.a"], ["coax.near.return", "d.b"], ["coax.far", "radio.out"]];
+    p.wires = [["coax.antenna.pin", "d.arm1"], ["coax.antenna.shield", "d.arm2"], ["coax.radio", "radio.antenna"]];
     const choked = await solve(p, f);
     p.blocks = p.blocks.filter((b) => b.id !== "k");
     p.blocks.push({ id: "xf", type: "transformer" });
-    p.wires = [["xf.a", "d.a"], ["xf.b", "d.b"], ["xf.line", "coax.near"], ["coax.far", "radio.out"]];
+    p.wires = [["xf.antenna.pin", "d.arm1"], ["xf.antenna.shield", "d.arm2"], ["xf.radio", "coax.antenna"], ["coax.radio", "radio.antenna"]];
     const balun = await solve(p, f);
     close(choked.parts.coax.z!, balun.parts.coax.z!.re, balun.parts.coax.z!.im, 0.5);
   });
@@ -176,6 +184,28 @@ describe.skipIf(!path)("with NEC-5", () => {
       expect(a.focus!.currents!.amps.length).toBe(a.segments);
       const total = a.focus!.losses.reduce((t, l) => t + l.watts, 0);
       expect(total / a.focus!.power, s.id).toBeCloseTo(1, 2);
+    }
+  });
+  it("handles a dipole made from parts on every band, from 136 kHz to 250 GHz", async () => {
+    for (const b of BANDS) {
+      const p = (["mast", "driven", "feedline", "radio"] as const).reduce<Project>((q, x) => addPart(q, x).project, { ...emptyProject(), bands: [b.id], site: { soil: "free-space" } });
+      const direct = updateBlock(p, "coax", { length: "0 m" });
+      let last: Update | null = null;
+      await sim.solve({ project: direct, band: b.id, quality: "fine" }, (u) => { last = u; }, never);
+      const { issues, answer } = last as unknown as Update;
+      expect(issues, b.id).toEqual([]);
+      expect(answer!.points.length, b.id).toBeGreaterThanOrEqual(21);
+      expect(Math.min(...answer!.points.map((x) => x.swr)), b.id).toBeLessThan(b.from < 1 ? 1.7 : 1.6);
+      expect(answer!.focus!.figures.gain, b.id).toBeGreaterThan(b.from < 1 ? 1 : 1.9); // a kilometer of thin wire has some resistance
+    }
+  });
+  it("finds the values of matching parts", async () => {
+    for (const [id, part] of [["gamma-yagi", "gamma"], ["hairpin-yagi", "hairpin"], ["shunt-tower", "gamma"], ["tee-top", "match"]]) {
+      const p = STARTERS.find((s) => s.id === id)!.project, b = p.bands[0], f = bandOf(b).from + 0.05;
+      const m = (await sim.match(p, part, b, f, never))!;
+      expect(m.swr, id).toBeLessThan(1.05); expect(m.before, id).toBeGreaterThan(m.swr);
+      const q = m.changes.reduce((x, c) => updateBlock(x, c.block, c.props), p); // what is written down gives what is promised
+      expect((await sim.answer({ project: q, band: b, quality: "fine", focus: f }, never))!.focus!.swr, id).toBeCloseTo(m.swr, 2);
     }
   });
   it("matches a ZS6BKW on the bands it is known for", async () => { // published dimensions: 28.4 m of wire, 12.2 m of 400 ohm line
@@ -307,7 +337,7 @@ describe.skipIf(!path)("with NEC-5", () => {
     const at = (length: string) => solve(project([
       { id: "v", type: "element", orientation: "upright", fed: true, length: "34 ft", diameter: "1 in", mount: { on: "ground" } },
       { id: "r", type: "radials", count: "4", length, placement: "surface", diameter: "#18", insulation: "thin", mount: { on: "v", at: "base" } }, radio,
-    ], [["v.base", "radio.out.hot"], ["r.hub", "radio.out.return"]], "average", "40m"), 7.2, true, "fine", NEC5_RULES, { soil: "custom", sigma: 0.015, er: 30 });
+    ], [["v.base", "radio.antenna.pin"], ["r.hub", "radio.antenna.shield"]], "average", "40m"), 7.2, true, "fine", NEC5_RULES, { soil: "custom", sigma: 0.015, er: 30 });
     const long = await at("33 ft"), short = await at("21 ft");
     expect(long.z.re).toBeGreaterThan(80); expect(long.z.re).toBeLessThan(160); close(short.z, 60, 22, 35);
     expect(short.figures!.gain - long.figures!.gain).toBeGreaterThan(1.2); expect(short.figures!.gain - long.figures!.gain).toBeLessThan(4);

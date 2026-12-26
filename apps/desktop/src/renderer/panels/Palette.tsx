@@ -3,11 +3,11 @@ import { type Part, PARTS } from "@app/parts";
 import { dropZone, insertPart } from "../diagram/Diagram.tsx";
 import { openDialog } from "../store.ts";
 
-const GROUPS = ["Supports", "Conductors", "On a conductor", "Feed system"] as const;
+const GROUPS = ["Supports", "Antenna", "On the antenna", "Feedline", "Shack"] as const;
 
 export function Palette() {
   const [ghost, setGhost] = useState<{ part: Part; x: number; y: number } | null>(null), from = useRef<{ part: Part; x: number; y: number; moved: boolean } | null>(null), dragged = useRef(false);
-  const kind = (g: Part["group"]) => ({ Supports: "support", Conductors: "metal", "On a conductor": "elec", "Feed system": "elec" })[g];
+  const kind = (g: Part["group"]) => ({ Supports: "support", Antenna: "metal", "On the antenna": "elec", Feedline: "elec", Shack: "elec" })[g];
   return (
     <section className="palette" aria-label="Parts">
       {GROUPS.map((g) => (

@@ -7,7 +7,7 @@ import type { EngineInfo } from "@app/engines";
 import { designMHz, groundOf, settle } from "@app/parts";
 import type { PlainIssue, Settings } from "../shared/protocol.ts";
 
-export type Dialog = "welcome" | "deck" | "add" | "keys" | "detail" | "about" | null;
+export type Dialog = "welcome" | "deck" | "add" | "keys" | "detail" | "about" | "disclaimer" | "license" | null;
 
 export interface Pinned {
   label: string;
@@ -47,6 +47,8 @@ export interface State {
   /** True while something is being moved, when a quick answer beats a fine one. */
   dragging: boolean;
   dialog: Dialog;
+  /** Waits for an answer: save the current antenna, leave it, or stay. */
+  question: ((answer: "save" | "leave" | "stay") => void) | null;
   message: string | null;
   /** Goes up each time a project is opened, so that views know to start afresh. */
   opened: number;
@@ -58,7 +60,7 @@ const first = emptyProject();
 export const useApp = create<State>(() => ({
   project: first, compiled: look(first, "metric"), past: [], future: [], saved: first, path: null, selected: null, line: null, band: "20m", focus: undefined,
   answers: {}, fresh: false, busy: false, engineIssues: [], stability: null, failure: null, engine: undefined,
-  settings: { engines: [], units: "metric", theme: "system", started: true, autoUpdate: false }, pinned: null, gesture: null, dragging: false, dialog: null, message: null, opened: 0,
+  settings: { engines: [], units: "metric", theme: "system", region: "us", started: true, autoUpdate: false }, pinned: null, gesture: null, dragging: false, dialog: null, question: null, message: null, opened: 0,
 }));
 
 const get = useApp.getState, set = useApp.setState;
@@ -128,14 +130,22 @@ export async function changeSettings(patch: Partial<Settings>) {
 
 // ---------- files ----------
 
-export const isUnsaved = (s: State) => s.project !== s.saved && serializeProject(s.project) !== serializeProject(s.saved);
+export const isUnsaved = (s: State) => s.project !== s.saved && JSON.stringify(s.project) !== JSON.stringify(s.saved);
 
-/** Ask before unsaved work goes away. */
-export const mayLeave = () => !isUnsaved(get()) || confirm("Leave the current antenna without saving it?");
+/** Ask before unsaved work goes away, and offer to save it first. */
+export async function mayLeave(): Promise<boolean> {
+  finishTyping();
+  if (!isUnsaved(get())) return true;
+  get().question?.("stay"); // only one question at a time
+  const answer = await new Promise<"save" | "leave" | "stay">((resolve) => {
+    const question = (a: "save" | "leave" | "stay") => { if (get().question === question) set({ question: null }); resolve(a); };
+    set({ question });
+  });
+  return answer === "leave" || (answer === "save" && (await saveProject()) && !isUnsaved(get())); // an edit made while the file was being written counts
+}
 
 export async function openProject() {
-  finishTyping();
-  if (!mayLeave()) return;
+  if (!(await mayLeave())) return;
   const f = await window.app.openFile();
   if (!f) return;
   try {

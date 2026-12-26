@@ -1,6 +1,6 @@
 // Keeps the solver working on what the user is looking at.
 
-import type { Answer, Stability } from "@app/analysis";
+import type { Answer, Match, Stability } from "@app/analysis";
 import type { EngineInfo } from "@app/engines";
 import { format, type Project } from "@app/core";
 import { referenceDipole } from "@app/parts";
@@ -128,6 +128,11 @@ export interface Trimmed { value: string; swr: number; before: number }
 export const trim = (block: string, prop: string) => {
   const { project, band, focus, settings } = get();
   return ask<Trimmed | null>((id) => ({ t: "trim", id, project, block, prop, band, focus, units: settings.units }));
+};
+/** The values of a gamma match, hairpin, stub, or L network that give the lowest SWR. */
+export const match = (block: string) => {
+  const { project, band, focus, settings } = get();
+  return ask<Match | null>((id) => ({ t: "match", id, project, block, band, focus, units: settings.units }));
 };
 export const deck = () => { const { project, band, focus } = get(); return ask<string>((id) => ({ t: "deck", id, project, band, focus })); };
 

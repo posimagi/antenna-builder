@@ -1,33 +1,40 @@
 // Adding a part the way a person would: it lands somewhere sensible, at a workable size, connected to the obvious thing.
 
 import {
-  addBlock, addLine, type Block, type BlockType, compile, evaluate, FormulaError, isUpright, isWired, LIGHT, type Mount, type NewBlock, type Project, propText,
-  removeLine, terminalsOf, toInput, type UnitSystem, updateBlock,
+  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, evaluate, FormulaError, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, plugOf,
+  type Project, propText, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock,
 } from "@app/core";
 import { bandOf, designMHz, groundOf, middleOf } from "./catalog.ts";
 
 export type PartId = "mast" | "anchor" | "boom" | "driven" | "parasitic" | "vertical" | "wire" | "radials" | "counterpoise"
-  | "coil" | "trap" | "resistor" | "transformer" | "feedline" | "choke" | "transmitter";
+  | "coil" | "trap" | "resistor" | "gamma" | "hairpin" | "feedline" | "transformer" | "choke" | "remote-tuner" | "network" | "stub" | "radio" | "tuner";
 
-export interface Part { id: PartId; type: BlockType; label: string; group: "Supports" | "Conductors" | "On a conductor" | "Feed system"; about: string }
+export type PartGroup = "Supports" | "Antenna" | "On the antenna" | "Feedline" | "Shack";
+export interface Part { id: PartId; type: BlockType; label: string; group: PartGroup; about: string }
 
 export const PARTS: Part[] = [
-  { id: "mast", type: "mast", label: "Mast", group: "Supports", about: "Sets the height of what it carries" },
+  { id: "mast", type: "mast", label: "Mast", group: "Supports", about: "Sets the height of what it carries. Wood, or metal as part of the antenna" },
   { id: "boom", type: "boom", label: "Boom", group: "Supports", about: "Carries elements and sets their spacing" },
   { id: "anchor", type: "anchor", label: "Tie point", group: "Supports", about: "A tree, stake, or roof edge" },
-  { id: "driven", type: "element", label: "Driven element", group: "Conductors", about: "Connected to the feedline" },
-  { id: "parasitic", type: "element", label: "Parasitic element", group: "Conductors", about: "A reflector or director" },
-  { id: "vertical", type: "element", label: "Vertical", group: "Conductors", about: "Stands on the ground or a mast" },
-  { id: "wire", type: "wire", label: "Wire", group: "Conductors", about: "Runs between two supports, or slopes down from one" },
-  { id: "radials", type: "radials", label: "Radials", group: "Conductors", about: "Buried, on the ground, or raised" },
-  { id: "counterpoise", type: "counterpoise", label: "Counterpoise", group: "Conductors", about: "A short return wire" },
-  { id: "coil", type: "load", label: "Coil", group: "On a conductor", about: "Makes a short wire act longer" },
-  { id: "trap", type: "load", label: "Trap", group: "On a conductor", about: "Cuts off the rest of the wire on one band" },
-  { id: "resistor", type: "load", label: "Resistor", group: "On a conductor", about: "A termination" },
-  { id: "transformer", type: "transformer", label: "Transformer or balun", group: "Feed system", about: "Changes impedance: 1:1, 4:1, 49:1" },
-  { id: "feedline", type: "feedline", label: "Feedline", group: "Feed system", about: "Coax or ladder line, with its loss" },
-  { id: "choke", type: "choke", label: "Choke", group: "Feed system", about: "Stops current on the outside of coax" },
-  { id: "transmitter", type: "transmitter", label: "Transmitter", group: "Feed system", about: "Where the power goes in" },
+  { id: "driven", type: "element", label: "Driven element", group: "Antenna", about: "Connected to the feedline" },
+  { id: "parasitic", type: "element", label: "Parasitic element", group: "Antenna", about: "A reflector or director" },
+  { id: "vertical", type: "element", label: "Vertical", group: "Antenna", about: "Stands on the ground or a mast" },
+  { id: "wire", type: "wire", label: "Wire", group: "Antenna", about: "Runs between two supports, or slopes down from one" },
+  { id: "radials", type: "radials", label: "Radials", group: "Antenna", about: "Buried, on the ground, or raised" },
+  { id: "counterpoise", type: "counterpoise", label: "Counterpoise", group: "Antenna", about: "A short return wire" },
+  { id: "coil", type: "load", label: "Coil", group: "On the antenna", about: "Makes a short wire act longer" },
+  { id: "trap", type: "load", label: "Trap", group: "On the antenna", about: "Cuts off the rest of the wire on one band" },
+  { id: "resistor", type: "load", label: "Resistor", group: "On the antenna", about: "A termination" },
+  { id: "gamma", type: "gamma", label: "Gamma match", group: "On the antenna", about: "A rod beside an element that isn't cut. Also omega and T, and shunt feed for a tower" },
+  { id: "hairpin", type: "stub", label: "Hairpin match", group: "On the antenna", about: "A loop of rod across the feedpoint, for a low impedance. Also a coil or a capacitor there" },
+  { id: "feedline", type: "feedline", label: "Coax or ladder line", group: "Feedline", about: "With its loss, and the outside of a coax shield if you like" },
+  { id: "transformer", type: "transformer", label: "Balun or unun", group: "Feedline", about: "A transformer that changes the impedance: 1:1, 4:1, 49:1" },
+  { id: "choke", type: "choke", label: "Choke", group: "Feedline", about: "Stops current on the outside of coax" },
+  { id: "remote-tuner", type: "tuner", label: "Remote tuner", group: "Feedline", about: "At the antenna, so that the coax runs at a low SWR" },
+  { id: "network", type: "network", label: "L network", group: "Feedline", about: "A fixed coil and capacitor that match one frequency" },
+  { id: "stub", type: "stub", label: "Cable stub", group: "Feedline", about: "A piece of cable across the line, shorted or open" },
+  { id: "radio", type: "radio", label: "Radio", group: "Shack", about: "Where the power goes in" },
+  { id: "tuner", type: "tuner", label: "Tuner", group: "Shack", about: "Between the radio and the feedline" },
 ];
 export const partOf = (id: PartId) => PARTS.find((p) => p.id === id)!;
 
@@ -48,10 +55,19 @@ function freeSpot(p: Project, boom: Block, length: number, along: Record<string,
   return gaps.reduce((best, g) => (g[0] > best[0] ? g : best))[1];
 }
 
+/**
+ * The length at which a dipole is resonant in free space. Half a wave has about 42.5 ohms of reactance, and how much shorter it must be to lose
+ * that depends on its thickness: 48.7% of a wavelength for a 20 m wire dipole, and 48% for one of 25 mm tubing.
+ */
+export const resonantLength = (lam: number, diameter: number) => lam * (0.5 - 42.5 / (Math.PI * 120 * (Math.log(lam / diameter) - 1)));
+
 export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project: Project; id: string } {
   const lam = LIGHT / designMHz(p);
   /** A share of a wavelength, rounded the way a person would write it down. */
-  const L = (k: number) => { const v = lam * k, step = v > 2 ? 0.05 : v > 0.2 ? 0.005 : 0.001; return toInput(Math.round(v / step) * step, "length", o.units); };
+  const round = (v: number) => { const step = v > 2 ? 0.05 : v > 0.2 ? 0.005 : v > 0.05 ? 0.001 : 10 ** (Math.floor(Math.log10(v)) - 2); return Math.round(v / step) * step; };
+  const L = (k: number) => toInput(round(lam * k), "length", o.units);
+  /** A usual thickness, or a thinner one where that would be thick for the wavelength. */
+  const thick = (usual: string) => (lam < 1 ? toInput(round(lam / 150), "length", o.units) : usual);
   const c = compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
   const target: Mount | undefined = o.target && { on: o.target.on, at: o.target.at };
   const targetBlock = p.blocks.find((b) => b.id === o.target?.on);
@@ -79,20 +95,21 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       let mount = target, spot = 0;
       if (!mount && boom) {
         spot = freeSpot(p, boom, c.values[`${boom.id}.length`], c.along);
-        const length = c.values[`${boom.id}.length`], step = length > 1 ? 0.05 : 0.005;
+        const length = c.values[`${boom.id}.length`], step = length > 1 ? 0.05 : length > 0.1 ? 0.005 : length / 200;
         mount = { on: boom.id, at: spot >= length ? "end" : spot <= 0 ? "start" : toInput(Math.round(spot / step) * step, "length", o.units) };
       } else if (!mount && mast) mount = { on: mast.id, at: "top" };
       else if (mount && boom) spot = c.rails[boom.id] ? parseAt(mount.at, c.values[`${boom.id}.length`]) : 0;
       const driven = p.blocks.find((b) => b.type === "element" && b.fed === true && b.mount?.on === mount?.on);
       const lead = driven && c.values[`${driven.id}.length`];
-      const length = part === "driven" || !driven || !lead ? L(0.475) : toInput(lead * (spot < (c.along[driven.id] ?? 0) ? 1.05 : 0.94), "length", o.units);
+      const diameter = thick(boom ? (small ? "6 mm" : "25 mm") : "#14");
+      const length = part === "driven" || !driven || !lead ? L(resonantLength(lam, evaluate(diameter, "length")) / lam) : toInput(lead * (spot < (c.along[driven.id] ?? 0) ? 1.05 : 0.94), "length", o.units);
       return wired(put({
-        type: "element", length, fed: part === "driven", orientation: "across", diameter: boom ? (small ? "6 mm" : "25 mm") : "#14",
+        type: "element", length, fed: part === "driven", orientation: "across", diameter,
         material: boom ? "aluminum" : "copper", ...(part === "driven" ? { id: p.blocks.some((b) => b.id === "driven") ? undefined : "driven" } : {}), ...(mount ? { mount } : {}),
       }));
     }
     case "vertical": return wired(put({
-      type: "element", length: L(0.24), fed: true, feed: "base", orientation: "upright", diameter: small ? "3 mm" : "25 mm", material: "aluminum",
+      type: "element", length: L(0.24), fed: true, feed: "base", orientation: "upright", diameter: thick(small ? "3 mm" : "25 mm"), material: "aluminum",
       mount: target && targetBlock?.type !== "wire" ? target : { on: "ground" },
     }));
     case "wire": {
@@ -101,41 +118,60 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const other = [a, b].find((s) => s && s.id !== from?.on);
       return wired(put({
         type: "wire", ...(from ? { from } : {}), ...(other ? { to: { on: other.id, at: "top" }, setBy: "supports" } : { setBy: "length+slope", slope: "30 deg" }),
-        length: L(0.475), diameter: "#14",
+        length: L(0.475), diameter: thick("#14"),
       }));
     }
     case "radials": {
-      const base = targetBlock?.type === "element" ? targetBlock : p.blocks.find((b) => b.type === "element" && isUpright(b) && !p.blocks.some((r) => r.type === "radials" && r.mount?.on === b.id));
-      const high = base ? (c.places[base.id]?.[2] ?? 0) > 0.05 : false;
+      const uprights = p.blocks.filter((b) => b.type === "element" && isUpright(b)), ring = (b?: Block) => p.blocks.find((r) => r.type === "radials" && r.mount?.on === b?.id);
+      const base = targetBlock?.type === "element" ? targetBlock : uprights.find((b) => !ring(b)) ?? uprights[0], first = ring(base); // a second set is usual for a second band
+      const high = base ? (c.places[base.id]?.[2] ?? 0) > Math.min(0.05, lam / 20) : false;
       return wired(put({
-        type: "radials", count: high ? "4" : "16", length: L(0.24), placement: high ? "raised" : "buried", diameter: "#14",
+        type: "radials", count: high ? "4" : "16", length: L(0.24), placement: first ? propText(first, "placement") : high ? "raised" : "buried", ...(first?.droop ? { droop: first.droop } : {}), diameter: thick("#14"),
         mount: base ? { on: base.id, at: "base" } : { on: "ground" },
       }));
     }
     case "counterpoise": {
       const w = targetBlock?.type === "wire" ? targetBlock : p.blocks.find((b) => b.type === "wire" && c.rails[b.id]);
-      const mount = target ?? (w && { on: w.id, at: "start" });
-      return wired(put({ type: "counterpoise", length: L(0.05), heading: "180 deg", droop: "30 deg", diameter: "#14", ...(mount ? { mount } : {}) }));
+      const mount = target ?? (w && { on: w.id, at: "near" });
+      return wired(put({ type: "counterpoise", length: L(0.05), heading: "180 deg", droop: "30 deg", diameter: thick("#14"), ...(mount ? { mount } : {}) }));
     }
     case "coil": case "trap": case "resistor": {
-      const host = targetBlock ?? p.blocks.find((b) => (b.type === "wire" || b.type === "element") && c.rails[b.id]);
-      const mount = target ?? (host && { on: host.id, at: "25%" });
+      const hosts = p.blocks.filter((b) => (b.type === "wire" || b.type === "element") && c.rails[b.id]), host = targetBlock ?? hosts.find((b) => isDriven(b, p)) ?? hosts[0];
+      const length = host ? c.rails[host.id]?.length ?? 0 : 0, there = p.blocks.filter((b) => b.mount?.on === host?.id).map((b) => (c.along[b.id] ?? 0) / (length || 1));
+      const free = [0.25, 0.75].find((k) => there.every((x) => Math.abs(x - k) > 0.02)) ?? largestGap([0.5, ...there], 1); // one on each side, and then between
+      const mount = target ?? (host && { on: host.id, at: `${+(free * 100).toFixed(1)}%` });
       const f = designMHz(p), l = 5e-6;
       return put({
         type: "load", kind: part, ...(mount ? { mount } : {}),
         ...(part === "trap" ? { inductance: "5 uH", capacitance: toInput(1 / ((2 * Math.PI * f * 1e6) ** 2 * l), "capacitance") } : {}),
       });
     }
+    case "gamma": {
+      const host = targetBlock ?? p.blocks.find((b) => b.type === "element" && b.fed === true) ?? p.blocks.find((b) => b.type === "mast" && b.metal === true) ?? p.blocks.find((b) => b.type === "element");
+      const upright = !!host && (host.type === "mast" || (host.type === "element" && isUpright(host)));
+      const at = o.target && !upright ? o.target.at : upright ? L(1 / 80) : "center", c0 = 1 / (2 * Math.PI * designMHz(p) * 1e6 * 110);
+      const r = put({ type: "gamma", length: L(upright ? 0.12 : 0.05), spacing: L(0.006), diameter: thick(small ? "3 mm" : "10 mm"), series: toInput(+c0.toPrecision(2), "capacitance"), ...(host ? { mount: { on: host.id, at } } : {}) });
+      if (!host) return r;
+      // Below is usual, where the boom is out of the way. Something else there means above.
+      const clear = (q: Project) => !compile(q, { ground: groundOf(q), designMHz: designMHz(q) }).issues.some((i) => i.code === "touching" && i.block === r.id), below = updateBlock(r.project, r.id, { side: "below" });
+      return { project: takeOver(upright || !clear(below) ? r.project : below, r.id, host), id: r.id };
+    }
+    case "hairpin": return wired(put({ type: "stub", length: L(0.03), spacing: thick("50 mm") === "50 mm" ? "50 mm" : L(0.02), diameter: thick("6 mm") }));
+    case "stub": return wired(put({ type: "stub", kind: "shorted", cable: "RG-213", length: L(0.1) }));
     case "transformer": {
-      const endFed = !p.blocks.some((b) => terminalsOf(b, p).some((t) => t.spec.id === "a"));
+      const endFed = !p.blocks.some((b) => plugOf(b, p, "feedpoint"));
       return wired(put({ type: "transformer", ratio: endFed && p.blocks.some((b) => b.type === "wire") ? "49:1" : "1:1" }));
     }
+    case "network": { const w = 2 * Math.PI * designMHz(p) * 1e6; return wired(put({ type: "network", inductance: toInput(+(50 / w).toPrecision(2), "inductance"), capacitance: toInput(+(1 / (w * 100)).toPrecision(2), "capacitance") })); }
+    case "tuner": case "remote-tuner": return wired(put({ type: "tuner", place: part === "tuner" ? "shack" : "remote" }));
     case "feedline": return wired(put({ type: "feedline", cable: "RG-213", length: toInput(20, "length", o.units), outside: "ignore" }));
     case "choke": {
       const line = targetBlock?.type === "feedline" ? targetBlock : p.blocks.find((b) => b.type === "feedline");
-      return put({ type: "choke", impedance: "5 kohm", ...(line ? { mount: { on: line.id, at: target?.at ?? toInput(0.3, "length", o.units) } } : {}) });
+      const long = line ? c.values[`${line.id}.length`] ?? 0 : 0, there = p.blocks.filter((b) => b.mount?.on === line?.id).map((b) => c.along[b.id] ?? 0);
+      const at = there.some((x) => Math.abs(x - 0.3) < 0.1) ? +largestGap(there, long).toFixed(1) : 0.3;
+      return put({ type: "choke", impedance: "5 kohm", ...(line ? { mount: { on: line.id, at: target?.at ?? toInput(at, "length", o.units) } } : {}) });
     }
-    case "transmitter": return wired(put({ type: "transmitter", power: "100 W", impedance: "50 ohm" }));
+    case "radio": return wired(put({ type: "radio", power: "100 W", impedance: "50 ohm" }));
   }
 }
 
@@ -144,15 +180,15 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
  * project's segment settings, because a reference shouldn't get worse when the antenna is tried with fewer segments.
  */
 export function referenceDipole(p: Project, band: string, height: number, bearing: number): Project {
-  const length = (0.475 * LIGHT) / middleOf(bandOf(band));
+  const lam = LIGHT / middleOf(bandOf(band)), thick = lam < 1 ? lam / 150 : evaluate("#14", "length"), length = resonantLength(lam, thick);
   return {
-    format: 1, name: "Dipole", site: p.site, bands: [band],
+    name: "Dipole", site: p.site, bands: [band],
     blocks: [
       { id: "mast", type: "mast", height: `${height.toFixed(3)} m`, mount: { on: "ground" } },
-      { id: "dipole", type: "element", fed: true, orientation: "across", length: `${length.toFixed(4)} m`, diameter: "#14", mount: { on: "mast", at: "top", turn: `${bearing} deg` } },
-      { id: "radio", type: "transmitter", power: propText(p.blocks.find((b) => b.type === "transmitter") ?? { id: "x", type: "transmitter" }, "power") },
+      { id: "dipole", type: "element", fed: true, orientation: "across", length: `${length.toFixed(7)} m`, diameter: lam < 1 ? `${thick.toFixed(7)} m` : "#14", mount: { on: "mast", at: "top", turn: `${bearing} deg` } },
+      { id: "radio", type: "radio", power: propText(p.blocks.find((b) => b.type === "radio") ?? { id: "x", type: "radio" }, "power") },
     ],
-    wires: [["radio.out.hot", "dipole.a"], ["radio.out.return", "dipole.b"]],
+    wires: [["radio.antenna.pin", "dipole.arm1"], ["radio.antenna.shield", "dipole.arm2"]],
   };
 }
 
@@ -162,12 +198,15 @@ export function duplicatePart(p: Project, id: string, units?: UnitSystem): { pro
   const c = compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), lam = LIGHT / designMHz(p);
   const copy: NewBlock = { ...rest, ...(name ? { name: `${name.slice(0, 75)} copy` } : {}) };
   const show = (m: number, step = 0.05) => toInput(Math.round(m / step) * step, "length", units);
-  const turned = toInput(((c.values[`${id}.heading`] ?? 0) + Math.PI / 2) % (2 * Math.PI), "angle");
+  // Across the way it runs now. A wire between supports has no heading of its own.
+  const mine = c.strands.filter((x) => x.block === id).flatMap((x) => x.pieces), a = mine[0]?.a, z = mine.at(-1)?.b;
+  const heading = a && z && Math.hypot(z[0] - a[0], z[1] - a[1]) > 1e-6 ? toBearing([z[0] - a[0], z[1] - a[1], 0]) : c.values[`${id}.heading`] ?? 0;
+  const turned = toInput((heading + Math.PI / 2) % (2 * Math.PI), "angle");
   const on = p.blocks.find((x) => x.id === rest.mount?.on), length = on ? c.values[`${on.id}.${on.type === "mast" || on.type === "anchor" ? "height" : "length"}`] ?? 1 : 0;
   const taken = p.blocks.filter((x) => x.mount?.on === on?.id && x.type === rest.type).map((x) => c.along[x.id] ?? 0);
 
   if (rest.type === "wire") {
-    const { to: _to, setBy: _setBy, ...free } = copy;
+    const { to: _to, via: _via, setBy: _setBy, ...free } = copy;
     return addBlock(p, { // the same wire, running off to the side
       ...free, setBy: "length+height", heading: turned, length: toInput(c.values[`${id}.length`] ?? lam / 2, "length", units),
       endHeight: toInput(c.values[`${id}.endHeight`] ?? 2, "length", units),
@@ -187,7 +226,9 @@ export function duplicatePart(p: Project, id: string, units?: UnitSystem): { pro
     const there = p.blocks.filter((x) => x.type === "element" && x.mount?.on === on.id && Math.abs((c.along[x.id] ?? 0) - (c.along[id] ?? 0)) < 0.01).length;
     let turn = 0;
     try { turn = evaluate(String(rest.mount.turn ?? "0"), "angle"); } catch { /* a formula: start from zero */ }
-    return addBlock(p, { ...copy, mount: { ...rest.mount, turn: toInput(turn + (there * Math.PI) / 6, "angle") } });
+    // The second conductors of two folded dipoles would meet under the mast, so the copy hangs lower.
+    const lower = rest.folded === true ? { at: show(Math.max(0.1, (c.along[id] ?? 0) - Math.max(0.5, 5 * (c.values[`${id}.foldSpacing`] ?? 0)))) } : {};
+    return addBlock(p, { ...copy, mount: { ...rest.mount, ...lower, turn: toInput(turn + (there * Math.PI) / 6, "angle") } });
   }
   let at: number;
   if (on.type === "boom") at = freeSpot(p, on, length, c.along);
@@ -207,94 +248,110 @@ const largestGap = (taken: number[], length: number) => {
 
 /** A place on something, in metres. Formulas are left to the compiler: this only decides a default size. */
 const parseAt = (at: string | undefined, length: number) => {
-  if (at === "start") return 0;
-  if (at === "end") return length;
+  if (at === "start" || at === "near") return 0;
+  if (at === "end" || at === "far") return length;
   if (at?.trim().endsWith("%")) return (parseFloat(at) / 100) * length;
   try { return evaluate(at ?? "", "length", { lookup: () => { throw new FormulaError(""); }, wavelength: 0 }); } catch { return length / 2; }
 };
 
+/** Moves the lines of some terminals to others. */
+const moveLines = (p: Project, to: Record<string, string>): Project => ({ ...p, wires: p.wires.map(([a, b]) => [to[a] ?? a, to[b] ?? b]) });
+/** Puts a part with two sides into a connection that is already there: what the plug was wired to goes to its antenna side. */
+const splice = (p: Project, id: string, plug: string) => connect(moveLines(p, { [`${plug}.pin`]: `${id}.antenna.pin`, [`${plug}.shield`]: `${id}.antenna.shield` }), `${id}.radio`, plug);
+/** Parts at the antenna end of a feedline that have an antenna side and a radio side. */
+const atAntenna = (b: Block) => b.type === "transformer" || b.type === "network" || (b.type === "tuner" && b.place === "remote");
+
+/** A gamma match takes the place of the feedpoint that its conductor had, or waits for a feedline. */
+function takeOver(p: Project, id: string, host: Block): Project {
+  const before = { ...p, blocks: p.blocks.filter((b) => b.id !== id) }, base = `${host.id}.base`;
+  const arms = plugOf(host, before, "feedpoint");
+  if (arms && isWired(before, arms[0])) return moveLines(p, { [arms[0]]: `${id}.radio.pin`, [arms[1]]: `${id}.radio.shield` });
+  const live = isUpright(host) ? before.wires.map((w) => (w.includes(base) ? w.find((t) => t !== base)! : "")).find((t) => t.endsWith(".pin")) : undefined;
+  if (live) { // the shield goes from the radials to the vertical itself, and the radials are bonded to it
+    const shield = live.replace(/pin$/, "shield"), rings = p.blocks.filter((b) => b.type === "radials" && b.mount?.on === host.id);
+    const cut = { ...p, wires: p.wires.filter((w) => !w.includes(live) && !(w.includes(shield) && rings.some((r) => w.includes(`${r.id}.hub`)))) };
+    return addLine(addLine(rings.reduce((q, r) => updateBlock(q, r.id, { mount: { ...r.mount, bonded: true } }), cut), live, `${id}.radio.pin`), shield, `${id}.radio.shield`);
+  }
+  const loose = p.blocks.find((x) => (atAntenna(x) || x.type === "feedline") && !isWired(p, `${x.id}.antenna`));
+  return loose ? connect(p, `${loose.id}.antenna`, `${id}.radio`) : p;
+}
+
 /** Join a new part to terminals that are open and clearly meant for it. Anything ambiguous is left for the user. */
 export function autoConnect(p: Project, id: string): Project {
-  const b = p.blocks.find((x) => x.id === id)!;
-  const open = (type: BlockType, terminal: string) => p.blocks.find((x) =>
-    x.type === type && x.id !== id && terminalsOf(x, p).some((t) => t.spec.id === terminal) && !isWired(p, `${x.id}.${terminal}`));
-  const centerFed = p.blocks.find((x) => x.id !== id && (x.type === "element" || x.type === "wire") && terminalsOf(x, p).some((t) => t.spec.id === "a") && !isWired(p, `${x.id}.a`) && !isWired(p, `${x.id}.b`));
-  const ends = (x: Block) => isWired(p, `${x.id}.start`) || isWired(p, `${x.id}.end`) || isWired(p, `${x.id}.a`);
-  const endFed = open("element", "base") ?? p.blocks.find((x) => x.type === "wire" && x.fed !== true && x.from && !ends(x));
-  const endTerminal = endFed && `${endFed.id}.${endFed.type === "element" ? "base" : "start"}`;
-  const returnWire = open("radials", "hub") ?? open("counterpoise", "start");
-  const returnTerminal = returnWire && `${returnWire.id}.${returnWire.type === "radials" ? "hub" : "start"}`;
-  /** Hot and return sides of a feed block, joined to whatever is waiting to be fed. */
-  const feed = (q: Project, hot: string, ret: string) => {
-    if (centerFed) return addLine(addLine(q, hot, `${centerFed.id}.a`), ret, `${centerFed.id}.b`);
-    let out = endTerminal ? addLine(q, hot, endTerminal) : q;
-    if (endTerminal && returnTerminal) out = addLine(out, ret, returnTerminal);
-    return out;
+  const b = p.blocks.find((x) => x.id === id)!, free = (ref: string) => !isWired(p, ref), others = p.blocks.filter((x) => x.id !== id);
+  const find = (fits: (x: Block) => boolean) => others.find(fits)?.id;
+  const conductor = (x: Block) => x.type === "element" || x.type === "wire";
+  const line = find((x) => x.type === "feedline" && free(`${x.id}.antenna`)), radio = find((x) => x.type === "radio" && free(`${x.id}.antenna`));
+  /** Connects the antenna side of a feed part to whatever is waiting to be fed. */
+  const feed = (q: Project): Project => {
+    const gamma = find((x) => x.type === "gamma" && free(`${x.id}.radio`)), split = find((x) => conductor(x) && !!plugOf(x, p, "feedpoint") && free(`${x.id}.feedpoint`));
+    if (gamma) return connect(q, `${id}.antenna`, `${gamma}.radio`);
+    if (split) return connect(q, `${id}.antenna`, `${split}.feedpoint`);
+    const unused = (x: Block) => !["near", "far", "base", "arm1"].some((t) => isWired(p, `${x.id}.${t}`)) && !isMatched(x, p);
+    const end = others.find((x) => x.type === "element" && x.fed === true && terminalsOf(x, p).some((t) => t.spec.id === "base" && t.spec.required) && unused(x)) ?? others.find((x) => x.type === "wire" && x.fed !== true && x.from && !x.from.bonded && unused(x));
+    const back = others.find((x) => (x.type === "radials" && free(`${x.id}.hub`) && !x.mount?.bonded) || (x.type === "counterpoise" && free(`${x.id}.near`)));
+    const out = end ? addLine(q, `${id}.antenna.pin`, `${end.id}.${end.type === "element" ? "base" : "near"}`) : q;
+    return end && back ? addLine(out, `${id}.antenna.shield`, `${back.id}.${back.type === "radials" ? "hub" : "near"}`) : out;
   };
+  /** A plug that something is connected to, where another part can go in between. */
+  const inUse = (type: BlockType) => find((x) => x.type === type && !free(`${x.id}.antenna`));
 
   switch (b.type) {
     case "feedline": {
-      const xf = open("transformer", "line"), tx = open("transmitter", "out");
-      let q = xf ? addLine(p, `${id}.near`, `${xf.id}.line`) : feed(p, `${id}.near.hot`, `${id}.near.return`);
-      if (tx) q = addLine(q, `${id}.far`, `${tx.id}.out`);
-      return q;
+      const at = find((x) => atAntenna(x) && free(`${x.id}.radio`)), tuner = find((x) => x.type === "tuner" && x.place !== "remote" && free(`${x.id}.antenna`)), direct = inUse("radio");
+      if (!radio && !tuner && direct && !others.some((x) => x.type === "feedline")) return splice(p, id, `${direct}.antenna`);
+      const q = at ? connect(p, `${id}.antenna`, `${at}.radio`) : feed(p), to = tuner ?? radio;
+      return to ? connect(q, `${id}.radio`, `${to}.antenna`) : q;
     }
-    case "transmitter": {
-      const line = open("feedline", "far");
-      return line ? addLine(p, `${line.id}.far`, `${id}.out`) : p;
+    case "radio": {
+      const tuner = find((x) => x.type === "tuner" && free(`${x.id}.radio`)), end = tuner ?? find((x) => x.type === "feedline" && free(`${x.id}.radio`));
+      return end ? connect(p, `${end}.radio`, `${id}.antenna`) : p;
     }
-    case "transformer": {
-      const loose = open("feedline", "near");
-      if (loose || !p.blocks.some((x) => x.type === "feedline")) {
-        const q = feed(p, `${id}.a`, `${id}.b`);
-        return loose ? addLine(q, `${id}.line`, `${loose.id}.near`) : q;
-      }
-      // Splice it in between a feedline and the antenna it already feeds.
-      const line = p.blocks.find((x) => x.type === "feedline" && p.wires.some((w) => w.some((t) => t.startsWith(`${x.id}.near.`))))
-        ?? p.blocks.find((x) => x.type === "feedline" && !p.wires.some((w) => w.some((t) => t === `${x.id}.near`)));
-      if (!line) return p;
-      let q = p;
-      for (const [x, y] of p.wires) {
-        const [mine, other] = x.startsWith(`${line.id}.near.`) ? [x, y] : [y, x];
-        if (!mine.startsWith(`${line.id}.near.`)) continue;
-        q = addLine(removeLine(q, x, y), `${id}.${mine.endsWith(".hot") ? "a" : "b"}`, other);
-      }
-      return addLine(q, `${id}.line`, `${line.id}.near`);
+    case "tuner": if (b.place !== "remote") {
+      const used = inUse("radio"), end = find((x) => x.type === "feedline" && free(`${x.id}.radio`));
+      if (used) return splice(p, id, `${used}.antenna`);
+      const q = radio ? connect(p, `${id}.radio`, `${radio}.antenna`) : p;
+      return end ? connect(q, `${end}.radio`, `${id}.antenna`) : q;
+    }
+    // falls through
+    case "transformer": case "network": {
+      const used = inUse("feedline") ?? (others.some((x) => x.type === "feedline") ? undefined : inUse("radio"));
+      if (!line && used) return splice(p, id, `${used}.antenna`);
+      const q = feed(p);
+      return line ? connect(q, `${id}.radio`, `${line}.antenna`) : q;
+    }
+    case "stub": {
+      const at = others.find((x) => conductor(x) && plugOf(x, p, "feedpoint")), end = others.find((x) => x.type === "element" && terminalsOf(x, p).some((t) => t.spec.id === "base" && t.spec.required)), ring = others.find((x) => x.type === "radials");
+      if (at) return connect(p, `${id}.across`, `${at.id}.feedpoint`);
+      return end && ring ? addLine(addLine(p, `${id}.across.pin`, `${end.id}.base`), `${id}.across.shield`, `${ring.id}.hub`) : p;
     }
     case "radials": case "counterpoise": {
-      const mine = `${id}.${b.type === "radials" ? "hub" : "start"}`;
-      const xf = p.blocks.find((x) => x.type === "transformer" && isWired(p, `${x.id}.a`) && !isWired(p, `${x.id}.b`));
-      if (xf) return addLine(p, mine, `${xf.id}.b`);
-      const line = p.blocks.find((x) => x.type === "feedline" && isWired(p, `${x.id}.near.hot`) && !isWired(p, `${x.id}.near.return`) && !p.wires.some((w) => w.includes(`${x.id}.near`)));
-      return line ? addLine(p, mine, `${line.id}.near.return`) : p;
+      const twin = b.type === "radials" && b.mount ? others.find((x) => x.type === "radials" && x.mount?.on === b.mount!.on && (x.mount.at ?? "base") === (b.mount!.at ?? "base") && x.mount.on !== "ground") : undefined;
+      if (twin) return twin.mount!.bonded ? updateBlock(p, id, { mount: { ...b.mount, bonded: true } }) : addLine(p, `${id}.hub`, `${twin.id}.hub`);
+      const open = find((x) => (atAntenna(x) || x.type === "feedline") && !free(`${x.id}.antenna.pin`) && free(`${x.id}.antenna.shield`));
+      return open ? addLine(p, `${id}.${b.type === "radials" ? "hub" : "near"}`, `${open}.antenna.shield`) : p;
     }
     case "element": case "wire": {
       const meets = joinEnds(p, id);
       if (meets !== p) return meets;
-      const has = (t: string) => terminalsOf(b, p).some((x) => x.spec.id === t);
-      const xf = p.blocks.find((x) => x.type === "transformer" && !isWired(p, `${x.id}.a`)), line = open("feedline", "near");
-      const to = xf ? [`${xf.id}.a`, `${xf.id}.b`] : line ? [`${line.id}.near.hot`, `${line.id}.near.return`] : null;
+      const to = find((x) => atAntenna(x) && free(`${x.id}.antenna.pin`)) ?? line;
       if (!to) return p;
-      if (has("a")) return addLine(addLine(p, to[0], `${id}.a`), to[1], `${id}.b`);
-      if (has("base")) return addLine(p, to[0], `${id}.base`);
-      return b.type === "wire" && b.from ? addLine(p, to[0], `${id}.start`) : p;
+      if (plugOf(b, p, "feedpoint")) return connect(p, `${to}.antenna`, `${id}.feedpoint`);
+      if (b.type === "element") return b.fed === true ? addLine(p, `${to}.antenna.pin`, `${id}.base`) : p;
+      return b.from ? addLine(p, `${to}.antenna.pin`, `${id}.near`) : p;
     }
     default: return p;
   }
 }
 
-/** A wire tied to the end of another conductor continues it, so the two are connected. Sharing a support isn't enough. */
+/** A wire tied to another conductor continues or crosses it, so the two are connected. Sharing a support isn't enough. */
 function joinEnds(p: Project, id: string): Project {
-  const b = p.blocks.find((x) => x.id === id);
-  if (b?.type !== "wire") return p;
   let next = p;
-  for (const [mount, mine] of [[b.from, `${id}.start`], [b.to, `${id}.end`]] as const) {
-    const host = p.blocks.find((x) => x.id === mount?.on);
-    if (!host || (host.type !== "element" && host.type !== "wire") || isWired(p, mine)) continue;
-    const c = compile(next, { ground: groundOf(p), designMHz: designMHz(p) });
-    const fix = c.issues.find((i) => i.code === "not-joined" && i.terminal === mine)?.fixes[0];
-    const joined = fix?.apply(next), line = joined?.wires[joined.wires.length - 1];
-    if (joined && line?.some((t) => t.startsWith(`${host.id}.`))) next = joined;
+  for (const key of ["from", "to"] as const) {
+    const b = next.blocks.find((x) => x.id === id), m = b?.type === "wire" ? b[key] : undefined, host = p.blocks.find((x) => x.id === m?.on);
+    if (!m || !host || (host.type !== "element" && host.type !== "wire") || !conducts(host) || host.id === id || isWired(next, `${id}.${key === "from" ? "near" : "far"}`)) continue;
+    const tied = updateBlock(next, id, { [key]: { ...m, bonded: true } }), c = compile(tied, { ground: groundOf(p), designMHz: designMHz(p) });
+    if (c.ties.some((t) => t.block === id && t.key === key && t.joined)) next = tied;
   }
   return next;
 }

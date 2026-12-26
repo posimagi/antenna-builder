@@ -42,11 +42,12 @@ async function checkConnection(e: unknown, say: (r: FromSolver) => void) {
 
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-function answerTo(m: Extract<ToSolver, { t: "deck" | "trim" | "answer" | "stability" }>, sim: Simulator): unknown {
+function answerTo(m: Extract<ToSolver, { t: "deck" | "trim" | "match" | "answer" | "stability" }>, sim: Simulator): unknown {
   const never = new AbortController().signal;
   switch (m.t) {
     case "deck": return sim.deck(m.project, m.band, m.focus);
     case "trim": return sim.trim(m.project, m.block, m.prop, m.band, m.focus, never, m.units);
+    case "match": return sim.match(m.project, m.block, m.band, m.focus, never, m.units);
     case "answer": return sim.answer(m.q, never);
     case "stability": checking.abort(); checking = new AbortController(); return sim.stability(m.project, m.band, m.focus, checking.signal);
   }

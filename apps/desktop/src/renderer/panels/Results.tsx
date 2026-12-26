@@ -36,7 +36,7 @@ export function Results({ tools }: { tools: ReactNode }) {
   const lost = s.engine !== undefined && !s.engine?.ok, any = s.settings.engines.length > 0;
   if (!answer || !focus) {
     const why = lost ? `Nothing can be calculated, because ${any ? "no engine is connected" : "there is no engine yet"}. ${s.engine?.problem ?? ""}` : s.failure ? s.failure.message
-      : s.project.blocks.length === 0 ? "Results appear here as soon as there is an antenna with a transmitter." : errors ? "Results appear once the problems listed under Checks are solved."
+      : s.project.blocks.length === 0 ? "Results appear here as soon as there is an antenna with a radio." : errors ? "Results appear once the problems listed under Checks are solved."
         : s.engine === undefined ? "Connecting to the engine…" : "Calculating…";
     return (
       <section className="results" aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
@@ -89,7 +89,7 @@ export function Results({ tools }: { tools: ReactNode }) {
         </>}
         {tab === "bands" && <AllBands />}
         {tab === "power" && <>
-          <table className="losses"><caption>Of {format(focus.power, "power")} from the transmitter</caption>
+          <table className="losses"><caption>Of {format(focus.power, "power")} from the radio</caption>
             <tbody>{focus.losses.map((l) => { const k = Math.max(0, l.watts / focus.power); return (
               <tr key={l.label + l.block} className={l.label === "Radiated" ? "good" : ""}><td>{l.label}</td><td className="bar"><i style={{ width: `${Math.min(100, k * 100)}%` }} /></td><td>{format(l.watts, "power")}</td><td>{Math.round(k * 100)}%</td></tr>); })}</tbody></table>
           <p className="note">Over real ground, some power always warms the soil. A tuner in the radio can hide a high SWR from the transmitter, but not the extra loss in the coax.</p>

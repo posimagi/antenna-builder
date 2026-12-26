@@ -1,10 +1,10 @@
-// The project file: blocks, what each is mounted on, and the lines between terminals. No coordinates, and segments only where the user
-// wants other than the usual.
+// A project: blocks, what each is mounted on, and the lines between terminals. No coordinates, and segments only where the user wants other
+// than the usual. How it looks on disk is in file.ts.
 
 import { z } from "zod";
 
 export const BLOCK_TYPES = [
-  "mast", "anchor", "boom", "element", "wire", "radials", "counterpoise", "load", "transformer", "feedline", "choke", "transmitter",
+  "mast", "anchor", "boom", "element", "wire", "radials", "counterpoise", "load", "gamma", "stub", "network", "tuner", "transformer", "feedline", "choke", "radio",
 ] as const;
 export type BlockType = (typeof BLOCK_TYPES)[number];
 
@@ -17,10 +17,12 @@ const MountSchema = z.object({
   /** North, west, and up, from the mounting point. */
   offset: z.tuple([Value, Value, Value]).optional(),
   turn: Value.optional(),
+  /** Electrically connected to what it is on. Without this, it is only held there. */
+  bonded: z.boolean().optional(),
 });
 export type Mount = z.infer<typeof MountSchema>;
 
-const Id = z.string().regex(/^[A-Za-z_]\w*$/, "Ids are letters, digits, and underscores.").refine((s) => s !== "ground");
+const Id = z.string().regex(/^[A-Za-z_]\w*$/, "Names of parts are letters, digits, and underscores.").refine((s) => s !== "ground" && !(s in {}), "This name can't be used for a part.");
 
 const BlockSchema = z.looseObject({
   id: Id,
@@ -28,6 +30,8 @@ const BlockSchema = z.looseObject({
   name: z.string().max(80).optional(),
   mount: MountSchema.optional(),
   from: MountSchema.optional(),
+  /** Bends of a wire, in order. `to` may name the wire itself, which closes a loop. */
+  via: z.array(MountSchema).max(100).optional(),
   to: MountSchema.optional(),
 });
 export type Block = z.infer<typeof BlockSchema>;
@@ -38,10 +42,10 @@ const SiteSchema = z.object({ soil: z.string().default("average"), er: z.number(
 /** How finely conductors are divided, where the usual isn't wanted. See `Detail` in mesh.ts. */
 const DetailSchema = z.object({ segments: z.number().int().min(10).max(200).optional(), tips: z.boolean().optional(), feeds: z.boolean().optional() });
 
-const ProjectSchema = z.object({
-  format: z.literal(1),
+export const ProjectSchema = z.object({
   name: z.string().max(200).default("Untitled antenna"),
   blocks: z.array(BlockSchema).max(2000),
+  /** Pairs of terminals, such as `coax.antenna.pin` and `driven.arm1`. */
   wires: z.array(z.tuple([z.string(), z.string()])).default([]),
   site: SiteSchema.default({ soil: "average" }),
   bands: z.array(z.string()).min(1).default(["20m"]),
@@ -51,7 +55,7 @@ const ProjectSchema = z.object({
 }).superRefine((p, ctx) => {
   const seen = new Set<string>();
   for (const b of p.blocks) {
-    if (seen.has(b.id)) ctx.addIssue({ code: "custom", message: `Two blocks share the id “${b.id}”.` });
+    if (seen.has(b.id)) ctx.addIssue({ code: "custom", message: `Two parts share the name “${b.id}”.` });
     seen.add(b.id);
   }
 });
@@ -59,21 +63,8 @@ export type Project = z.infer<typeof ProjectSchema>;
 
 export class ProjectFileError extends Error {}
 
-export function parseProject(text: string): Project {
-  let data: unknown;
-  try { data = JSON.parse(text); } catch { throw new ProjectFileError("This isn't an antenna project file, or it is damaged."); }
-  const r = ProjectSchema.safeParse(data);
-  if (r.success) return r.data;
-  const format = (data as { format?: unknown } | null)?.format;
-  if (typeof format === "number" && format > 1) throw new ProjectFileError("This file was made by a newer version of the app.");
-  const first = r.error.issues[0];
-  throw new ProjectFileError(`This project file has a problem at “${first.path.join(".") || "the top level"}”: ${first.message}`);
-}
-
-export const serializeProject = (p: Project) => `${JSON.stringify(p, null, 2)}\n`;
-
 export const emptyProject = (): Project => ({
-  format: 1, name: "Untitled antenna", blocks: [], wires: [], site: { soil: "average" }, bands: ["20m"],
+  name: "Untitled antenna", blocks: [], wires: [], site: { soil: "average" }, bands: ["20m"],
 });
 
 export const findBlock = (p: Project, id: string) => p.blocks.find((b) => b.id === id);

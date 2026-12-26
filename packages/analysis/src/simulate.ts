@@ -5,6 +5,7 @@ import { Cancelled, type Engine, type FrequencyResult } from "@app/engines";
 import { bandOf, designMHz, groundOf, middleOf, sweepOf } from "@app/parts";
 import { type FeedSolution, type PartReading, reflection, solveFeed } from "./circuit.ts";
 import type { Cx } from "./complex.ts";
+import { type Look, type Match, match } from "./match.ts";
 import { combine, figures, type Pattern, type PatternFigures } from "./pattern.ts";
 
 export interface SolveRequest {
@@ -17,7 +18,8 @@ export interface SolveRequest {
   units?: UnitSystem;
 }
 
-export interface SweepPoint { f: number; z: Cx; swr: number }
+/** `untuned` is the SWR in front of the tuner, if there is one. */
+export interface SweepPoint { f: number; z: Cx; swr: number; untuned?: number }
 export interface Loss { block: string | null; label: string; watts: number }
 export interface Focus {
   f: number;
@@ -49,7 +51,7 @@ const KEEP = 80; // antennas
 
 /** Whether the answer still depends on how finely the conductors are divided. It says nothing about whether the model is like the real antenna. */
 export interface Stability { stable: boolean; reason: string }
-interface Outcome { swr: number; gamma: Cx; /** reflection at the transmitter */ figures: PatternFigures; surplus: number }
+interface Outcome { swr: number; gamma: Cx; /** reflection at the radio */ figures: PatternFigures; surplus: number }
 
 /**
  * `surplus` is power radiated over power that reached the antenna. More than 1 is impossible, so it shows an error in the calculation. `own`: `half` leaves out
@@ -72,7 +74,7 @@ export function judge(fine: Outcome, half: Outcome, own = false): Stability {
 /** The frequency asked for, or the middle of the band. Sweep points are used as they are, so that what is known about them counts. */
 export const focusPoint = (band: string, focus?: number) => {
   const b = bandOf(band), want = focus && focus >= b.from - 1e-6 && focus <= b.to + 1e-6 ? focus : middleOf(b);
-  return sweepOf(b).find((f) => Math.abs(f - want) < 1e-5) ?? +want.toFixed(5);
+  return sweepOf(b).find((f) => Math.abs(f - want) < 1e-5) ?? +want.toPrecision(9);
 };
 const withFocus = (sweep: number[], focus: number) => (sweep.includes(focus) ? sweep : [...sweep, focus].sort((a, b) => a - b));
 
@@ -150,14 +152,24 @@ export class Simulator {
   }
   private flights = new Map<string, Flight[]>();
 
-  /** One frequency only, for the length search. */
-  private async impedance(project: Project, band: string, f: number, signal: AbortSignal): Promise<FeedSolution | null> {
+  /** One frequency only, for searches. */
+  private async peek(project: Project, band: string, f: number, signal: AbortSignal): Promise<Look | null> {
     const { c, m, key } = this.prepare(project, band, "fine");
     if (!m) return null;
     const known = this.recall(key);
     if (!known.has(f)) await this.engine.run({ mesh: m, frequencies: [f], patterns: [] }, (r) => known.set(r.f, r), signal);
     const r = known.get(f);
-    return r ? solveFeed(c.parts, c.ports, r.y, f) : null;
+    return r ? { parts: c.parts, ports: c.ports, y: r.y } : null;
+  }
+
+  /** Find the values of a gamma match, hairpin, stub, or L network that give the lowest SWR at a frequency. */
+  match(project: Project, block: string, band: string, focus: number | undefined, signal: AbortSignal, units?: UnitSystem): Promise<Match | null> {
+    const f = focusPoint(band, focus);
+    return match(project, block, f, units, (p) => this.peek(p, band, f, signal));
+  }
+  private async impedance(project: Project, band: string, f: number, signal: AbortSignal): Promise<FeedSolution | null> {
+    const l = await this.peek(project, band, f, signal);
+    return l && solveFeed(l.parts, l.ports, l.y, f);
   }
 
   /** Find the length of one part that gives the lowest SWR at a frequency. Only that length changes. */
@@ -226,7 +238,7 @@ function assemble(c: Compiled, m: Mesh, known: Known, wanted: number[], focus: n
   for (const f of wanted) {
     const r = known.get(f), s = r && solveFeed(c.parts, c.ports, r.y, f);
     if (!r || !s) continue;
-    points.push({ f, z: s.z, swr: s.swr });
+    points.push({ f, z: s.z, swr: s.swr, ...(s.untuned === undefined ? {} : { untuned: s.untuned }) });
     if (f === focus) at = { s, r };
   }
   const pattern = at && combine(at.r, at.s.ports, at.s.powerIn);

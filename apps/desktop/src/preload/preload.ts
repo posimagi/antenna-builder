@@ -10,7 +10,8 @@ const bridge: Bridge = {
   saveFile: (path, text, name) => ipcRenderer.invoke("save-file", path, text, name),
   exportText: (text, name, extension) => ipcRenderer.invoke("export-text", text, name, extension),
   setTitle: (title, unsaved) => ipcRenderer.send("title", title, unsaved),
-  onSaveAndClose: (run) => { ipcRenderer.on("save-and-close", () => run()); },
+  onClosing: (run) => { ipcRenderer.on("closing", () => run()); },
+  onSolverGone: (run) => { ipcRenderer.on("solver-gone", () => run()); },
   closeNow: () => ipcRenderer.send("close-now"),
   connectSolver: () => ipcRenderer.send("connect-solver"),
 };

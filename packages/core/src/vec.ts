@@ -25,6 +25,17 @@ export function rotate(v: Vec3, axis: Vec3, angle: number): Vec3 {
   return [clean(v[0] * c + x[0] * s + axis[0] * k), clean(v[1] * c + x[1] * s + axis[1] * k), clean(v[2] * c + x[2] * s + axis[2] * k)];
 }
 
+/** How far along a path the point closest to `at` is. */
+export function reach(points: Vec3[], at: Vec3): number {
+  let best = Infinity, d = 0, before = 0;
+  points.slice(1).forEach((q, i) => {
+    const a = points[i], v = sub(q, a), len = norm(v) || 1e-9, t = Math.min(1, Math.max(0, dot(sub(at, a), v) / (len * len))), away = dist(lerp(a, q, t), at);
+    if (away < best - 1e-9) { best = away; d = before + t * len; }
+    before += len;
+  });
+  return d;
+}
+
 /** Closest approach of two straight pieces: distance, and how far along each it happens (0 to 1). */
 export function approach(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3): { d: number; s: number; t: number } {
   const u = sub(a1, a0), v = sub(b1, b0), w = sub(a0, b0);

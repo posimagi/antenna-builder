@@ -18,15 +18,18 @@ const tile = (page: Page, label: string) => page.locator(".tile", { hasText: lab
 const number = async (page: Page, label: string) => parseFloat((await tile(page, label).innerText()).replace("−", "-"));
 const block = (page: Page, id: string) => page.locator(`[data-block="${id}"]`);
 const middle = async (l: ReturnType<Page["locator"]>) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+const spot = (page: Page, ref: string) => page.locator(`[data-pin="${ref}"] circle`).last();
 const drag = async (page: Page, from: { x: number; y: number }, to: { x: number; y: number }, steps = 12) => {
   await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(to.x, to.y, { steps }); await page.mouse.up();
 };
 
 test("every starter opens and gives results", async ({ page }) => {
+  test.setTimeout(180_000);
   await expect(page.locator(".engine.ok")).toHaveText(/^NEC-5 x\d+/); // the one used last, without asking
   await shot(page, "welcome");
   for (const [name, file] of [["Dipole", "dipole"], ["Inverted V", "inverted-v"], ["Vertical with radials", "vertical"], ["End-fed half-wave", "efhw"], ["Fan dipole", "fan"], ["Off-center-fed dipole", "off-center"], ["ZS6BKW doublet", "doublet"],
-    ["Delta loop", "delta"], ["Ground plane", "ground-plane"], ["Inverted L", "inverted-l"], ["Three-element Yagi for 2 m", "yagi-2m"], ["Three-element Yagi", "yagi"]]) {
+    ["Delta loop", "delta"], ["Ground plane", "ground-plane"], ["Inverted L", "inverted-l"], ["Folded dipole", "folded"], ["Moxon beam", "moxon"], ["Gamma-matched Yagi", "gamma-yagi"], ["Hairpin-matched Yagi", "hairpin-yagi"],
+    ["Wire with a remote tuner", "remote-tuner"], ["T vertical", "tee-top"], ["Shunt-fed tower", "shunt-tower"], ["Three-element Yagi for 2 m", "yagi-2m"], ["Three-element Yagi", "yagi"]]) {
     await open(page, name);
     await settled(page);
     expect(await number(page, "SWR"), name).toBeLessThan(2);
@@ -102,13 +105,22 @@ test("the About window has the license, the disclaimer, and the update settings"
   await page.getByRole("button", { name: "About" }).click();
   const box = page.locator("dialog"), auto = box.getByLabel("Check for updates automatically");
   await expect(box).toContainText(/Version \d+\.\d+\.\d+/);
-  for (const x of ["THERE IS NO WARRANTY FOR THE PROGRAM", "IN NO EVENT", "Contact with power lines can kill"]) await expect(box.getByRole("region", { name: "Disclaimer" })).toContainText(x);
+  await expect(box).toContainText("absolutely no warranty"); await expect(box).toContainText("GNU General Public License, version 3 or any later version");
+  for (const x of ["THERE IS NO WARRANTY FOR THE PROGRAM", "TERMS AND CONDITIONS"]) await expect(box).not.toContainText(x); // only links to them
+  await app.evaluate(({ shell }) => { (globalThis as unknown as { went: string[] }).went = []; shell.openExternal = async (url) => { (globalThis as unknown as { went: string[] }).went.push(url); }; });
+  await box.getByRole("link", { name: /on GitHub/ }).click();
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as { went: string[] }).went)).toEqual(["https://github.com/posimagi/antenna-builder"]);
   await box.getByRole("button", { name: "Check for updates" }).click();
   await expect(box.getByRole("status")).toContainText("can't check for updates yet");
   await expect(auto).not.toBeChecked(); await auto.check();
   await shot(page, "about");
-  await box.getByText("GNU General Public License, version 3", { exact: true }).click();
-  await expect(box.locator("pre")).toContainText("TERMS AND CONDITIONS");
+  await box.getByRole("button", { name: "Read the full disclaimer" }).click();
+  for (const x of ["THERE IS NO WARRANTY FOR THE PROGRAM", "IN NO EVENT", "Contact with power lines can kill"]) await expect(box.getByRole("region")).toContainText(x);
+  await shot(page, "disclaimer");
+  await box.getByRole("button", { name: "Back" }).click();
+  await box.getByRole("button", { name: "Read the full license" }).click();
+  await expect(box.getByRole("region")).toContainText("TERMS AND CONDITIONS"); await expect(box).toHaveCount(1);
+  await page.keyboard.press("Escape"); await expect(box).toContainText("Version"); // back to About
   await page.keyboard.press("Escape"); await expect(box).toHaveCount(0);
   await page.getByRole("button", { name: "About" }).click(); await expect(auto).toBeChecked();
   expect((await page.evaluate(() => window.app.settings())).autoUpdate).toBe(true);
@@ -159,7 +171,7 @@ test("a dipole can be built from nothing", async ({ page }) => {
   await page.getByLabel("Part name").fill("driven");
   await page.keyboard.press("Enter");
   await shot(page, "building");
-  for (const part of ["Feedline", "Transmitter"]) await page.locator(".palette").getByText(part, { exact: true }).click();
+  for (const part of ["Coax or ladder line", "Radio"]) await page.locator(".palette").getByText(part, { exact: true }).click();
   await shot(page, "built");
   await settled(page);
   await expect(page.locator(".check.error")).toHaveCount(0);
@@ -174,16 +186,16 @@ test("parts are dropped onto supports and wired by dragging", async ({ page }) =
   await expect(page.locator(".inspector")).toContainText("Mounted");
   await expect(page.locator(".box.loose")).toHaveCount(0);
   await shot(page, "dropped");
-  await page.locator(".palette").getByText("Transmitter").click();
-  await page.locator(".palette").getByText("Feedline").click();
+  await page.locator(".palette").getByText("Radio", { exact: true }).click();
+  await page.locator(".palette").getByText("Coax or ladder line").click();
   await shot(page, "wiring");
   await expect(page.locator(".wire")).not.toHaveCount(0);
   await page.locator(".wire .hit").first().click({ force: true });
   await page.keyboard.press("Delete");
   await expect(page.locator(".pin.open").first()).toBeVisible();
   await expect(page.locator(".check.error").first()).toBeVisible();
-  const lines = await page.locator(".wire").count(), open = await page.locator(".pin.open").all();
-  await drag(page, await middle(open[0].locator("circle").last()), await middle(open[1].locator("circle").last()));
+  const lines = await page.locator(".wire").count(), open = await page.locator(".pin.open").evaluateAll((all) => all.map((x) => (x as HTMLElement).dataset.pin!)), one = open[0], other = open.find((x) => x.split(".")[0] !== one.split(".")[0])!;
+  await drag(page, await middle(spot(page, one)), await middle(spot(page, other)));
   await expect(page.locator(".wire")).toHaveCount(lines + 1);
 });
 
@@ -256,7 +268,7 @@ test("pinned results stay on the charts, in the dark as well", async ({ page }) 
 test("a project is saved and opened again, and a bad file is refused", async ({ app, page, folder }) => {
   await open(page, "End-fed half-wave");
   await settled(page);
-  const file = join(folder, "mine.antenna");
+  const file = join(folder, "mine.yaml");
   await app.evaluate(({ dialog }, f) => {
     dialog.showSaveDialog = (async () => ({ canceled: false, filePath: f })) as never;
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [f] })) as never;
@@ -264,7 +276,8 @@ test("a project is saved and opened again, and a bad file is refused", async ({ 
   await page.getByLabel("Project name").fill("My wire");
   await page.keyboard.press("Control+s");
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();
-  expect(JSON.parse(await readFile(file, "utf8")).name).toBe("My wire");
+  const text = await readFile(file, "utf8");
+  for (const x of ["name: My wire", "type: wire", "from: near at top", "- unun.antenna.hot to wire.near", "- coax.radio to radio.antenna"]) expect(text).toContain(x);
   await open(page, "Dipole");
   await expect(page.getByLabel("Project name")).toHaveValue("20 m dipole");
   await page.keyboard.press("Control+o");
@@ -286,7 +299,7 @@ test("files start in Documents, and then wherever the user went last", async ({ 
     dialog.showOpenDialog = (async (_w: unknown, o: { defaultPath: string }) => { g.asked.push(o.defaultPath); return { canceled: !f, filePaths: f ? [f] : [] }; }) as never;
   }, path);
   const usual = await app.evaluate(({ app: a }) => a.getPath(process.platform === "linux" ? "home" : "documents"));
-  const one = join(folder, "one"), two = join(folder, "two"), name = "20 m dipole.antenna";
+  const one = join(folder, "one"), two = join(folder, "two"), name = "20 m dipole.yaml";
   await mkdir(one); await mkdir(two);
   await open(page, "Dipole");
   const saveAs = page.getByRole("button", { name: "Save as" }), openFile = page.getByRole("button", { name: "Open", exact: true });
@@ -300,6 +313,104 @@ test("files start in Documents, and then wherever the user went last", async ({ 
   await answer(null); await rm(two, { recursive: true }); await openFile.click();
   await expect.poll(async () => (await asked()).at(-1)).toBe(usual); // the folder is gone
 });
+
+test("a coax plugs into a radio as a whole, or splits to the two sides of an antenna", async ({ page }) => {
+  await open(page, "Dipole");
+  await settled(page);
+  await block(page, "balun").click(); await page.keyboard.press("Delete");
+  await expect(page.locator(".wire.coax")).toHaveCount(1); // from the coax to the radio
+  await drag(page, await middle(spot(page, "coax.antenna.pin")), await middle(spot(page, "driven.arm1")));
+  await expect(page.locator(".wire")).toHaveCount(2); // one side only
+  await expect(page.locator(".check.error", { hasText: "The shield of Coax is open at the antenna" })).toBeVisible();
+  await shot(page, "one-side");
+  await drag(page, await middle(spot(page, "coax.antenna.shield")), await middle(spot(page, "driven.arm2")));
+  await expect(page.locator(".wire")).toHaveCount(3);
+  await settled(page);
+  await page.locator(".wire.coax .hit").click({ force: true }); await page.keyboard.press("Delete");
+  await expect(page.locator(".wire")).toHaveCount(2); // both sides of the cable are gone
+  const plug = (ref: string) => page.locator(`[data-plug="${ref}"]`);
+  await drag(page, await middle(plug("coax.radio")), await middle(plug("radio.antenna")));
+  await expect(page.locator(".wire.coax")).toHaveCount(1);
+  await settled(page);
+  await block(page, "coax").click();
+  const panel = page.locator(".connections");
+  await expect(panel).toContainText("pin and shield"); await expect(panel).toContainText("Dipole, arm 1"); await expect(panel).toContainText("Dipole, arm 2");
+  await panel.getByRole("button", { name: "Disconnect Radio end" }).click();
+  await expect(page.locator(".wire.coax")).toHaveCount(0);
+  await panel.getByLabel("Connect Radio end to").selectOption({ label: "Radio, antenna jack" });
+  await expect(page.locator(".wire.coax")).toHaveCount(1);
+  await settled(page);
+});
+
+test("a gamma match is found by itself, and tuners do their work", async ({ page }) => {
+  await open(page, "Gamma-matched Yagi");
+  await settled(page);
+  await page.locator('[data-block="gamma"]').click();
+  await page.locator(".inspector").getByLabel("Rod length").fill("70 cm"); await page.locator(".inspector").getByLabel("Rod length").press("Enter");
+  await settled(page);
+  const before = await number(page, "SWR");
+  await page.getByRole("button", { name: /Match it at/ }).click();
+  await expect(page.locator(".trim [role=status]")).toContainText("Set to rod length", { timeout: 30_000 });
+  await settled(page);
+  const after = await number(page, "SWR"); expect(after).toBeLessThan(1.1); expect(after).toBeLessThan(before);
+  await shot(page, "matched");
+
+  await open(page, "Inverted V"); // which asks about the changes first
+  await page.getByRole("button", { name: "Don't save" }).click();
+  await settled(page);
+  await page.locator(".palette").getByText("Tuner", { exact: true }).click(); // goes between the coax and the radio
+  await settled(page);
+  expect(await number(page, "SWR")).toBeLessThan(1.05);
+  await expect(page.locator(".series.untuned")).toHaveCount(1);
+  await expect(block(page, "tuner")).toContainText("before it");
+  await shot(page, "tuner");
+});
+
+test("bands from other countries come with the global band plan", async ({ page }) => {
+  await open(page, "Dipole");
+  const add = page.getByLabel("Add a band"), listed = () => add.locator("option").allInnerTexts();
+  expect(await listed()).toEqual(expect.arrayContaining(["2200 m", "1.25 m", "1 mm"])); expect((await listed()).join()).not.toContain("4 m (");
+  await page.getByLabel("Band plan").selectOption("global");
+  expect((await listed()).join()).toContain("4 m (parts of Region 1)");
+  await add.selectOption("4m");
+  await expect(page.locator(".band.on")).toContainText("4 m");
+  await settled(page);
+  await page.getByLabel("Band plan").selectOption("us");
+  await expect(page.locator(".band.on")).toContainText("4 m"); // one that is in use stays
+  await page.locator(".band", { hasText: "20 m" }).getByRole("button").first().click();
+  await page.getByLabel("Band plan").selectOption("global");
+  await page.locator('.bar[aria-label^="Dipole"] .grip').click();
+  await expect(page.getByRole("group", { name: "Frequencies to trim for" }).getByRole("button")).toHaveCount(1); // no sub-bands
+  expect((await page.evaluate(() => window.app.settings())).region).toBe("global");
+});
+
+test("unsaved work is never lost without a question, asked in the colors of the app", async ({ app, page, folder }) => {
+  const file = join(folder, "kept.yaml"), ask = page.locator("dialog", { hasText: "Save your changes?" }), name = page.getByLabel("Project name");
+  await app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = (async () => ({ canceled: false, filePath: f })) as never; process.env.APP_TEST_CLOSE = "1"; }, file);
+  await open(page, "Dipole");
+  await page.getByLabel("Theme").selectOption("dark");
+  await name.fill("Mine");
+  await open(page, "Inverted V");
+  await expect(ask).toContainText("“Mine” has changes");
+  expect(await ask.evaluate((d) => getComputedStyle(d).backgroundColor)).toBe("rgb(30, 37, 34)");
+  await shot(page, "leave");
+  await page.keyboard.press("Escape");
+  await expect(ask).toHaveCount(0); await expect(name).toHaveValue("Mine"); // staying changes nothing
+  await page.keyboard.press("Escape");
+  const close = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await close(); await expect(ask).toBeVisible(); await close(); await expect(ask).toHaveCount(1);
+  await ask.getByRole("button", { name: "Cancel" }).click(); await expect(ask).toHaveCount(0);
+  await open(page, "Inverted V");
+  await ask.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(name).toHaveValue("40 m inverted V");
+  expect(await readFile(file, "utf8")).toContain("name: Mine");
+  await name.fill("Gone");
+  const closed = page.waitForEvent("close");
+  await close(); await expect(ask).toContainText("“Gone”");
+  await ask.getByRole("button", { name: "Don't save" }).click({ noWaitAfter: true }).catch(() => {}); // the window may be gone before the click is over
+  await closed;
+});
+test.afterEach(async ({ app }) => { await app.evaluate(() => { delete process.env.APP_TEST_CLOSE; }).catch(() => {}); }); // so that a failed test can still close the app
 
 const selector = (page: Page) => page.locator("button.engine"), menu = (page: Page) => page.locator("#engines");
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Block, compile, dist, evaluate, mesh, parseProject, type Project, updateBlock, type Vec3 } from "@app/core";
+import { type Block, compile, dist, evaluate, mesh, parseProject, ProjectSchema, type Project, serializeProject, updateBlock, type Vec3 } from "@app/core";
 import { addPart, bandOf, BANDS, designMHz, duplicatePart, frequencyIn, groundOf, middleOf, sectionsOf, settle, STARTERS } from "../src/index.ts";
 
 const starter = (id: string) => structuredClone(STARTERS.find((s) => s.id === id)!.project);
@@ -45,7 +45,7 @@ describe("bands", () => {
 });
 
 describe("files from elsewhere", () => {
-  const file = (block: object) => parseProject(JSON.stringify({ format: 1, blocks: [{ id: "wire", type: "element", length: "10 m", ...block }] }));
+  const file = (block: object) => ProjectSchema.parse({ blocks: [{ id: "wire", type: "element", length: "10 m", ...block }] });
   it("replaces settings it doesn't know, and says so", () => {
     const { project, notes } = settle(file({ material: "aluminum-6061", insulation: "XLPE", droop: { deg: 3 }, fed: "yes" }));
     expect(notes).toHaveLength(4);
@@ -62,8 +62,9 @@ describe("duplicating", () => {
   it("never lands on the original", () => {
     for (const s of STARTERS) for (const b of s.project.blocks) {
       const p = starter(s.id), r = duplicatePart(p, b.id);
-      const mine = errors(r.project).filter((c) => !["open-terminal", "two-transmitters"].includes(c));
-      expect(mine, `${s.id}: ${b.id}`).toEqual([]);
+      const mine = errors(r.project).filter((c) => !["open-terminal", "two-radios"].includes(c));
+      // Between two elements that bend toward each other there is no room for a third, and the message says so.
+      expect(mine.filter((c) => !(b.bend && c === "touching")), `${s.id}: ${b.id}`).toEqual([]);
     }
   });
   it("puts a second coil on the other side", () => {
@@ -73,7 +74,7 @@ describe("duplicating", () => {
   });
   it("keeps a long name within what a file may hold", () => {
     const p = starter("dipole"), id = p.blocks[0].id, r = duplicatePart(updateBlock(p, id, { name: "x".repeat(80) }), id);
-    expect(() => parseProject(JSON.stringify(r.project))).not.toThrow();
+    expect(parseProject(serializeProject(r.project))).toEqual(r.project);
   });
 });
 
@@ -83,6 +84,21 @@ describe("adding", () => {
     const at = (place: string) => { const r = addPart(p, "parasitic", { target: { on: boom.id, at: place } }); return len(r.project.blocks.find((b) => b.id === r.id)!); };
     expect(at("6 in")).toBeGreaterThan(driven);
     expect(at("5 m")).toBeLessThan(driven);
+  });
+  it("finds a free place for coils, traps, and chokes, on the driven element first", () => {
+    for (const s of ["dipole", "yagi", "efhw", "inverted-l"]) {
+      let p = starter(s);
+      for (const part of ["coil", "trap", "coil", "resistor", "choke", "choke", "choke"] as const) p = addPart(p, part).project;
+      expect(errors(p), s).toEqual([]);
+      expect(new Set(p.blocks.filter((b) => b.type === "load").map((b) => b.mount!.on)).size).toBe(1);
+      if (s === "yagi") expect(p.blocks.find((b) => b.type === "load")!.mount!.on).toBe("driven");
+    }
+  });
+  it("connects a second and a third set of radials to the first", () => {
+    for (const s of ["vertical", "ground-plane"]) {
+      const p = addPart(addPart(starter(s), "radials").project, "radials").project, rings = p.blocks.filter((b) => b.type === "radials");
+      expect(rings).toHaveLength(3); expect(look(p).issues, s).toEqual([]); expect(look(p).ports).toHaveLength(1);
+    }
   });
   it("uses wire for an element dropped on a mast, even with a boom around", () => {
     const p = starter("yagi"), mast = p.blocks.find((b) => b.type === "mast")!, r = addPart(p, "driven", { target: { on: mast.id, at: "5 m" } });

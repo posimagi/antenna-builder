@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compile, type Compiled, type Project, parseProject, ProjectFileError, removeBlock, serializeProject, updateBlock } from "../src/index.ts";
+import { compile, type Compiled, parseProject, type Project, ProjectSchema, removeBlock, updateBlock } from "../src/index.ts";
 import { addPart, designMHz, groundOf, type PartId, settle, STARTERS } from "@app/parts";
 
 const run = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
@@ -165,10 +165,10 @@ describe("checks", () => {
 
 describe("at ground level", () => {
   const lone = (soil: string): Project => ({
-    format: 1, name: "t", site: { soil }, bands: ["20m"], wires: [["d.a", "radio.out.hot"], ["d.b", "radio.out.return"]],
+    name: "t", site: { soil }, bands: ["20m"], wires: [["d.arm1", "radio.antenna.pin"], ["d.arm2", "radio.antenna.shield"]],
     blocks: [
       { id: "m", type: "mast", height: "10 m", mount: { on: "ground" } }, { id: "d", type: "element", fed: true, length: "10 m", mount: { on: "m", at: "top" } },
-      { id: "v", type: "element", orientation: "upright", length: "5 m", mount: { on: "ground", offset: ["3 m", "0 m", "0 m"] } }, { id: "radio", type: "transmitter" },
+      { id: "v", type: "element", orientation: "upright", length: "5 m", mount: { on: "ground", offset: ["3 m", "0 m", "0 m"] } }, { id: "radio", type: "radio" },
     ],
   });
   it("doesn't let a wire touch the soil by accident", () => {
@@ -202,25 +202,25 @@ describe("at ground level", () => {
 });
 
 describe("building from an empty canvas", () => {
-  const build = (parts: PartId[], bands = ["20m"]) => parts.reduce<Project>((p, x) => addPart(p, x).project, { format: 1, name: "t", blocks: [], wires: [], site: { soil: "average" }, bands });
+  const build = (parts: PartId[], bands = ["20m"]) => parts.reduce<Project>((p, x) => addPart(p, x).project, { name: "t", blocks: [], wires: [], site: { soil: "average" }, bands });
   it("makes a working Yagi by clicking parts, without typing a coordinate", () => {
-    const p = build(["mast", "boom", "driven", "parasitic", "parasitic", "transformer", "feedline", "transmitter"]), c = run(p);
+    const p = build(["mast", "boom", "driven", "parasitic", "parasitic", "transformer", "feedline", "radio"]), c = run(p);
     expect(c.issues).toEqual([]);
     expect(Object.values(c.names)).toEqual(expect.arrayContaining(["Reflector", "Director", "Driven element"]));
   });
   it("makes a working end-fed half-wave", () => {
-    const p = build(["mast", "anchor", "wire", "transformer", "feedline", "transmitter", "counterpoise"], ["40m"]), c = run(p);
+    const p = build(["mast", "anchor", "wire", "transformer", "feedline", "radio", "counterpoise"], ["40m"]), c = run(p);
     expect(c.issues.filter((i) => i.level !== "info")).toEqual([]);
     expect(c.ports).toHaveLength(1);
   });
-  it("makes a working vertical", () => expect(run(build(["vertical", "radials", "feedline", "transmitter"], ["40m"])).issues).toEqual([]));
+  it("makes a working vertical", () => expect(run(build(["vertical", "radials", "feedline", "radio"], ["40m"])).issues).toEqual([]));
   it("splices a balun into an existing feed", () => {
-    const p = build(["mast", "driven", "feedline", "transmitter", "transformer"]);
+    const p = build(["mast", "driven", "feedline", "radio", "transformer"]);
     expect(run(p).issues).toEqual([]);
-    expect(p.wires).toHaveLength(4);
+    expect(p.wires).toHaveLength(6); // two for each of three connections
   });
   it("works in any order of feed parts", () => {
-    expect(run(build(["transmitter", "feedline", "transformer", "mast", "driven"])).issues).toEqual([]);
+    expect(run(build(["radio", "feedline", "transformer", "mast", "driven"])).issues).toEqual([]);
   });
 });
 
@@ -232,18 +232,60 @@ describe("project files", () => {
     expect(s.project).toMatchObject({ bands: ["20m"], site: { soil: "average" } });
     for (const x of STARTERS) expect(settle(x.project)).toEqual({ project: x.project, notes: [] });
   });
-  it("round-trips every starter", () => { for (const s of STARTERS) expect(parseProject(serializeProject(s.project))).toEqual(s.project); });
-  it.each(["{", "[]", "{\"format\":1}", "{\"format\":2,\"blocks\":[]}", "{\"format\":1,\"blocks\":[{\"id\":\"a\",\"type\":\"mast\"},{\"id\":\"a\",\"type\":\"mast\"}]}"])("explains a bad file: %s", (t) => {
-    expect(() => parseProject(t)).toThrow(ProjectFileError);
+});
+
+describe("things in each other's way", () => {
+  const FEED = "coax: {type: feedline, length: 20 m}\n  radio: {type: radio}";
+  const file = (parts: string, lines: string[]) => parseProject(`format: 2\nparts:\n  ${parts}\n  ${FEED}\nconnections:\n${[...lines, "coax.radio to radio.antenna"].map((l) => `  - ${l}`).join("\n")}`);
+  const wire = (path: string) => run(file(`a: {type: mast, on: ground, height: 10 m}\n  b: {type: mast, on: ground, north: 12 m, height: 10 m}\n  w: {type: wire, from: a at top, fed: 3 m, ${path}}`, ["coax.antenna.pin to w.arm1", "coax.antenna.shield to w.arm2"]));
+  it.each([
+    ["out and back", "via: [b at top], to: a at top"], ["halfway back", "via: [b at top], to: {on: a at top, north: 6 m}"], ["back to its own middle", "via: [b at top, {on: b at top, up: -4 m}], to: {on: a at top, north: 5 m}"],
+    ["a figure eight", "via: [b at top, {on: b at top, up: -4 m}, {on: a at top, up: 4 m, north: 2 m}], to: w at near"],
+  ])("notices a wire that touches itself: %s", (_, path) => expect(codes(wire(path))).toContain("touching"));
+  it("allows bends and loops that keep clear", () => {
+    expect(wire("via: [b at top, {on: b at top, up: -3 m}], to: {on: a at top, north: 5 m, up: -1 m}").issues).toEqual([]);
+    expect(wire("via: [b at top, {on: b at top, up: -4 m}], to: {on: w at near, bonded: true}").issues).toEqual([]);
+  });
+  it("says when a loop is open at its start, and closes it", () => {
+    const p = file("a: {type: mast, on: ground, height: 10 m}\n  w: {type: wire, from: a at top, fed: 3 m, via: [{on: a at top, north: 8 m}, {on: a at top, up: -6 m}], to: w at near}", ["coax.antenna.pin to w.arm1", "coax.antenna.shield to w.arm2"]);
+    const open = run(p).issues.find((i) => i.code === "open-loop")!;
+    expect(open.level).toBe("warn");
+    const closed = run(open.fixes[0].apply(p));
+    expect(closed.issues).toEqual([]); expect(closed.ports).toHaveLength(1);
+    expect(codes(run(starter("delta")))).toEqual([]); // fed there, so it has to be open
+  });
+
+  const plane = (mast: string, radials: string, more = "", lines: string[] = []) =>
+    run(file(`m: {type: mast, on: ground, height: 5 m, ${mast}}\n  v: {type: element, on: m at top, orientation: upright, length: 5 m, fed: base}\n  r: {type: radials, on: v at base, placement: raised, length: 5 m, ${radials}}${more}`, ["coax.antenna.pin to v.base", "coax.antenna.shield to r.hub", ...lines]));
+  it("keeps a metal mast clear of the radials above it", () => { for (const n of [2, 3, 4, 5, 6, 7, 8]) expect(plane("metal: true", `count: ${n}`).issues, String(n)).toEqual([]); });
+  it("notices a wire across a radial", () => {
+    const across = (up: string) => plane("metal: false", "count: 8", `\n  s: {type: mast, on: ground, north: 3 m, west: -4 m, height: ${up}}\n  t: {type: mast, on: ground, north: 3 m, west: 4 m, height: ${up}}\n  x: {type: wire, from: s at top, to: t at top}`);
+    expect(codes(across("5 m"))).toContain("touching"); expect(across("4.8 m").issues).toEqual([]);
+  });
+  it("turns a second set of radials, so that none lies on another", () => {
+    for (const [n, m, apart] of [[4, 4, 45], [4, 3, 15], [16, 16, 11.25], [8, 4, 22.5]]) {
+      const c = plane("metal: false", `count: ${n}`, `\n  s: {type: radials, on: v at base, placement: raised, length: 2.5 m, count: ${m}}`, ["r.hub to s.hub"]);
+      expect(c.issues).toEqual([]);
+      const [q] = wires(c, "s"), turn = (Math.atan2(q.b[1] - q.a[1], q.b[0] - q.a[0]) * 180) / Math.PI, gaps = Array.from({ length: n * m }, (_, k) => Math.abs((((turn + (360 * (k % m)) / m - (360 * Math.floor(k / m)) / n) % 360) + 540) % 360 - 180));
+      expect(Math.min(...gaps), `${n} and ${m}`).toBeCloseTo(apart, 4);
+    }
+  });
+  it("notices when the radials of two verticals cross", () => {
+    const two = (length: string) => run(file(`v: {type: element, on: ground, length: 5 m, fed: base}\n  r: {type: radials, on: v at base, length: ${length}}\n  w: {type: element, on: ground, north: 5 m, length: 5 m}\n  q: {type: radials, on: "w at base, bonded", length: ${length}}`, ["coax.antenna.pin to v.base", "coax.antenna.shield to r.hub"]));
+    expect(codes(two("5 m"))).toContain("touching"); expect(two("2.4 m").issues).toEqual([]);
+  });
+  it("leaves the outside of ladder line out, whatever a file says", () => {
+    const line = (cable: string) => run(file(`m: {type: mast, on: ground, height: 10 m}\n  d: {type: element, on: m at top, fed: center, diameter: 14 AWG}\n  l: {type: feedline, cable: ${cable}, outside: include, length: 9 m}`, ["l.antenna to d.feedpoint", "l.radio to coax.antenna"]));
+    expect(wires(line("RG-213"), "l").length).toBe(1); expect(wires(line("Window line"), "l")).toEqual([]);
   });
 });
 
 describe("odd sizes", () => {
   it("takes a wire that hangs straight down", () => {
-    const p = parseProject(JSON.stringify({ format: 1, blocks: [
+    const p = ProjectSchema.parse({ blocks: [
       { id: "mast", type: "mast", height: "12 m", mount: { on: "ground" } },
       { id: "wire", type: "wire", from: { on: "mast", at: "top" }, setBy: "length+height", length: "10 m", endHeight: "2 m" },
-    ] })), c = run(p);
+    ] }), c = run(p);
     expect(codes(c)).not.toContain("too-short");
     near(wires(c, "wire")[0].b, [0, 0, 2]);
     expect(codes(run(updateBlock(p, "wire", { length: "9.9 m" })))).toContain("too-short");
@@ -255,16 +297,16 @@ describe("odd sizes", () => {
 });
 
 describe("continuing a conductor", () => {
-  const pole = (more: object = {}): Project => parseProject(JSON.stringify({ format: 1, bands: ["80m"], blocks: [
+  const pole = (more: object = {}): Project => ProjectSchema.parse({ bands: ["80m"], blocks: [
     { id: "v", type: "element", fed: true, feed: "base", orientation: "upright", length: "10 m", mount: { on: "ground" }, ...more },
     { id: "r", type: "radials", count: "8", length: "10 m", mount: { on: "v", at: "base" } },
     { id: "far", type: "anchor", height: "10 m", mount: { on: "ground", offset: ["10 m", "0 m", "0 m"] } },
-    { id: "radio", type: "transmitter" },
-  ], wires: [["radio.out.hot", "v.base"], ["radio.out.return", "r.hub"]] }));
+    { id: "radio", type: "radio" },
+  ], wires: [["radio.antenna.pin", "v.base"], ["radio.antenna.shield", "r.hub"]] });
 
   it("joins a wire dropped on the top of a vertical", () => {
-    const { project: p, id } = addPart(pole(), "wire", { target: { on: "v", at: "end" } }), c = run(p);
-    expect(p.wires).toContainEqual([`${id}.start`, "v.end"]);
+    const { project: p, id } = addPart(pole(), "wire", { target: { on: "v", at: "top" } }), c = run(p);
+    expect(p.blocks.find((b) => b.id === id)!.from).toEqual({ on: "v", at: "top", bonded: true });
     expect(codes(c)).not.toContain("not-joined");
     expect(c.ports).toHaveLength(1); // one conductor, fed at the bottom
   });
@@ -274,7 +316,7 @@ describe("continuing a conductor", () => {
     expect(codes(run(r.project))).not.toContain("not-joined"); // the feedpoint is no place to add a wire
   });
   it("says when ends meet without being connected, and offers to connect them", () => {
-    const { project: p, id } = addPart(pole(), "wire", { target: { on: "v", at: "end" } }), cut = { ...p, wires: p.wires.filter((w) => !w.includes("v.end")) }, c = run(cut);
+    const { project: p, id } = addPart(pole(), "wire", { target: { on: "v", at: "top" } }), cut = updateBlock(p, id, { from: { on: "v", at: "top" } }), c = run(cut);
     const i = c.issues.find((x) => x.code === "not-joined")!;
     expect(i.block).toBe(id); expect(c.ports).toHaveLength(2); // kept apart by an open port
     expect(run(i.fixes[0].apply(cut)).ports).toHaveLength(1);
@@ -284,12 +326,12 @@ describe("continuing a conductor", () => {
   });
   it("offers the end when the feed distance is the whole length", () => {
     const p = pole({ feed: "10 m" }), i = run(p).issues.find((x) => x.code === "feed-off-end")!;
-    expect(i.fixes[0].apply(p).blocks[0].feed).toBe("end");
+    expect(i.fixes[0].apply(p).blocks[0].feed).toBe("top");
   });
   it("feeds an element at whichever end is asked for", () => {
     const base = run(pole()), top = run({ ...pole({ feed: "end", mount: { on: "ground", offset: ["0 m", "0 m", "5 m"] } }), wires: [] });
-    expect(base.strands.find((s) => s.block === "v")!.ends).toEqual(["v.base", "v.end"]);
-    expect(top.strands.find((s) => s.block === "v")!.ends).toEqual(["v.start", "v.base"]);
-    expect(run(updateBlock(pole(), "v", { orientation: "across", feed: "start", mount: { on: "far", at: "top" } })).strands.find((s) => s.block === "v")!.ends).toEqual(["v.base", "v.end"]);
+    expect(base.strands.find((s) => s.block === "v")!.ends).toEqual(["v.base", "v.top"]);
+    expect(top.strands.find((s) => s.block === "v")!.ends).toEqual(["v.base", "v.top"]);
+    expect(run(updateBlock(pole(), "v", { orientation: "across", feed: "start", mount: { on: "far", at: "top" } })).strands.find((s) => s.block === "v")!.ends).toEqual(["v.end1", "v.end2"]);
   });
 });

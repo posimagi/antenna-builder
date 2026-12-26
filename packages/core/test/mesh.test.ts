@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { type Block, compile, dist, type Ground, mesh, type MeshRules, type Project, runs, withDetail } from "../src/index.ts";
 
 const RULES: MeshRules = { density: 40, tips: 1 / 8, feeds: 1, shortest: 2, reach: 1.5 };
-const make = (blocks: Block[], wires: [string, string][] = []): Project => ({ format: 1, name: "t", blocks, wires, site: { soil: "free-space" }, bands: ["20m"] });
+const make = (blocks: Block[], wires: [string, string][] = []): Project => ({ name: "t", blocks, wires, site: { soil: "free-space" }, bands: ["20m"] });
 const look = (p: Project, rules = RULES, ground: Ground = { kind: "free" }) => { const c = compile(p, { ground, designMHz: 14.175 }); return { c, m: mesh(c, ground, 14.35, "fine", rules) }; };
-const mast: Block = { id: "m", type: "mast", height: "10 m", mount: { on: "ground" } }, radio: Block = { id: "radio", type: "transmitter" };
+const mast: Block = { id: "m", type: "mast", height: "10 m", mount: { on: "ground" } }, radio: Block = { id: "radio", type: "radio" };
 const rod = (id: string, more: object = {}): Block => ({ id, type: "element", length: "10 m", diameter: "2 mm", orientation: "across", mount: { on: "m" }, ...more });
 const sizes = (m: ReturnType<typeof mesh>, block: string) => m.wires.filter((w) => w.block === block).flatMap((w) => Array.from({ length: w.segments }, () => dist(w.a, w.b) / w.segments));
 
@@ -22,7 +22,7 @@ describe("segments", () => {
     }
   });
   it("are short at open ends only, and never next to one of a very different length", () => {
-    const { m } = look(make([mast, rod("d", { fed: true }), radio], [["radio.out.hot", "d.a"], ["radio.out.return", "d.b"]])), s = sizes(m, "d").sort((a, b) => a - b);
+    const { m } = look(make([mast, rod("d", { fed: true }), radio], [["radio.antenna.pin", "d.arm1"], ["radio.antenna.shield", "d.arm2"]])), s = sizes(m, "d").sort((a, b) => a - b);
     expect(s[0]).toBeCloseTo(s.at(-1)! / 8, 6);
     for (const p of m.ports) { const w = m.wires[p.wire], feed = p.end ? w.b : w.a; expect(dist(w.a, w.b) / w.segments).toBeCloseTo(s.at(-1)!, 6); expect(feed[1]).toBeCloseTo(0, 6); }
     for (const strand of [0, 1]) {
@@ -33,7 +33,7 @@ describe("segments", () => {
   });
   it("stay the same where conductors meet, touch the ground, or are thick", () => {
     const far: Block = { id: "far", type: "mast", height: "10 m", mount: { on: "ground", offset: ["8 m", "0 m", "0 m"] } };
-    const bent = make([mast, far, { id: "v", type: "element", orientation: "upright", length: "10 m", diameter: "2 mm", mount: { on: "ground", offset: ["0 m", "0 m", "0 m"] } }, { id: "w", type: "wire", from: { on: "v", at: "end" }, to: { on: "far", at: "top" }, setBy: "supports", diameter: "2 mm" }], [["v.end", "w.start"]]);
+    const bent = make([mast, far, { id: "v", type: "element", orientation: "upright", length: "10 m", diameter: "2 mm", mount: { on: "ground", offset: ["0 m", "0 m", "0 m"] } }, { id: "w", type: "wire", from: { on: "v", at: "top" }, to: { on: "far", at: "top" }, setBy: "supports", diameter: "2 mm" }], [["v.top", "w.near"]]);
     const { m } = look(bent), at = (z: number, x: number) => m.wires.filter((w) => [w.a, w.b].some((v) => Math.abs(v[0] - x) < 1e-6 && Math.abs(v[2] - z) < 1e-6)).map((w) => dist(w.a, w.b) / w.segments);
     for (const s of at(10, 0)) expect(s).toBeGreaterThan(0.2); // the corner
     expect(Math.min(...at(10, 8))).toBeLessThan(0.05); // the far end is open
@@ -42,7 +42,7 @@ describe("segments", () => {
   });
   it("can be set for a part, and for a whole project", () => {
     expect(sizes(look(make([mast, rod("d", { segments: "21" })])).m, "d")).toHaveLength(21);
-    const fed = look(make([mast, rod("d", { fed: true, feed: "2 m", segments: "20" }), radio], [["radio.out.hot", "d.a"], ["radio.out.return", "d.b"]])).m;
+    const fed = look(make([mast, rod("d", { fed: true, feed: "2 m", segments: "20" }), radio], [["radio.antenna.pin", "d.arm1"], ["radio.antenna.shield", "d.arm2"]])).m;
     expect(fed.wires.map((w) => w.segments)).toEqual([4, 16]);
     expect(withDetail(RULES)).toEqual(RULES); expect(withDetail(RULES, { segments: 60, tips: false })).toEqual({ ...RULES, density: 60, tips: 1 });
     const equal = { ...RULES, tips: 1, feeds: 1 }; // an engine that shortens nothing by itself

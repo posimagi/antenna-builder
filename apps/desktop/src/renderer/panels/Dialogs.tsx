@@ -1,30 +1,30 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Detail, emptyProject } from "@app/core";
-import { BANDS, bandOf, PARTS, STARTERS } from "@app/parts";
+import { bandOf, PARTS, STARTERS } from "@app/parts";
 import { insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
-import { changeSettings, edit, load, mayLeave, openDialog, openProject, useApp } from "../store.ts";
+import { changeSettings, type Dialog, edit, load, mayLeave, openDialog, openProject, useApp } from "../store.ts";
 import { showEngines } from "./Engines.tsx";
-import { NumberInput } from "./Header.tsx";
-import { APP_NAME } from "../../shared/name.ts";
+import { BandOptions, NumberInput } from "./Header.tsx";
+import { APP_NAME, REPOSITORY } from "../../shared/name.ts";
 import { version } from "../../../package.json";
 import disclaimer from "../../../../../DISCLAIMER.md?raw";
 import license from "../../../../../LICENSE?raw";
 
-function Shell({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
+function Shell({ title, children, wide, close = () => openDialog(null) }: { title: string; children: ReactNode; wide?: boolean; close?: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
-  return <dialog ref={ref} className={wide ? "wide" : ""} aria-label={title} onCancel={(e) => { e.preventDefault(); openDialog(null); }} onPointerDown={(e) => { if (e.target === ref.current) openDialog(null); }}>
-    <div className="sheet"><h1>{title}<button className="x" aria-label="Close" onClick={() => openDialog(null)}>×</button></h1>{children}</div></dialog>;
+  return <dialog ref={ref} className={wide ? "wide" : ""} aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }} onPointerDown={(e) => { if (e.target === ref.current) close(); }}>
+    <div className="sheet"><h1>{title}<button className="x" aria-label="Close" onClick={close}>×</button></h1>{children}</div></dialog>;
 }
 
 function Welcome() {
   const s = useApp(), [band, setBand] = useState("20m"), firstTime = !s.settings.started;
   const ready = async () => { if (firstTime) await changeSettings({ started: true }); };
-  const start = async (go: () => void) => { if (!mayLeave()) return; await ready(); go(); };
+  const start = async (go: () => void) => { if (!(await mayLeave())) return; await ready(); go(); };
   return <Shell title={firstTime ? "Welcome" : "New antenna"} wide>
     {firstTime && <div className="setup"><h3>Units</h3><label><input type="radio" name="units" checked={s.settings.units === "metric"} onChange={() => void changeSettings({ units: "metric" })} /> Metric</label><label><input type="radio" name="units" checked={s.settings.units === "feet"} onChange={() => void changeSettings({ units: "feet" })} /> Feet and inches</label></div>}
-    <div className="from-nothing"><h3>Start from nothing</h3><label>Band <select value={band} onChange={(e) => setBand(e.target.value)}>{BANDS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</select></label>
+    <div className="from-nothing"><h3>Start from nothing</h3><label>Band <select value={band} onChange={(e) => setBand(e.target.value)}><BandOptions /></select></label>
       <button className="primary" onClick={() => void start(() => load({ ...emptyProject(), bands: [band] }, null))}>Empty canvas</button><button onClick={() => void ready().then(openProject)}>Open a file</button></div>
     <h3>Or start from an antenna and take it apart</h3>
     <div className="starters">{STARTERS.map((x) => <button key={x.id} onClick={() => void start(() => load(structuredClone(x.project), null))}><b>{x.label}</b><span>{x.about}</span><small>{x.project.bands.map((b) => bandOf(b).label).join(", ")}</small></button>)}</div>
@@ -46,7 +46,7 @@ function Deck() {
   const [text, setText] = useState("Preparing…"), name = useApp((s) => s.project.name);
   useEffect(() => { deck().then(setText, (e: Error) => setText(e.message)); }, []);
   return <Shell title="Engine input" wide>
-    <p>This is what NEC-5 is given for the frequency being shown. Only conductors are in it: transformers, feedlines, coils, and chokes are worked out afterward by the app, so running this file on its own gives the bare antenna.</p>
+    <p>This is what NEC-5 is given for the frequency being shown. Only conductors are in it: transformers, feedlines, coils, chokes, and tuners are worked out afterward by the app, so running this file on its own gives the bare antenna.</p>
     <pre className="deck" tabIndex={0}>{text}</pre>
     <div className="actions"><button onClick={() => void navigator.clipboard.writeText(text)}>Copy</button><button onClick={() => void window.app.exportText(text, name, "nec")}>Save to a file</button></div>
   </Shell>;
@@ -75,19 +75,21 @@ function DetailSettings() {
   </Shell>;
 }
 
+/** The copies that come with the app, so that they can be read without a connection. Closing one leads back to About. */
+const Legal = ({ title, children }: { title: string; children: ReactNode }) => <Shell title={title} wide close={() => openDialog("about")}>
+  <div className="legal" tabIndex={0} role="region" aria-label={title}>{children}</div>
+  <div className="actions"><button onClick={() => openDialog("about")}>Back</button></div></Shell>;
 /** The same text as in DISCLAIMER.md: headings start with ##, and paragraphs are one line each. */
 const Disclaimer = () => <>{disclaimer.split(/\r?\n/).filter((x) => x && !x.startsWith("# ")).map((x) => (x.startsWith("## ") ? <h3 key={x}>{x.slice(3)}</h3> : <p key={x}>{x}</p>))}</>;
 
 function About() {
   const auto = useApp((s) => s.settings.autoUpdate), [said, setSaid] = useState("");
   const check = async () => { const r = await window.app.checkUpdates(); setSaid(r.state === "unsupported" ? "This version can't check for updates yet." : ""); };
-  return <Shell title={`About ${APP_NAME}`} wide>
-    <p>Version {version}. Copyright (C) 2026 K9EO.</p>
+  return <Shell title={`About ${APP_NAME}`}>
+    <p>Version {version}. Copyright (C) 2026 K9EO.<br /><a href={REPOSITORY} target="_blank" rel="noreferrer">{APP_NAME} on GitHub</a></p>
     <div className="actions"><button onClick={() => void check()}>Check for updates</button><label><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label><span role="status">{said}</span></div>
-    <p>This program is free software. You may share and change it under the terms of the GNU General Public License, version 3 or any later version. It comes with <b>absolutely no warranty</b>.</p>
-    <h3>Disclaimer of warranty and limitation of liability</h3>
-    <div className="legal" tabIndex={0} role="region" aria-label="Disclaimer"><Disclaimer /></div>
-    <details><summary>GNU General Public License, version 3</summary><pre className="legal" tabIndex={0}>{license}</pre></details>
+    <p>This software comes with <b>absolutely no warranty</b>. <button className="link" onClick={() => openDialog("disclaimer")}>Read the full disclaimer</button></p>
+    <p>It is free software. You may share and change it under the terms of the GNU General Public License, version 3 or any later version. <button className="link" onClick={() => openDialog("license")}>Read the full license</button></p>
   </Shell>;
 }
 
@@ -96,7 +98,20 @@ function Keys() {
   return <Shell title="Keyboard">{<table className="keys"><tbody>{list.map(([k, d]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{d}</td></tr>)}</tbody></table>}</Shell>;
 }
 
+/** Goes on top of any other dialog. */
+function Leave({ answer }: { answer: (a: "save" | "leave" | "stay") => void }) {
+  const name = useApp((s) => s.project.name);
+  return <Shell title="Save your changes?" close={() => answer("stay")}>
+    <p>“{name}” has changes that aren't saved.</p>
+    <div className="actions"><button className="primary" autoFocus onClick={() => answer("save")}>Save</button><button onClick={() => answer("leave")}>Don't save</button><button onClick={() => answer("stay")}>Cancel</button></div>
+  </Shell>;
+}
+
 export function Dialogs() {
-  const d = useApp((s) => s.dialog);
-  return d === "welcome" ? <Welcome /> : d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "detail" ? <DetailSettings /> : d === "about" ? <About /> : null;
+  const d = useApp((s) => s.dialog), question = useApp((s) => s.question);
+  return <><Opened d={d} />{question && <Leave answer={question} />}</>;
+}
+function Opened({ d }: { d: Dialog }) {
+  return d === "welcome" ? <Welcome /> : d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "detail" ? <DetailSettings /> : d === "about" ? <About />
+    : d === "disclaimer" ? <Legal key={d} title="Disclaimer of warranty and limitation of liability"><Disclaimer /></Legal> : d === "license" ? <Legal key={d} title="GNU General Public License, version 3"><pre>{license}</pre></Legal> : null;
 }

@@ -18,7 +18,7 @@ const exits: number[] = [];
 
 // ---------- settings ----------
 
-const defaults: Settings = { engines: [], units: "metric", theme: "system", started: false, autoUpdate: false };
+const defaults: Settings = { engines: [], units: "metric", theme: "system", region: "us", started: false, autoUpdate: false };
 const settingsFile = () => join(app.getPath("userData"), "settings.local.json");
 let settings: Settings | null = null;
 
@@ -48,7 +48,7 @@ function startSolver(): UtilityProcess {
     const now = Date.now();
     while (exits.length && now - exits[0] > 30_000) exits.shift();
     if (exits.push(now) <= 3) connectSolver(); // start again, and let the interface repeat its question
-    else dialog.showErrorBox(APP_NAME, "The part of the app that runs the calculations keeps stopping. Save your work and start the app again.");
+    else win.webContents.send("solver-gone");
   });
   return child;
 }
@@ -62,7 +62,8 @@ function connectSolver() {
 
 // ---------- files ----------
 
-const FILTERS = [{ name: "Antenna project", extensions: ["antenna", "json"] }, { name: "All files", extensions: ["*"] }];
+/** Files are YAML, and JSON is a form of YAML. `.antenna` is what early versions used. */
+const FILTERS = (...extensions: string[]) => [{ name: "Antenna", extensions }, { name: "All files", extensions: ["*"] }];
 /** Where the open and save dialogs start: the folder used last, as long as it exists. At first, Documents, or the home folder on Linux. */
 function folder(): string {
   const last = readSettings().folder;
@@ -79,7 +80,7 @@ async function write(path: string, text: string) {
 
 ipcMain.handle("settings", () => readSettings());
 /** What the interface may change. */
-const ITS_OWN = ["engines", "engine", "units", "theme", "started", "autoUpdate"] as const;
+const ITS_OWN = ["engines", "engine", "units", "theme", "region", "started", "autoUpdate"] as const;
 ipcMain.handle("save-settings", (_e, patch: Partial<Settings>) => writeSettings(Object.fromEntries(ITS_OWN.filter((k) => k in patch).map((k) => [k, patch[k]]))));
 // Nothing is asked over the network yet. When this is built, `autoUpdate` decides whether it also runs at the start. Only versions with a build
 // count (0.1.0, 0.2.0, 1.0.0), which is what GitHub gives as the latest release: the ones in between are marked as pre-releases.
@@ -89,7 +90,7 @@ ipcMain.handle("browse-engine", async () => {
   return r.filePaths[0] ?? null;
 });
 ipcMain.handle("open-file", async () => {
-  const r = await dialog.showOpenDialog(win!, { defaultPath: folder(), properties: ["openFile"], filters: FILTERS });
+  const r = await dialog.showOpenDialog(win!, { defaultPath: folder(), properties: ["openFile"], filters: FILTERS("yaml", "yml", "json", "antenna") });
   const path = r.filePaths[0];
   if (!path) return null;
   remember(path);
@@ -97,9 +98,9 @@ ipcMain.handle("open-file", async () => {
   return { path, text: await readFile(path, "utf8") };
 });
 ipcMain.handle("save-file", async (_e, path: string | null, text: string, name: string) => {
-  let to = path && allowed.has(path) ? path : null;
+  let to = path && allowed.has(path) && !/\.json$/i.test(path) ? path : null; // what is written is no longer JSON
   if (!to) {
-    const r = await dialog.showSaveDialog(win!, { defaultPath: fileName(name, "antenna"), filters: FILTERS });
+    const r = await dialog.showSaveDialog(win!, { defaultPath: fileName(name, "yaml"), filters: FILTERS("yaml", "yml") });
     if (r.canceled || !r.filePath) return null;
     to = r.filePath;
     remember(to);
@@ -134,12 +135,14 @@ function createWindow() {
   // This window only ever shows the app itself.
   w.webContents.on("will-navigate", (e, url) => { if (!(dev && url.startsWith(dev)) && url !== pathToFileURL(page).href) e.preventDefault(); });
   w.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith("https://")) void shell.openExternal(url); return { action: "deny" }; });
+  let stuck = false; // the window can't ask by itself then
+  w.on("unresponsive", () => { stuck = true; }); w.on("responsive", () => { stuck = false; }); w.webContents.on("render-process-gone", () => { stuck = true; });
   w.on("close", (e) => {
-    if (closing || !unsaved || testing) return;
+    if (closing || !unsaved || (testing && !process.env.APP_TEST_CLOSE)) return;
     e.preventDefault();
-    const choice = dialog.showMessageBoxSync(w, { type: "question", message: "Save changes to this antenna?", buttons: ["Save", "Don't save", "Cancel"], defaultId: 0, cancelId: 2, noLink: true });
-    if (choice === 0) w.webContents.send("save-and-close");
-    else if (choice === 1) { closing = true; w.close(); }
+    if (!stuck) { w.webContents.send("closing"); return; }
+    const choice = dialog.showMessageBoxSync(w, { type: "warning", message: "The app doesn't respond. Close it and lose the changes to this antenna?", buttons: ["Wait", "Close"], defaultId: 0, cancelId: 0, noLink: true });
+    if (choice === 1) { closing = true; w.destroy(); }
   });
   w.on("closed", () => { win = null; });
   if (dev) void w.loadURL(dev); else void w.loadFile(page);

@@ -2,6 +2,8 @@ export * from "./units.ts";
 export * from "./formula.ts";
 export * from "./project.ts";
 export * from "./specs.ts";
+export * from "./file.ts";
+export * from "./areas.ts";
 export * from "./vec.ts";
 export * from "./compile.ts";
 export * from "./edits.ts";

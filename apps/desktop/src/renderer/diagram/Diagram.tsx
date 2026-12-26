@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { canConnect, connect, format, type Project, references, removeBlock, SPECS, toInput, updateBlock } from "@app/core";
+import { cableAt, canConnect, connect, endIds, format, type Project, references, removeBlock, SPECS, toInput, updateBlock } from "@app/core";
 import { addPart, duplicatePart, mountOn, type PartId, partOf } from "@app/parts";
 import { beginGesture, edit, endGesture, select, selectLine, units, useApp } from "../store.ts";
-import { BOX, curve, layout, type Pin, project as nearest, type Pt, type Scene } from "./layout.ts";
+import { BOX, curve, type End, layout, project as nearest, type Pt, type Scene } from "./layout.ts";
 
 type Drag =
   | { t: "slide"; id: string; on: string; grab: number; from: Pt; moved: boolean }
-  | { t: "box"; id: string; grab: Pt; from: Pt; moved: boolean; loose: boolean }
-  | { t: "link"; from: Pin; to: Pt };
+  | { t: "box"; id: string; grab: Pt; from: Pt; moved: boolean; loose: boolean; top: number }
+  | { t: "link"; from: End & { ref: string }; to: Pt };
 
 export interface PartDrop { on: string; at: string }
 /** Lets the parts list ask what is under the pointer while a part is dragged over the diagram. */
@@ -33,9 +33,10 @@ function useReadings() {
     if (!f) return out;
     for (const b of project.blocks) {
       const r = f.parts[b.id], lost = r && r.lost > f.power * 1e-3 ? [`${format(r.lost, "power", "metric")} lost`] : [];
-      if (b.type === "transmitter") out[b.id] = [`SWR ${swrText(f.swr)}`];
+      if (b.type === "radio") out[b.id] = [`SWR ${swrText(f.swr)}`];
       else if (!r) continue;
       else if (b.type === "feedline") out[b.id] = [`SWR ${swrText(r.swr ?? 1)} at antenna`, ...lost];
+      else if (b.type === "tuner") out[b.id] = [`SWR ${swrText(r.swr ?? 1)} before it`, ...lost];
       else if (b.type === "load") out[b.id] = [[`${((r.volts ?? 0) / 1000).toFixed(1)} kV`, ...lost].join(", ")];
       else if (lost.length) out[b.id] = lost;
     }
@@ -77,7 +78,9 @@ export function Diagram() {
   const tidy = (d: PartDrop & { share: number }): string => {
     const type = typeOf(project, d.on);
     if (type === "mast" || type === "anchor") return d.share > 0.92 ? "top" : d.at;
-    return type === "boom" || type === "feedline" ? d.at : d.share < 0.05 ? "start" : d.share > 0.95 ? "end" : d.at;
+    if (type === "boom" || type === "feedline") return d.at;
+    const [first, last] = endIds(project.blocks.find((x) => x.id === d.on)!);
+    return d.share < 0.05 ? first : d.share > 0.95 ? last : d.at;
   };
 
   useEffect(() => {
@@ -113,7 +116,7 @@ export function Diagram() {
       drag.current = { ...d, from: p };
       setLive(drag.current);
       setGlow(scene.bars.filter((b) => accepted(project, d.id).includes(typeOf(project, b.block))).map((b) => b.block));
-    } else edit((q) => ({ ...q, canvas: { ...q.canvas, [d.id]: [Math.max(0, Math.round((p.x - d.grab.x) / 8) * 8), Math.max(0, Math.round((p.y - d.grab.y - scene.feedTop) / 8) * 8)] } }));
+    } else edit((q) => ({ ...q, canvas: { ...q.canvas, [d.id]: [Math.max(0, Math.round((p.x - d.grab.x) / 8) * 8), Math.max(0, Math.round((p.y - d.grab.y - d.top) / 8) * 8)] } }));
   };
   const finish = (e: React.PointerEvent) => {
     const d = drag.current;
@@ -122,7 +125,7 @@ export function Diagram() {
     if (!d) return;
     const p = at(e);
     if (d.t === "link") {
-      const to = scene.pins.filter((q) => q !== d.from && canConnect(project, d.from.ref, q.ref)).map((q) => ({ q, away: Math.hypot(q.x - p.x, q.y - p.y) })).sort((x, y) => x.away - y.away)[0];
+      const to = [...scene.pins, ...scene.plugs].filter((q) => canConnect(project, d.from.ref, q.ref)).map((q) => ({ q, away: Math.hypot(q.x - p.x, q.y - p.y) })).sort((x, y) => x.away - y.away)[0];
       if (to && to.away < 26) edit((q) => connect(q, d.from.ref, to.q.ref));
       return;
     }
@@ -151,11 +154,15 @@ export function Diagram() {
   return (
     <svg ref={svg} className={`diagram ${fresh ? "" : "stale"}`} viewBox={`0 0 ${scene.width} ${scene.height}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Block diagram"
       onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onPointerDown={(e) => { if (e.button === 0) select(null); }}>
+      {scene.zones.map((z, i) => (
+        <g key={z.id} className="zone">{i > 0 && <line x1={8} x2={scene.width - 8} y1={z.top} y2={z.top} />}<text x={14} y={z.top + 20}>{z.label}</text></g>
+      ))}
       <line className="soil" x1={8} x2={scene.width - 8} y1={scene.ground} y2={scene.ground} />
       {project.blocks.length === 0 && <text className="hint" x={scene.width / 2} y={scene.ground - 70} textAnchor="middle">Drag a part here, or press / and type its name.</text>}
       {scene.fans.map((f) => (
-        <g key={f.block} className={`fan ${on(f.block) ? "sel" : ""}`} onPointerDown={(e) => { e.stopPropagation(); select(f.block); }}>
+        <g key={f.block} className={`fan ${on(f.block) ? "sel" : ""}`} data-block={f.block} tabIndex={0} role="button" aria-label={`${f.title}, ${f.sub}`} onKeyDown={(e) => nudge(e, f.block)} onPointerDown={(e) => { e.stopPropagation(); select(f.block); }}>
           {f.spread.map((q, i) => <line key={i} x1={f.at.x} y1={f.at.y} x2={q.x} y2={q.y} />)}
+          <text x={f.label.x} y={f.label.y} textAnchor={f.anchor}><tspan>{f.title}</tspan><tspan className="small" x={f.label.x} dy={15}>{f.sub}</tspan></text>
         </g>
       ))}
       {scene.bars.map((b) => {
@@ -171,21 +178,24 @@ export function Diagram() {
             }}>
             <path className="hit" d={d} strokeWidth={Math.max(28, b.width)} />
             <path className="edge" d={d} strokeWidth={b.width} />
-            {b.kind === "support" && <path className="core" d={d} strokeWidth={b.width - 4} />}
+            {(b.kind === "support" || b.hollow) && <path className="core" d={d} strokeWidth={b.width - 4} />}
             {b.ticks?.map((q, i) => <line key={i} className="tick" x1={q.x} x2={q.x} y1={q.y - 4} y2={q.y + 4} />)}
             {b.at && b.kind === "metal" && <rect className="grip" x={b.at.x - 12} y={b.at.y - 10} width={24} height={20} rx={5} />}
             {b.title && <text x={b.label.x} y={b.label.y} textAnchor={b.anchor}><tspan>{b.title}</tspan><tspan className="small" x={b.label.x} dy={15}>{b.sub}</tspan></text>}
           </g>
         );
       })}
-      {scene.lines.map((l) => (
-        <g key={l.index} className={`wire ${l.metal ? "metal" : "elec"} ${line === l.index ? "sel" : ""}`} onPointerDown={(e) => { e.stopPropagation(); selectLine(l.index); }}>
-          <path className="hit" d={curve(l.a, l.b)} strokeWidth={16} /><path d={curve(l.a, l.b)} />
-        </g>
-      ))}
+      {scene.lines.map((l) => {
+        const d = curve(l.a, l.b);
+        return (
+          <g key={l.index} className={`wire ${l.look} ${l.metal ? "metal" : "elec"} ${line === l.index ? "sel" : ""}`} onPointerDown={(e) => { e.stopPropagation(); selectLine(l.index); }}>
+            <path className="hit" d={d} strokeWidth={16} /><path className="edge" d={d} />{l.look !== "wire" && <path className="core" d={d} />}
+          </g>
+        );
+      })}
       {scene.tray !== null && <text className="small" x={20} y={scene.tray}>Not mounted yet, so left out of the results</text>}
       {scene.boxes.map((b) => {
-        const chip = b.h < 30, rider = project.blocks.find((q) => q.id === b.block)!, onto = chip ? rider.mount?.on : undefined;
+        const chip = !!b.chip, onto = chip ? project.blocks.find((q) => q.id === b.block)?.mount?.on : undefined;
         return (
           <g key={b.block} className={`box ${b.kind} ${on(b.block) ? "sel" : ""} ${b.loose ? "loose" : ""} ${chip ? "chip" : ""}`} data-block={b.block} tabIndex={0} role="button"
             aria-label={[b.title, b.sub, ...(b.readings ?? [])].filter(Boolean).join(", ")} onKeyDown={(e) => nudge(e, b.block, onto)}
@@ -194,10 +204,10 @@ export function Diagram() {
               const p = at(e), host = onto && scene.bars.find((q) => q.block === onto);
               if (host && canSlide(project, b.block)) start(e, { t: "slide", id: b.block, on: host.block, grab: (compiled.along[b.block] ?? 0) - nearest(host, p).metres, from: p, moved: false }, b.block);
               else if (chip) { e.stopPropagation(); select(b.block); }
-              else start(e, { t: "box", id: b.block, grab: { x: p.x - b.x, y: p.y - b.y }, from: p, moved: false, loose: !!b.loose }, b.block);
+              else start(e, { t: "box", id: b.block, grab: { x: p.x - b.x, y: p.y - b.y }, from: p, moved: false, loose: !!b.loose, top: b.top }, b.block);
             }}>
             <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={chip ? 5 : 8} />
-            {chip ? <text className="small" x={b.x + b.w / 2} y={b.y + 16} textAnchor="middle">{b.sub}</text> : (
+            {chip ? <text className="small" x={b.x + b.w / 2} y={b.y + 16} textAnchor="middle">{b.sub.length > b.w / 6.2 ? `${b.sub.slice(0, Math.floor(b.w / 6.2) - 1)}…` : b.sub}</text> : (
               <text x={b.x + 12} y={b.y + 21}><tspan className="strong">{b.title}</tspan><tspan className="small" x={b.x + 12} dy={17}>{b.sub}</tspan>
                 {b.readings?.map((t) => <tspan key={t} className="reading" x={b.x + 12} dy={BOX.line}>{t}</tspan>)}</text>
             )}
@@ -206,13 +216,23 @@ export function Diagram() {
         );
       })}
       {link && <path className="wire-draft" d={curve(link.from, { ...link.to, dx: 0, dy: 0 })} />}
-      {scene.pins.map((q) => {
-        const fits = link && q !== link.from && canConnect(project, link.from.ref, q.ref);
+      {scene.plugs.map((q) => {
+        const fits = link && canConnect(project, link.from.ref, q.ref);
         return (
-          <g key={q.ref} className={`pin ${q.kind} ${q.open ? "open" : ""} ${q.wired ? "" : "bare"} ${fits ? "fits" : ""} ${link && !fits && q !== link.from ? "dim" : ""}`}
+          <g key={q.ref} className={`plug ${q.kind} ${fits ? "fits" : ""}`} data-plug={q.ref} onPointerDown={(e) => start(e, { t: "link", from: q, to: { x: q.x, y: q.y } })}>
+            <title>{q.label}. Drag from between the two terminals to connect both.</title>
+            <rect x={q.left} y={q.top} width={q.w} height={q.h} rx={9} />
+          </g>
+        );
+      })}
+      {scene.pins.map((q) => {
+        const fits = link && q.ref !== link.from.ref && canConnect(project, link.from.ref, q.ref);
+        return (
+          <g key={q.ref} className={`pin ${q.kind} ${q.open ? "open" : ""} ${q.wired ? "" : "bare"} ${fits ? "fits" : ""} ${link && !fits && q.ref !== link.from.ref ? "dim" : ""}`} data-pin={q.ref}
             onPointerDown={(e) => start(e, { t: "link", from: q, to: { x: q.x, y: q.y } })}>
             <title>{q.label}{q.open ? " (open)" : ""}. Drag to another terminal to connect.</title>
-            <circle className="hit" cx={q.x} cy={q.y} r={13} /><circle cx={q.x} cy={q.y} r={q.open ? 7 : q.pair ? 6 : q.wired || q.required ? 5 : 4} />
+            <circle className="hit" cx={q.x} cy={q.y} r={q.tag ? 9 : 13} /><circle cx={q.x} cy={q.y} r={q.open ? 6.5 : q.wired || q.required ? 5 : 4} />
+            {q.tag && <text x={q.tag.x} y={q.tag.y} textAnchor={q.tag.anchor}>{q.tag.text}</text>}
           </g>
         );
       })}
@@ -229,14 +249,14 @@ const setAt = (p: Project, id: string, at: string) => { const b = p.blocks.find(
 export function deleteSelection() {
   const { selected, line, project } = useApp.getState();
   if (selected) edit((p) => removeBlock(p, selected), { selected: null });
-  else if (line !== null && project.wires[line]) edit((p) => ({ ...p, wires: p.wires.filter((_, i) => i !== line) }), { line: null });
+  else if (line !== null && project.wires[line]) { const both = cableAt(project, line); edit((p) => ({ ...p, wires: p.wires.filter((_, i) => !both.includes(i)) }), { line: null }); }
 }
 
 /** A copy beside the original, unmounted parts included. Lines aren't copied. */
 export function duplicateSelection() {
   const { selected, project } = useApp.getState();
   const b = project.blocks.find((x) => x.id === selected);
-  if (!b || b.type === "transmitter") return; // one at a time, so far
+  if (!b || b.type === "radio") return; // one at a time, so far
   const r = duplicatePart(project, selected!, units());
   edit(() => r.project, { selected: r.id });
 }

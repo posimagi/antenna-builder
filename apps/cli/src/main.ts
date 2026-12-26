@@ -1,28 +1,34 @@
-// Runs a project file without the interface:  npm run cli -- antenna.json [--band 20m] [--json] [--deck]
+// Runs an antenna file or a starter without the interface:  npm run cli -- antenna.yaml [--band 20m] [--json] [--deck] [--yaml]
+// --match <part> finds the values of a gamma match, hairpin, stub, or L network for the lowest SWR, and shows what to change.
 
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { Simulator, type Update } from "@app/analysis";
-import { format, parseProject, ProjectFileError } from "@app/core";
+import { format, parseProject, ProjectFileError, serializeProject } from "@app/core";
 import { EngineError, findNec5, Nec5Engine } from "@app/engines";
 import { bandOf, BANDS, settle, STARTERS } from "@app/parts";
 
 const { values: o, positionals } = parseArgs({
   allowPositionals: true,
-  options: { band: { type: "string" }, engine: { type: "string" }, focus: { type: "string" }, json: { type: "boolean" }, deck: { type: "boolean" }, quick: { type: "boolean" } },
+  options: { band: { type: "string" }, engine: { type: "string" }, focus: { type: "string" }, json: { type: "boolean" }, deck: { type: "boolean" }, quick: { type: "boolean" }, yaml: { type: "boolean" }, match: { type: "string" } },
 });
 const fail = (message: string): never => { console.error(message); process.exit(1); };
-const file = positionals[0] ?? fail(`Give a project file, or a starter: ${STARTERS.map((s) => s.id).join(", ")}`);
+const file = positionals[0] ?? fail(`Give an antenna file, or a starter: ${STARTERS.map((s) => s.id).join(", ")}`);
 
 try {
   const starter = STARTERS.find((s) => s.id === file)?.project, { project, notes } = starter ? { project: starter, notes: [] } : settle(parseProject(readFileSync(file, "utf8")));
   for (const n of notes) console.error(n);
+  if (o.yaml) { console.log(serializeProject(project)); process.exit(0); }
   const path = (await findNec5([o.engine])) ?? fail("NEC-5 wasn't found. Give its location with --engine or NEC5_EXE.");
   const engine = new Nec5Engine({ path }), sim = new Simulator(engine), band = o.band ?? project.bands[0];
   if (!BANDS.some((b) => b.id === band)) fail(`There is no band called “${band}”. Known bands: ${BANDS.map((b) => b.id).join(", ")}`);
   const focus = o.focus ? Number(o.focus) : undefined;
   if (focus !== undefined && !(focus > 0)) fail("--focus takes a frequency in MHz.");
-  if (o.deck) console.log(sim.deck(project, band, focus));
+  if (o.match) {
+    const t = performance.now(), m = await sim.match(project, o.match, band, focus, new AbortController().signal);
+    if (!m) fail(`“${o.match}” can't be matched. Name a gamma match, hairpin, stub, or L network that is connected.`);
+    else console.log(`SWR ${m.before.toFixed(2)} before, ${m.swr.toFixed(2)} after, ${((performance.now() - t) / 1000).toFixed(1)} s\n${m.changes.map((c) => `  ${c.block}: ${Object.entries(c.props).map(([k, v]) => `${k} ${v}`).join(", ")}`).join("\n")}`);
+  } else if (o.deck) console.log(sim.deck(project, band, focus));
   else {
     let last: Update | null = null;
     await sim.solve({ project, band, quality: o.quick ? "coarse" : "fine", focus }, (u) => { last = u; }, new AbortController().signal);

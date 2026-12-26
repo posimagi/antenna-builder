@@ -88,7 +88,7 @@ export function format(value: number, kind: Kind, system: UnitSystem = "metric")
     case "length":
       if (system === "feet") return a < 0.0127 && a > 0 ? `${trim(value / INCH, 3)}"` : feetInches(value);
       if (a === 0) return "0 m";
-      if (a < 0.02) return `${trim(value * 1000, 2)} mm`;
+      if (a < 0.02) return `${trim(value * 1000, a < 1e-3 ? 3 : 2)} mm`;
       if (a < 0.5) return `${trim(value * 100, 1)} cm`;
       return `${value.toFixed(2)} m`;
     case "angle": return `${trim((value * 180) / Math.PI, 1)}°`;
@@ -106,7 +106,8 @@ export function format(value: number, kind: Kind, system: UnitSystem = "metric")
 export function toInput(value: number, kind: Kind, system: UnitSystem = "metric"): string {
   if (kind === "length") {
     if (system === "feet") return feetInches(value, Math.abs(value) < FEET ? 3 : Math.abs(value) < 3 ? 2 : 1);
-    return Math.abs(value) < 0.02 && value !== 0 ? `${trim(value * 1000, 2)} mm` : `${trim(value, 3)} m`;
+    const a = Math.abs(value);
+    return a < 0.02 && a > 0 ? `${trim(value * 1000, a < 1e-3 ? 4 : a < 0.005 ? 3 : 2)} mm` : `${trim(value, a < 0.2 ? 4 : 3)} m`;
   }
   const u = bareUnit(kind, system);
   return `${trim(value / u.value, 3)}${u.suffix}`;

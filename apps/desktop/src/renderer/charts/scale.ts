@@ -27,8 +27,10 @@ export function summarize(points: { f: number; swr: number }[], limit = 2): SwrS
   return { best: points[i], usable: [edge(-1), edge(1)] };
 }
 
-/** Three decimals, or four when they are needed: 14.250, 5.3685. */
-export const mhz = (f: number) => f.toFixed(4).replace(/0$/, "");
+/** Three decimals, or four when they are needed: 14.250, 5.3685. More on the lowest bands, and only as many as needed on the highest: 0.1368, 10250. */
+export const mhz = (f: number) => (f >= 1000 ? String(+f.toFixed(2)) : f < 1 ? f.toFixed(5).replace(/0$/, "") : f.toFixed(4).replace(/0$/, ""));
+/** Decimals for the ends of an axis that spans this many MHz. */
+export const axisDigits = (span: number) => (span < 0.005 ? 5 : span < 0.02 ? 4 : span < 2 ? 3 : span < 50 ? 1 : 0);
 
 /** SWR at any frequency, from the points on either side of it. */
 export function swrAt(points: { f: number; swr: number }[], f: number): number {

@@ -1,4 +1,5 @@
-// Data tables. Cable and soil figures are typical published values, rounded: good for planning, not for a lab.
+// Data tables. Cable and soil figures are typical published values, rounded: good for planning, not for a lab. Cable makers publish losses
+// up to a few GHz, so on the highest bands the loss is extrapolated.
 
 import { type Ground, type Project, SPECS } from "@app/core";
 
@@ -49,20 +50,46 @@ export function groundOf(p: Project): Ground {
   return (SOILS.find((s) => s.id === p.site.soil) ?? SOILS.find((s) => s.id === "average")!).ground;
 }
 
-export interface Band { id: string; label: string; from: number; to: number }
-/** United States amateur bands. */
+export interface Band {
+  id: string; label: string; from: number; to: number;
+  /** Not an amateur band in the United States. */
+  elsewhere?: boolean;
+  /** Where it is one, if that isn't everywhere. */
+  where?: string;
+}
+/**
+ * Every amateur band of the three ITU regions, with the widest edges that apply anywhere. Shares and edges differ by country, so this isn't
+ * a license to transmit. Sources, read 2026-12-26: IARU, "Amateur and Amateur-Satellite Service Spectrum" (January 2020), and
+ * arrl.org/frequency-allocations. 8 m, 5 m, and 4 m are national allocations, taken from their Wikipedia articles.
+ */
+const ELSEWHERE: Record<string, string> = { "8m": "some countries, such as Ireland", "5m": "some countries", "4m": "parts of Region 1" };
+const WHERE: Record<string, string> = { ...ELSEWHERE, "1.25m": "Region 2", "33cm": "Region 2", "9cm": "Regions 2 and 3, and parts of Region 1" };
 export const BANDS: Band[] = ([
-  ["160m", 1.8, 2], ["80m", 3.5, 4], ["60m", 5.3305, 5.4065], ["40m", 7, 7.3], ["30m", 10.1, 10.15], ["20m", 14, 14.35], ["17m", 18.068, 18.168],
-  ["15m", 21, 21.45], ["12m", 24.89, 24.99], ["10m", 28, 29.7], ["6m", 50, 54], ["2m", 144, 148], ["70cm", 420, 450],
-] as [string, number, number][]).map(([id, from, to]) => ({ id, label: id.replace(/(c?m)$/, " $1"), from, to }));
+  ["2200m", 0.1357, 0.1378], ["630m", 0.472, 0.479], ["160m", 1.8, 2], ["80m", 3.5, 4], ["60m", 5.3305, 5.4065], ["40m", 7, 7.3], ["30m", 10.1, 10.15], ["20m", 14, 14.35], ["17m", 18.068, 18.168],
+  ["15m", 21, 21.45], ["12m", 24.89, 24.99], ["10m", 28, 29.7], ["8m", 40, 40.7], ["6m", 50, 54], ["5m", 58, 60.1], ["4m", 70, 70.5], ["2m", 144, 148], ["1.25m", 220, 225], ["70cm", 420, 450],
+  ["33cm", 902, 928], ["23cm", 1240, 1300], ["13cm", 2300, 2450], ["9cm", 3300, 3500], ["5cm", 5650, 5925], ["3cm", 10000, 10500], ["1.2cm", 24000, 24250], ["6mm", 47000, 47200], ["4mm", 76000, 81500],
+  ["2.5mm", 122250, 123000], ["2mm", 134000, 141000], ["1mm", 241000, 250000],
+] as [string, number, number][]).map(([id, from, to]) => ({ id, label: id.replace(/(c?m|mm)$/, " $1"), from, to, ...(ELSEWHERE[id] ? { elsewhere: true } : {}), ...(WHERE[id] ? { where: WHERE[id] } : {}) }));
 
-export const bandOf = (id: string) => BANDS.find((b) => b.id === id) ?? BANDS[5];
+export type Region = "us" | "global";
+/** The bands to choose from. One that a project already uses stays in the list, wherever it comes from. */
+export const bandsFor = (region: Region, used: readonly string[] = []) => BANDS.filter((b) => region === "global" || !b.elsewhere || used.includes(b.id));
+
+const RANGES: [string, number][] = [["Below 3 MHz", 3], ["Shortwave", 30], ["VHF and UHF", 1000], ["Microwaves", Infinity]];
+/** The same bands, in groups for a menu. Bands that aren't available everywhere say where they are. */
+export const bandMenu = (region: Region, used: readonly string[] = [], leaveOut: readonly string[] = []) => {
+  const list = bandsFor(region, used).filter((b) => !leaveOut.includes(b.id));
+  return RANGES.map(([label, to], i) => ({ label, bands: list.filter((b) => b.from < to && b.from >= (i ? RANGES[i - 1][1] : 0)).map((b) => ({ id: b.id, label: region === "global" && b.where ? `${b.label} (${b.where})` : b.label })) })).filter((g) => g.bands.length);
+};
+
+export const bandOf = (id: string) => BANDS.find((b) => b.id === id) ?? BANDS.find((b) => b.id === "20m")!;
 export const middleOf = (b: { from: number; to: number }) => (b.from + b.to) / 2;
 
 export interface Section { label: string; from: number; to: number }
 /**
- * Where each mode is used, from the ARRL's frequency allocations and band plan (arrl.org/frequency-allocations and arrl.org/band-plan, read
- * 2026-12-26). On 160 m and above 29.3 MHz only the voluntary plan makes a difference. 60 m has no split, and 30 m has no voice.
+ * Where each mode is used in the United States, from the ARRL's frequency allocations and band plan (arrl.org/frequency-allocations and
+ * arrl.org/band-plan, read 2026-12-26). On 160 m and above 29.3 MHz only the voluntary plan makes a difference. 60 m has no split, and 30 m has
+ * no voice.
  */
 const SECTIONS: Record<string, [string, number, number][]> = {
   "160m": [["CW/digital", 1.8, 1.843], ["Voice", 1.843, 2]], "80m": [["CW/digital", 3.5, 3.6], ["Voice", 3.6, 4]], "40m": [["CW/digital", 7, 7.125], ["Voice", 7.125, 7.3]],
@@ -70,14 +97,20 @@ const SECTIONS: Record<string, [string, number, number][]> = {
   "12m": [["CW/digital", 24.89, 24.93], ["Voice", 24.93, 24.99]], "10m": [["CW/digital", 28, 28.3], ["Voice", 28.3, 29.3]],
   "6m": [["CW", 50, 50.1], ["SSB", 50.1, 50.3], ["FM", 51.1, 54]], "2m": [["CW", 144, 144.1], ["SSB", 144.1, 144.275], ["FM", 146, 148]], "70cm": [["CW", 432, 432.1], ["SSB", 432.1, 432.3], ["FM", 442, 450]],
 };
-export const sectionsOf = (b: Band): Section[] => (SECTIONS[b.id] ?? []).map(([label, from, to]) => ({ label, from, to }));
+/** Outside the United States, modes follow national band plans, but the edges of some bands differ by region. */
+const REGIONS: Record<string, [string, number, number][]> = {
+  "160m": [["Region 1", 1.81, 1.85], ["Regions 2 and 3", 1.8, 2]], "80m": [["Region 1", 3.5, 3.8], ["Region 2", 3.5, 4], ["Region 3", 3.5, 3.9]], "60m": [["Worldwide", 5.3515, 5.3665]],
+  "40m": [["Regions 1 and 3", 7, 7.2], ["Region 2", 7, 7.3]], "6m": [["Region 1", 50, 52], ["Regions 2 and 3", 50, 54]], "2m": [["Region 1", 144, 146], ["Regions 2 and 3", 144, 148]],
+  "70cm": [["Worldwide", 430, 440]], "5cm": [["Regions 1 and 3", 5650, 5850], ["Region 2", 5650, 5925]],
+};
+export const sectionsOf = (b: Band, region: Region = "us"): Section[] => ((region === "us" ? SECTIONS : REGIONS)[b.id] ?? []).map(([label, from, to]) => ({ label, from, to }));
 
-/** Reads a typed frequency: 14.1, 14,1, 14.1 MHz, or 14100. Null when it isn't a frequency in this band. */
+/** Reads a typed frequency: 14.1, 14,1, 14.1 MHz, 14100, or 10.4 GHz. Null when it isn't a frequency in this band. */
 export function frequencyIn(b: Band, text: string): number | null {
-  const m = /^\s*(\d+(?:[.,]\d*)?|[.,]\d+)\s*(mhz|khz)?\s*$/i.exec(text);
+  const m = /^\s*(\d+(?:[.,]\d*)?|[.,]\d+)\s*(ghz|mhz|khz)?\s*$/i.exec(text);
   if (!m) return null;
   const n = Number(m[1].replace(",", ".")), inside = (f: number) => f >= b.from - 1e-9 && f <= b.to + 1e-9;
-  const tries = m[2] ? [/k/i.test(m[2]) ? n / 1000 : n] : [n, n / 1000];
+  const tries = m[2] ? [/k/i.test(m[2]) ? n / 1000 : /g/i.test(m[2]) ? n * 1000 : n] : [n, n / 1000, n * 1000];
   return tries.find(inside) ?? null;
 }
 /** New parts are sized for the first band of the project. */
@@ -86,7 +119,7 @@ export const designMHz = (p: Project) => middleOf(bandOf(p.bands[0]));
 export const SWEEP_POINTS = 21;
 /** The same points for every antenna, so that ground tables can be reused. */
 export const sweepOf = (b: Band) =>
-  Array.from({ length: SWEEP_POINTS }, (_, i) => +(b.from + ((b.to - b.from) * i) / (SWEEP_POINTS - 1)).toFixed(5));
+  Array.from({ length: SWEEP_POINTS }, (_, i) => +(b.from + ((b.to - b.from) * i) / (SWEEP_POINTS - 1)).toPrecision(9));
 
 /**
  * A file can name a cable, soil, or band that isn't in these lists, because it is newer or was edited by hand. Using something
@@ -106,7 +139,7 @@ export function settle(p: Project): { project: Project; notes: string[] } {
       notes.push(`This file sets “${label}” of ${who} to ${typeof v === "object" ? "something" : `“${v}”`}, which isn't known here. ${usual ? `“${usual}”` : "The usual value"} is used instead.`);
       patch(b.id, s.key, undefined);
     }
-    if (b.type !== "feedline" || typeof b.cable !== "string" || CABLES.some((c) => c.id === b.cable)) continue;
+    if (!["feedline", "stub"].includes(b.type) || typeof b.cable !== "string" || CABLES.some((c) => c.id === b.cable)) continue;
     notes.push(`This file uses a cable called “${b.cable}”, which isn't known here. ${cableOf("").label} is used instead.`);
     patch(b.id, "cable", cableOf("").id);
   }

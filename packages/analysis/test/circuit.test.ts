@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CircuitPart, Port } from "@app/core";
-import { cableLoss, judge, solveFeed, swrOf } from "../src/index.ts";
+import { cableLoss, cx, judge, matchingL, solveFeed, swrOf, throughL, tune } from "../src/index.ts";
 import { cableOf } from "@app/parts";
 
 const port: Port[] = [{ strand: 0, end: 0, node: "a", ref: "b" }];
@@ -44,7 +44,7 @@ describe("feed circuit", () => {
   it("puts a load in series with a conductor", () => {
     // Two ports of a made-up symmetric antenna. The second is bridged by a resistor.
     const y = Float64Array.of(0.02, 0, 0.005, 0, 0.005, 0, 0.02, 0), R = 100;
-    const s = solveFeed([{ ...source, hot: "a", ret: "b" }, { kind: "load", block: "r", p: "c", q: "d", load: { kind: "resistor", r: R, l: 0, c: 0, q: 1 } }],
+    const s = solveFeed([{ ...source, hot: "a", ret: "b" }, { kind: "load", block: "r", p: "c", q: "d", load: { kind: "resistor", r: R } }],
       [...port, { strand: 1, end: 0, node: "c", ref: "d" }], y, 14)!;
     // V2 = -R I2, I2 = Y21 V1 + Y22 V2
     const v2 = (-R * 0.005) / (1 + R * 0.02);
@@ -70,5 +70,41 @@ describe("stability", () => {
   });
   it("doesn't believe in free power", () => {
     expect(judge(outcome(1.5, 0.2, 7, 1.2), outcome(1.5, 0.2, 7, 1.2))).toMatchObject({ stable: false, reason: expect.stringContaining("20% more power") });
+  });
+});
+
+describe("matching networks", () => {
+  const loads = [cx(6, -30), cx(12, 5), cx(35, -200), cx(50, 80), cx(120, 0), cx(400, 300), cx(3000, -900), cx(20, 0.001)];
+  it("match every impedance exactly, with the loss of the coil included", () => {
+    for (const z of loads) for (const q of [50, 200, 1e6]) {
+      const all = matchingL(z, 50, q, 7);
+      expect(all.length, `${z.re} ${z.im}`).toBeGreaterThan(0);
+      for (const n of all) { const v = throughL(n, z, q, 7); expect(v.re).toBeCloseTo(50, 4); expect(v.im).toBeCloseTo(0, 4); }
+    }
+  });
+  it("stay within the coil and capacitor of a tuner", () => {
+    const limits = { l: 2e-6, c: 300e-12, q: 150 };
+    for (const z of loads) {
+      const n = tune(z, 50, limits, 7), v = throughL({ ...n, l: Math.max(n.l, 1e-15), c: Math.max(n.c, 1e-18) }, z, 150, 7);
+      expect(n.l).toBeLessThanOrEqual(limits.l); expect(n.c).toBeLessThanOrEqual(limits.c);
+      expect(swrOf(v, 50)).toBeLessThanOrEqual(swrOf(z, 50) + 1e-6);
+    }
+  });
+  const tuner = (a: string, hot: string, ret = "b"): CircuitPart => ({ kind: "tuner", block: "tuner", a, hot, ret, l: 20e-6, c: 2e-9, q: 150 });
+  it("are found by a tuner at the radio, which leaves the SWR on the coax alone", () => {
+    const coax = (far: string): CircuitPart => ({ kind: "line", block: "coax", near: ["a", "b"], far: [far, "r"], cable: "RG-213", length: 20 });
+    const without = solveFeed([source, coax("h")], port, antenna(200, -150), 7)!, s = solveFeed([source, coax("m"), tuner("m", "h", "r")], port, antenna(200, -150), 7)!;
+    expect(s.swr).toBeCloseTo(1, 6);
+    expect(s.parts.coax.swr).toBeCloseTo(without.parts.coax.swr!, 6);
+    expect(s.untuned).toBeCloseTo(without.swr, 6); expect(s.parts.tuner.swr).toBeCloseTo(without.swr, 6);
+    expect(s.parts.coax.lost + s.parts.tuner.lost + s.powerAntenna).toBeCloseTo(s.powerIn, 6);
+  });
+  it("are found by a remote tuner, which lowers the SWR on the coax", () => {
+    const s = solveFeed([source, line(20, "RG-213", ["m", "b"]), tuner("a", "m")], port, antenna(200, -150), 7)!;
+    expect(s.swr).toBeCloseTo(1, 6); expect(s.parts.coax.swr).toBeCloseTo(1, 6);
+  });
+  it("work with a tuner at both ends", () => {
+    const s = solveFeed([source, { kind: "line", block: "coax", near: ["m", "b"], far: ["k", "r"], cable: "RG-213", length: 20 }, tuner("a", "m"), { ...tuner("k", "h", "r"), block: "second" } as CircuitPart], port, antenna(200, -150), 7)!;
+    expect(s.swr).toBeCloseTo(1, 6); expect(s.untuned).toBeCloseTo(1, 6); // the outer one has nothing left to do
   });
 });

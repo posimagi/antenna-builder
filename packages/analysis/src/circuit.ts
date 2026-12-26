@@ -1,9 +1,10 @@
 // The feed system as a circuit. The engine supplies the antenna as a matrix of admittances between its terminal pairs;
 // coax, transformers, coils, and chokes are added here. Changing any of them therefore needs no engine run.
 
-import type { CircuitPart, LoadSpec, Port } from "@app/core";
+import type { CircuitPart, LineConstants, LoadSpec, Port } from "@app/core";
 import { LIGHT } from "@app/core";
-import { type Cable, cableOf } from "@app/parts";
+import { cableOf } from "@app/parts";
+import { type LNetwork, tune } from "./lnet.ts";
 import { cabs, cadd, cdiv, cmul, cscale, csub, type Cx, cx, rdot, solveLinear } from "./complex.ts";
 
 export const reflection = (z: Cx, z0: number) => cdiv(csub(z, cx(z0)), cadd(z, cx(z0)));
@@ -13,7 +14,13 @@ export const swrOf = (z: Cx, z0: number) => {
 };
 
 /** Matched loss in dB. */
-export const cableLoss = (c: Cable, metres: number, f: number) => ((c.k1 * Math.sqrt(f) + c.k2 * f) * metres) / 30.48;
+export const cableLoss = (c: LineConstants, metres: number, f: number) => ((c.k1 * Math.sqrt(f) + c.k2 * f) * metres) / 30.48;
+
+/** Sine and cosine of a lossy line's length. A lossless line of exactly half or a quarter wave makes one of them zero, which the smallest loss avoids. */
+function lineTerms(c: LineConstants, metres: number, f: number): { sinh: Cx; cosh: Cx } {
+  const a = cableLoss(c, metres, f) / 8.685889638, b = (2 * Math.PI * f * metres) / (LIGHT * c.vf), some = (z: Cx) => (cabs(z) < 1e-9 ? cx(1e-9) : z);
+  return { sinh: some(cx(Math.sinh(a) * Math.cos(b), Math.cosh(a) * Math.sin(b))), cosh: some(cx(Math.cosh(a) * Math.cos(b), Math.sinh(a) * Math.sin(b))) };
+}
 
 export function loadImpedance(l: LoadSpec, f: number): Cx {
   const w = 2 * Math.PI * f * 1e6;
@@ -25,23 +32,29 @@ export function loadImpedance(l: LoadSpec, f: number): Cx {
       const coil = cx((w * l.l) / l.q, w * l.l);
       return cdiv(cx(1), cadd(cdiv(cx(1), coil), cx(0, w * l.c)));
     }
+    case "stub": {
+      const c = typeof l.line === "string" ? cableOf(l.line) : l.line, { sinh, cosh } = lineTerms(c, l.length, f);
+      return cscale(l.open ? cdiv(cosh, sinh) : cdiv(sinh, cosh), c.z0);
+    }
   }
 }
 
 export interface PartReading {
-  /** Watts lost here with the transmitter's power going in. */
+  /** Watts lost here with the radio's power going in. */
   lost: number;
   /** Peak volts across it, where that matters. */
   volts?: number;
   /** Impedance looking toward the antenna. */
   z?: Cx;
-  /** SWR on a line at its antenna end. */
+  /** SWR on a line at its antenna end, or in front of a tuner. */
   swr?: number;
   amps?: number;
+  /** What a tuner has set itself to. */
+  tuned?: LNetwork;
 }
 
 export interface FeedSolution {
-  /** Impedance the transmitter sees. */
+  /** Impedance the radio sees. */
   z: Cx;
   swr: number;
   /** Peak volts at each antenna port at full power. */
@@ -50,6 +63,35 @@ export interface FeedSolution {
   powerIn: number;
   powerAntenna: number;
   parts: Record<string, PartReading>;
+  /** SWR on the antenna side of the tuner that is closest to the radio. */
+  untuned?: number;
+}
+
+/**
+ * Tuners set themselves, so each is replaced by the coil and capacitor it would choose. That takes the impedance on its antenna side, which
+ * is found with everything on its radio side taken away. The one closest to the antenna goes first, since the others see it.
+ */
+function settleTuners(parts: CircuitPart[], ports: Port[], y: Float64Array, f: number): { parts: CircuitPart[]; tuned: Map<string, { net: LNetwork; z: Cx; swr: number }> } {
+  const tuned = new Map<string, { net: LNetwork; z: Cx; swr: number }>(), source = parts.find((p) => p.kind === "source")!;
+  const nodes = (p: CircuitPart) => (p.kind === "tuner" ? [p.a, p.hot, p.ret] : p.kind === "line" ? [...p.near, ...p.far] : p.kind === "transformer" ? [p.a, p.b, p.hot, p.ret] : p.kind === "load" ? [p.p, p.q] : [p.hot, p.ret]);
+  const order: CircuitPart[] = [source], seen = new Set([source.hot]); // outward from the radio, along the live side
+  for (let i = 0; i < order.length; i++) {
+    for (const n of nodes(order[i])) if (order[i].kind !== "tuner" || n !== (order[i] as { ret: string }).ret) seen.add(n);
+    for (const p of parts) if (!order.includes(p) && nodes(p).some((n) => seen.has(n))) order.push(p);
+  }
+  const tuners = [...order.filter((p) => p.kind === "tuner"), ...parts.filter((p) => p.kind === "tuner" && !order.includes(p))].reverse() as Extract<CircuitPart, { kind: "tuner" }>[];
+  let now = parts;
+  for (const t of tuners) {
+    const rest = now.filter((p) => p !== t && p.kind !== "source" && (p.kind !== "tuner"));
+    const seenThere = solveFeed([...rest, { kind: "source", block: "", hot: t.a, ret: t.ret, power: 1, z0: source.z0 }], ports, y, f);
+    const z = seenThere?.z ?? cx(1e9), net = tune(z, source.z0, t, f), w = 2 * Math.PI * f * 1e6;
+    tuned.set(t.block, { net, z, swr: swrOf(z, source.z0) });
+    now = now.flatMap((p): CircuitPart[] => p !== t ? [p] : [
+      { kind: "load", block: t.block, p: t.a, q: t.hot, load: { kind: "coil", l: Math.max(net.l, 1e-3 / w), q: t.q } },
+      ...(net.c > 0 ? [{ kind: "load" as const, block: t.block, p: net.across === "antenna" ? t.a : t.hot, q: t.ret, load: { kind: "capacitor" as const, c: net.c } }] : []),
+    ]);
+  }
+  return { parts: now, tuned };
 }
 
 /**
@@ -67,16 +109,17 @@ class Islands {
  * Nodal analysis. Every part here is balanced within itself (what flows into one side flows out of the other), so groups of
  * points joined only through a line or transformer float against each other. One point of each group is taken as zero.
  */
-export function solveFeed(parts: CircuitPart[], ports: Port[], y: Float64Array, f: number): FeedSolution | null {
-  const source = parts.find((p) => p.kind === "source");
+export function solveFeed(given: CircuitPart[], ports: Port[], y: Float64Array, f: number): FeedSolution | null {
+  const source = given.find((p) => p.kind === "source");
   if (!source) return null;
+  const { parts, tuned } = given.some((p) => p.kind === "tuner") ? settleTuners(given, ports, y, f) : { parts: given, tuned: null };
   const islands = new Islands();
   for (const p of ports) islands.sameIsland(p.node, p.ref);
   for (const p of parts) {
     if (p.kind === "line") { islands.sameIsland(p.near[0], p.near[1]); islands.sameIsland(p.far[0], p.far[1]); }
     else if (p.kind === "transformer") { islands.sameIsland(p.a, p.b); islands.sameIsland(p.hot, p.ret); }
     else if (p.kind === "load") islands.sameIsland(p.p, p.q);
-    else islands.sameIsland(p.hot, p.ret);
+    else if (p.kind === "source") islands.sameIsland(p.hot, p.ret);
   }
   const index = new Map<string, number>(), zero = new Set<string>();
   for (const n of islands.points()) { const r = islands.of(n); if (!zero.has(r)) { zero.add(r); index.set(r, -1); } }
@@ -99,12 +142,8 @@ export function solveFeed(parts: CircuitPart[], ports: Port[], y: Float64Array, 
   const lines = new Map<string, { self: Cx; mutual: Cx; z0: number }>();
   for (const p of parts) {
     if (p.kind === "line") {
-      const c = cableOf(p.cable), len = Math.max(p.length, 1e-4);
-      const a = cableLoss(c, len, f) / 8.685889638, b = (2 * Math.PI * f * len) / (LIGHT * c.vf);
-      const sinh = cx(Math.sinh(a) * Math.cos(b), Math.cosh(a) * Math.sin(b)), cosh = cx(Math.cosh(a) * Math.cos(b), Math.sinh(a) * Math.sin(b));
-      // A lossless line of exactly half a wave has no admittance matrix. The smallest loss avoids that.
-      const s = cabs(sinh) < 1e-9 ? cx(1e-9) : sinh;
-      const self = cscale(cdiv(cosh, s), 1 / c.z0), mutual = cscale(cdiv(cx(-1), s), 1 / c.z0);
+      const c = cableOf(p.cable), { sinh, cosh } = lineTerms(c, Math.max(p.length, 1e-4), f);
+      const self = cscale(cdiv(cosh, sinh), 1 / c.z0), mutual = cscale(cdiv(cx(-1), sinh), 1 / c.z0);
       lines.set(p.block, { self, mutual, z0: c.z0 });
       stamp(p.near, p.near, self); stamp(p.far, p.far, self); stamp(p.near, p.far, mutual); stamp(p.far, p.near, mutual);
     } else if (p.kind === "load") stamp([p.p, p.q], [p.p, p.q], cdiv(cx(1), loadImpedance(p.load, f)));
@@ -137,13 +176,15 @@ export function solveFeed(parts: CircuitPart[], ports: Port[], y: Float64Array, 
       const load = cdiv(vn, cscale(inNear, -1));
       readings[p.block] = { lost: 0.5 * k2 * (rdot(vn, inNear) + rdot(vf, inFar)), z: load, swr: swrOf(load, l.z0), volts: cabs(vn) * k };
     } else if (p.kind === "load") {
-      const u = across(p.p, p.q), i = cdiv(u, loadImpedance(p.load, f));
-      readings[p.block] = { lost: 0.5 * k2 * rdot(u, i), volts: cabs(u) * k, amps: (cabs(i) * k) / Math.SQRT2 };
+      const u = across(p.p, p.q), i = cdiv(u, loadImpedance(p.load, f)), other = readings[p.block]; // a matching part can have two of these
+      readings[p.block] = { lost: 0.5 * k2 * rdot(u, i) + (other?.lost ?? 0), volts: Math.max(cabs(u) * k, other?.volts ?? 0), amps: Math.max((cabs(i) * k) / Math.SQRT2, other?.amps ?? 0) };
     } else if (p.kind === "transformer") {
       const u = across(p.hot, p.ret), va = across(p.a, p.b), i = cscale(x[size + xf.indexOf(p)], 1 / Math.sqrt(p.ratio));
       readings[p.block] = { lost: 0.5 * k2 * shunt(p.lossDb) * (u.re * u.re + u.im * u.im), z: cdiv(va, i), volts: cabs(va) * k };
     }
   }
+  let untuned: number | undefined;
+  for (const [block, t] of tuned ?? []) { readings[block] = { ...readings[block], z: t.z, swr: t.swr, tuned: t.net }; untuned = t.swr; }
   const drive = ports.map((p) => across(p.node, p.ref));
   let antenna = 0;
   for (let r = 0; r < N; r++) {
@@ -151,7 +192,7 @@ export function solveFeed(parts: CircuitPart[], ports: Port[], y: Float64Array, 
     for (let c = 0; c < N; c++) i = cadd(i, cmul(cx(y[(r * N + c) * 2], y[(r * N + c) * 2 + 1]), drive[c]));
     antenna += 0.5 * k2 * rdot(drive[r], i);
   }
-  return { z, swr: swrOf(z, source.z0), ports: drive.map((d) => cscale(d, k)), powerIn: source.power, powerAntenna: antenna, parts: readings };
+  return { z, swr: swrOf(z, source.z0), ports: drive.map((d) => cscale(d, k)), powerIn: source.power, powerAntenna: antenna, parts: readings, ...(untuned === undefined ? {} : { untuned }) };
 }
 
 /** Transformer loss as a resistance across its 50 ohm side, sized to give the stated loss into a matched load. */

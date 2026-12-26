@@ -14,7 +14,7 @@ import { APP_NAME } from "../shared/name.ts";
 type Pane = "blocks" | "view" | "results";
 
 function keys(e: KeyboardEvent) {
-  if (useApp.getState().dialog) return;
+  if (useApp.getState().dialog || useApp.getState().question) return;
   const el = e.target as HTMLElement;
   if (el.closest("[popover]")) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName), ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
