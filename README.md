@@ -19,6 +19,12 @@ npm start
 
 The first time, an arrow points to the engine selector at the top right. Click it, and add NEC-5. The app remembers it.
 
+Antennas are saved as readable YAML files, described in [docs/FILE-FORMAT.md](docs/FILE-FORMAT.md). They can also be calculated without the app:
+
+```
+npm run cli -- my-antenna.yaml
+```
+
 `CLAUDE.md` describes the code, and `docs/PLAN.md` the plan.
 
 ## License

@@ -1,0 +1,170 @@
+# Antenna files
+
+The app saves an antenna as a [YAML](https://yaml.org) file with the extension `.yaml`. It is meant to be read, written, and compared by people: every part has a
+name, sizes have units, and connections are plain lines. [FILE-PARTS.md](FILE-PARTS.md) lists every part with its settings and terminals.
+
+The examples here are checked by `packages/parts/test/reference.test.ts`.
+
+## A whole antenna
+
+```yaml
+format: 2
+name: My first dipole
+bands: [20m, 17m]
+ground: average
+
+parts:
+  mast:
+    type: mast
+    on: ground
+    height: 10 m
+
+  dipole:
+    type: element
+    on: mast at top
+    length: 10.4 m
+    fed: center
+    droop: 30 deg
+    diameter: 14 AWG
+
+  coax:
+    type: feedline
+    cable: RG-8X
+    length: 20 m
+
+  radio:
+    type: radio
+    power: 100 W
+
+connections:
+  - coax.antenna.pin to dipole.arm1
+  - coax.antenna.shield to dipole.arm2
+  - coax.radio to radio.antenna
+```
+
+To calculate it without opening the app: `npm run cli -- my-dipole.yaml`.
+
+## The top of the file
+
+| Entry | Meaning | If left out |
+|---|---|---|
+| `format` | The version of this format, which is 2. The app refuses files with a higher number | read as 2 |
+| `name` | The name of the antenna | Untitled antenna |
+| `bands` | The bands it is meant for. New parts are sized for the first one | `[20m]` |
+| `ground` | What it stands on, such as `average`, `salt water`, or `free space` | `average` |
+| `parts` | The parts, by name | must be there |
+| `connections` | What is electrically connected to what | nothing |
+| `detail` | How finely conductors are divided, if the usual isn't wanted: `{segments: 60, tips: true, feeds: true}` | the usual |
+| `layout` | Where blocks were dragged to in the drawing. It never changes a result | arranged by the app |
+
+Ground can also be given by its numbers: `ground: {dielectric: 13, conductivity: 0.005}`, with the conductivity in siemens per meter.
+
+## Parts
+
+The name of a part has letters, digits, and underscores, and is used wherever another part or a connection refers to it. `name` is a longer one for the screen.
+Every part has a `type`. Everything else can be left out and then has its usual value.
+
+### Sizes and other values
+
+- With a unit: `10.2 m`, `35 mm`, `33 ft 6 in`, `33' 6"`, `1/2 in`, `14 AWG`, `45 deg`, `5 uH`, `100 pF`, `450 ohm`, `1.5 kW`.
+- Without a unit, a number is in meters, degrees, ohms, watts, microhenries, or picofarads, whichever fits the setting.
+- As a formula: `0.48 * wavelength`, `1.05 * driven.length`, or `min(5 m, 0.5 * mast.height)`. In a formula, a setting of two words is written as one, with a
+  capital letter: `driven.bendLength`.
+- A `#` starts a comment in YAML, so wire gauges are written `14 AWG` and not `#14`.
+
+### Where a part is
+
+`on` names what holds the part, and where:
+
+| Written as | Meaning |
+|---|---|
+| `on: ground` | On the ground, at the origin |
+| `on: mast at top` | At a named place: `top` and `base` of anything upright, `start`, `center`, and `end` of a boom, and so on |
+| `on: boom at 2.6 m` | At a distance from its start or base |
+| `on: driven at 25%` | At a part of its length |
+| `on: boom at 2.6 m, bonded` | The same, and electrically connected there. Without `bonded`, a part is only held |
+
+`north`, `west`, and `up` move it away from there, with negative values for south, east, and down. `turn` turns an element about its support.
+
+Being held by something never connects a part electrically. Only `bonded` and the lines under `connections` do. `bonded` needs a conductor on both sides: a wire,
+an element, or a mast or boom with `metal: true`.
+
+### Wires
+
+A wire has an end at each side instead of `on`. `from` and `to` are written like `on`, and `via` lists the bends between them. If a bend also has a distance from
+its support, it is written in braces.
+
+```yaml
+format: 2
+name: An inverted L with a bend in its flat part
+bands: [80m]
+
+parts:
+  mast: {type: mast, on: ground, height: 12 m}
+  tree: {type: tie point, on: ground, north: 15 m, height: 10 m}
+  shed: {type: tie point, on: ground, north: 20 m, west: 5 m, height: 4 m}
+
+  vertical:
+    type: element
+    on: ground
+    north: 0.3 m
+    length: 12 m
+    fed: base
+    diameter: 14 AWG
+
+  top:
+    type: wire
+    from: vertical at top, bonded
+    via:
+      - {on: tree at top, up: -0.5 m}
+    to: shed at top
+    diameter: 14 AWG
+
+  radials: {type: radials, on: vertical at base, count: 16, length: 10 m}
+  match: {type: L network, across: antenna, inductance: 25.5 uH, capacitance: 105 pF}
+  coax: {type: feedline, cable: RG-213, length: 20 m}
+  radio: {type: radio}
+
+connections:
+  - match.antenna.hot to vertical.base
+  - match.antenna.return to radials.hub
+  - coax.antenna to match.radio
+  - coax.radio to radio.antenna
+```
+
+- `to: loop at near`, where `loop` is the wire's own name, closes a loop.
+- Without `to`, the far end hangs free, and `set by` says which two values decide where it is: `length+slope`, `length+height`, or `spacing+height`.
+- With `to` and `set by: length`, the wire has exactly that length, and the support at its far end moves to fit. `set by: spacing` moves it to that distance.
+
+## Connections
+
+Each line joins two terminals: `coax.antenna.pin to dipole.arm1`. A terminal is the name of the part, then the terminal, with a dot between.
+
+| Kind of part | Terminals |
+|---|---|
+| Fed along its length | `arm1` and `arm2` |
+| The ends of an upright element | `base` and `top` |
+| The ends of a wire | `near` and `far` |
+| Radials | `hub` |
+| Coax | `antenna.pin` and `antenna.shield` on one side, `radio.pin` and `radio.shield` on the other |
+| Ladder line | `antenna.wire1`, `antenna.wire2`, `radio.wire1`, and `radio.wire2` |
+| Transformer, L network | `antenna.hot`, `antenna.return`, `radio.pin`, and `radio.shield` |
+| Radio | `antenna.pin` and `antenna.shield` |
+
+A whole plug can be named instead of its two sides: `coax.radio to radio.antenna` joins pin to pin and shield to shield. To split a coax, give each side a line of
+its own, as in the examples. The names of the first side (`pin`, `hot`, `wire1`, `side1`, and `rod`) are interchangeable, and so are those of the second (`shield`,
+`return`, `wire2`, `side2`, and `element`).
+
+## JSON inside
+
+Every YAML file can hold JSON, so anything can also be written that way, down to a whole file in JSON. The braces and brackets above are examples. The app itself
+writes braces only where a value has parts of its own, such as an end of a wire that stands away from its support.
+
+## What happens to things the app doesn't know
+
+- An unknown setting is kept, and written back when the file is saved.
+- An unknown cable, soil, band, or material is replaced by a usual one, and the app says so.
+- An unknown type of part, a value of the wrong kind, or a connection it can't read stops the file from opening, with a message that names the place.
+- **Comments are lost when the app saves the file.** Text that should stay belongs in a setting of its own, such as `note: borrowed from the club`.
+
+Files from versions before 0.0.5, which ended in `.antenna`, can't be opened. The format was never released.
