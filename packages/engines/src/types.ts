@@ -1,6 +1,6 @@
 // What the rest of the app knows about an engine. Nothing outside this package may depend on a particular one.
 
-import type { Issue, Compiled, Mesh, Ground } from "@app/core";
+import type { Issue, Compiled, Mesh, MeshRules, Ground } from "@app/core";
 
 export interface EngineInfo {
   id: string;
@@ -9,6 +9,8 @@ export interface EngineInfo {
   /** Build marker printed by the engine, such as `x13`. */
   version: string | null;
   ok: boolean;
+  /** How it wants conductors divided, unless the project asks for something else. */
+  rules: MeshRules;
   /** In plain words, when something is wrong or worth knowing. */
   problem?: string;
   notes: string[];
@@ -49,6 +51,8 @@ export interface RunStats { runs: number; seconds: number }
 export interface Engine {
   id: string;
   capabilities: Capabilities;
+  /** How this engine wants conductors divided. */
+  rules: MeshRules;
   detect(): Promise<EngineInfo>;
   /** What this engine cannot do with this model. */
   review(c: Compiled, m: Mesh, ground: Ground): Issue[];

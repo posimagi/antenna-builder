@@ -139,7 +139,10 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
   }
 }
 
-/** A half-wave dipole over the same ground, to compare with. It is fed without any loss and faces the given way. */
+/**
+ * A half-wave dipole over the same ground, to compare with. It is fed without any loss and faces the given way. It doesn't take over the
+ * project's segment settings, because a reference shouldn't get worse when the antenna is tried with fewer segments.
+ */
 export function referenceDipole(p: Project, band: string, height: number, bearing: number): Project {
   const length = (0.475 * LIGHT) / middleOf(bandOf(band));
   return {

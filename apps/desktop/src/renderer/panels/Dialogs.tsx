@@ -1,9 +1,10 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { emptyProject } from "@app/core";
+import { type Detail, emptyProject } from "@app/core";
 import { BANDS, bandOf, PARTS, STARTERS } from "@app/parts";
 import { insertPart } from "../diagram/Diagram.tsx";
 import { deck, useEngineAt } from "../solver.ts";
-import { changeSettings, load, mayLeave, openDialog, openProject, useApp } from "../store.ts";
+import { changeSettings, edit, load, mayLeave, openDialog, openProject, useApp } from "../store.ts";
+import { NumberInput } from "./Header.tsx";
 
 function Shell({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -72,6 +73,29 @@ function Deck() {
   </Shell>;
 }
 
+/** Overrides for how finely conductors are divided. Nothing is stored while the usual settings are in use. */
+function DetailSettings() {
+  const detail = useApp((s) => s.project.detail), rules = useApp((s) => s.engine?.rules), count = useApp((s) => (s.fresh ? s.answers[s.band]?.segments : undefined));
+  const own = useApp((s) => s.project.blocks.filter((b) => b.segments).map((b) => s.compiled.names[b.id] ?? b.id).join(", "));
+  const put = (patch: Detail) => edit((p) => { const { detail: old, ...rest } = p, next = JSON.parse(JSON.stringify({ ...old, ...patch })) as Detail; return Object.keys(next).length ? { ...rest, detail: next } : rest; });
+  if (!rules) return <Shell title="Calculation detail"><p>These settings depend on the engine, and it isn't set up yet.</p><div className="actions"><button className="primary" onClick={() => openDialog("engine")}>Set up NEC-5</button></div></Shell>;
+  const lengths = (key: "tips" | "feeds", label: string) => {
+    const usual = rules[key] < 1, now = detail?.[key] ?? usual;
+    return <label>{label} <select value={now ? "short" : "same"} onChange={(e) => { const v = e.target.value === "short"; put({ [key]: v === usual ? undefined : v }); }}>
+      <option value="short">Shorter{usual ? " (usual)" : ""}</option><option value="same">Same as the rest{usual ? "" : " (usual)"}</option></select></label>;
+  };
+  return <Shell title="Calculation detail">
+    <p>The engine divides every conductor into short segments. The usual settings suit most antennas.{count ? ` This one has ${count} segments.` : ""}</p>
+    <div className="detail">
+      <NumberInput label="Segments per half wavelength" value={detail?.segments ?? rules.density} min={10} max={200} put={(n) => put({ segments: Math.round(n) === rules.density ? undefined : Math.round(n) })} />
+      {lengths("tips", "Segments at open ends")}{lengths("feeds", "Segments beside feedpoints")}
+    </div>
+    <p className="help">The usual number is {rules.density}. More segments take longer, and seldom change the answer by much. The current drops to zero at an open end, and short segments there follow it better. Beside a feedpoint they matter most for end-fed wires.</p>
+    <p className="help">{own ? `With a number of their own: ${own}.` : "A single part can have its own number of segments. Select it, and look for Segments among its settings."}</p>
+    <div className="actions"><button className="primary" onClick={() => openDialog(null)}>Done</button><button disabled={!detail} onClick={() => put({ segments: undefined, tips: undefined, feeds: undefined })}>Use the usual settings</button></div>
+  </Shell>;
+}
+
 function Keys() {
   const list: [string, string][] = [["/", "Add a part"], ["Ctrl+S", "Save"], ["Ctrl+O", "Open"], ["Ctrl+N", "New"], ["Ctrl+Z, Ctrl+Y", "Undo, redo"], ["Ctrl+D", "Duplicate the selected part"], ["Delete", "Remove the selected part or line"], ["Tab, Enter", "Move between parts and select one"], ["Arrow keys", "Slide the selected part along its support, or step a number in a field"], ["?", "This list"]];
   return <Shell title="Keyboard">{<table className="keys"><tbody>{list.map(([k, d]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{d}</td></tr>)}</tbody></table>}</Shell>;
@@ -79,5 +103,5 @@ function Keys() {
 
 export function Dialogs() {
   const d = useApp((s) => s.dialog);
-  return d === "welcome" ? <Welcome /> : d === "engine" ? <Engine /> : d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : null;
+  return d === "welcome" ? <Welcome /> : d === "engine" ? <Engine /> : d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "detail" ? <DetailSettings /> : null;
 }

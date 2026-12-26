@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { type Block, compile, dist, type Ground, mesh, type MeshRules, type Project, runs, withDetail } from "../src/index.ts";
+
+const RULES: MeshRules = { density: 40, tips: 1 / 8, feeds: 1, shortest: 2, reach: 1.5 };
+const make = (blocks: Block[], wires: [string, string][] = []): Project => ({ format: 1, name: "t", blocks, wires, site: { soil: "free-space" }, bands: ["20m"] });
+const look = (p: Project, rules = RULES, ground: Ground = { kind: "free" }) => { const c = compile(p, { ground, designMHz: 14.175 }); return { c, m: mesh(c, ground, 14.35, "fine", rules) }; };
+const mast: Block = { id: "m", type: "mast", height: "10 m", mount: { on: "ground" } }, radio: Block = { id: "radio", type: "transmitter" };
+const rod = (id: string, more: object = {}): Block => ({ id, type: "element", length: "10 m", diameter: "2 mm", orientation: "across", mount: { on: "m" }, ...more });
+const sizes = (m: ReturnType<typeof mesh>, block: string) => m.wires.filter((w) => w.block === block).flatMap((w) => Array.from({ length: w.segments }, () => dist(w.a, w.b) / w.segments));
+
+describe("segments", () => {
+  it("halve toward an end and still add up", () => {
+    expect(runs(10, 5, 0, 0)).toEqual([{ from: 0, to: 10, segments: 5 }]);
+    expect(runs(10, 5, 0, 2)).toEqual([{ from: 0, to: 8, segments: 4 }, { from: 8, to: 9, segments: 1 }, { from: 9, to: 10, segments: 2 }]);
+    expect(runs(10, 2, 1, 1)).toEqual([{ from: 0, to: 5, segments: 2 }, { from: 5, to: 10, segments: 2 }]);
+    expect(runs(3, 1, 4, 4)).toEqual([{ from: 0, to: 3, segments: 1 }]); // one segment can't get shorter toward both ends
+    for (const [n, a, b] of [[1, 3, 0], [1, 0, 5], [7, 5, 5], [2, 1, 4]]) {
+      const all = runs(7.3, n, a, b);
+      expect(all[0].from).toBe(0); expect(all.at(-1)!.to).toBe(7.3);
+      all.forEach((x, i) => { expect(x.to).toBeGreaterThan(x.from); if (i) expect(x.from).toBe(all[i - 1].to); });
+      expect(all.reduce((t, x) => t + x.segments, 0)).toBe(n + a + b);
+    }
+  });
+  it("are short at open ends only, and never next to one of a very different length", () => {
+    const { m } = look(make([mast, rod("d", { fed: true }), radio], [["radio.out.hot", "d.a"], ["radio.out.return", "d.b"]])), s = sizes(m, "d").sort((a, b) => a - b);
+    expect(s[0]).toBeCloseTo(s.at(-1)! / 8, 6);
+    for (const p of m.ports) { const w = m.wires[p.wire], feed = p.end ? w.b : w.a; expect(dist(w.a, w.b) / w.segments).toBeCloseTo(s.at(-1)!, 6); expect(feed[1]).toBeCloseTo(0, 6); }
+    for (const strand of [0, 1]) {
+      const run = m.wires.filter((w) => w.strand === strand).flatMap((w) => Array.from({ length: w.segments }, () => dist(w.a, w.b) / w.segments));
+      run.forEach((x, i) => { if (i) expect(Math.max(x / run[i - 1], run[i - 1] / x)).toBeLessThan(2.001); });
+      m.wires.filter((w) => w.strand === strand).forEach((w, i, all) => { if (i) expect(w.a).toEqual(all[i - 1].b); });
+    }
+  });
+  it("stay the same where conductors meet, touch the ground, or are thick", () => {
+    const far: Block = { id: "far", type: "mast", height: "10 m", mount: { on: "ground", offset: ["8 m", "0 m", "0 m"] } };
+    const bent = make([mast, far, { id: "v", type: "element", orientation: "upright", length: "10 m", diameter: "2 mm", mount: { on: "ground", offset: ["0 m", "0 m", "0 m"] } }, { id: "w", type: "wire", from: { on: "v", at: "end" }, to: { on: "far", at: "top" }, setBy: "supports", diameter: "2 mm" }], [["v.end", "w.start"]]);
+    const { m } = look(bent), at = (z: number, x: number) => m.wires.filter((w) => [w.a, w.b].some((v) => Math.abs(v[0] - x) < 1e-6 && Math.abs(v[2] - z) < 1e-6)).map((w) => dist(w.a, w.b) / w.segments);
+    for (const s of at(10, 0)) expect(s).toBeGreaterThan(0.2); // the corner
+    expect(Math.min(...at(10, 8))).toBeLessThan(0.05); // the far end is open
+    const thick = sizes(look(make([mast, rod("d", { diameter: "120 mm" })])).m, "d");
+    expect(Math.min(...thick)).toBeGreaterThanOrEqual(0.12 - 1e-9); // two radii
+  });
+  it("can be set for a part, and for a whole project", () => {
+    expect(sizes(look(make([mast, rod("d", { segments: "21" })])).m, "d")).toHaveLength(21);
+    const fed = look(make([mast, rod("d", { fed: true, feed: "2 m", segments: "20" }), radio], [["radio.out.hot", "d.a"], ["radio.out.return", "d.b"]])).m;
+    expect(fed.wires.map((w) => w.segments)).toEqual([4, 16]);
+    expect(withDetail(RULES)).toEqual(RULES); expect(withDetail(RULES, { segments: 60, tips: false })).toEqual({ ...RULES, density: 60, tips: 1 });
+    const equal = { ...RULES, tips: 1, feeds: 1 }; // an engine that shortens nothing by itself
+    expect(withDetail(equal, { tips: true, feeds: true })).toMatchObject({ tips: 1 / 32, feeds: 1 / 8 }); expect(withDetail(RULES, { tips: true })).toEqual(RULES);
+    expect(new Set(sizes(look(make([mast, rod("d")]), withDetail(RULES, { tips: false })).m, "d").map((x) => x.toFixed(6))).size).toBe(1);
+    expect(look(make([mast, rod("d", { segments: "many" })])).c.issues.map((i) => i.code)).toContain("bad-value");
+  });
+});

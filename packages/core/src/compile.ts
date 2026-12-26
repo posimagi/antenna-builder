@@ -32,6 +32,8 @@ export interface Strand {
   ends: [string, string];
   material: string;
   insulation: string;
+  /** How many segments the whole part gets, if the user has decided that. */
+  segments?: number;
   /** A ring of identical copies about a vertical axis (radials). */
   copies?: { count: number; center: Vec3 };
 }
@@ -68,7 +70,7 @@ export interface Compiled {
 
 export interface Rail { points: Vec3[]; length: number; named: Record<string, number>; axis: Vec3 }
 
-const SAME = 1e-3; // metres: ends closer than this are one point
+export const SAME = 1e-3; // metres: ends closer than this are one point
 export const SURFACE = 0.01; // wires "on the ground" lie this high
 const GAP = 0.03; // clearance between metal supports and what they carry
 
@@ -130,6 +132,7 @@ class Compiler {
     for (const b of this.p.blocks) if (b.type === "feedline") this.shield(b);
     this.liftSurfaceHubs();
     this.liftLooseEnds();
+    for (const s of this.strands) { const b = this.byId.get(s.block)!; if (propText(b, "segments")) s.segments = this.val(b, "segments"); }
     const ports = this.ports();
     const parts = this.circuit();
     this.checkTerminals(ports, parts);

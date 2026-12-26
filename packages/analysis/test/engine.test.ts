@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Block, compile, mesh, type Project, updateBlock } from "@app/core";
-import { Cancelled, EngineError, findNec5, type FrequencyResult, Nec5Engine, writeDeck } from "@app/engines";
+import { Cancelled, EngineError, findNec5, type FrequencyResult, NEC5_RULES, Nec5Engine, writeDeck } from "@app/engines";
 import { bandOf, groundOf, STARTERS } from "@app/parts";
-import { combine, figures, Simulator, solveFeed, type Update } from "../src/index.ts";
+import { combine, figures, reflection, Simulator, solveFeed, type Update } from "../src/index.ts";
 
 const path = await findNec5();
 let engine: Nec5Engine, sim: Simulator, dir: string;
@@ -16,11 +16,13 @@ const project = (blocks: Block[], wires: [string, string][], soil: string, band:
 const radio: Block = { id: "radio", type: "transmitter" };
 const never = new AbortController().signal;
 
+/** Equal segments everywhere, as in the runs that the reference values come from. The app's own rules are tested against much finer ones. */
+const EQUAL = { ...NEC5_RULES, density: 40, tips: 1, feeds: 1 };
 /** Impedance at the transmitter, at any frequency, with a mesh made for that frequency. */
-async function solve(p: Project, f: number, pattern = false, quality: "fine" | "coarse" = "fine") {
+async function solve(p: Project, f: number, pattern = false, quality: "fine" | "coarse" = "fine", rules = EQUAL) {
   const ground = groundOf(p), c = compile(p, { ground, designMHz: f });
   expect(c.issues.filter((i) => i.level === "error")).toEqual([]);
-  const m = mesh(c, ground, f, quality);
+  const m = mesh(c, ground, f, quality, rules);
   let r: FrequencyResult | undefined;
   await engine.run({ mesh: m, frequencies: [f], patterns: pattern ? [f] : [] }, (x) => { r = x; }, never);
   const s = solveFeed(c.parts, c.ports, r!.y, f)!;
@@ -80,7 +82,7 @@ describe.skipIf(!path)("with NEC-5", () => {
     expect(Math.abs(s.figures!.gain - gain)).toBeLessThan(0.15);
   });
   it("gets the same answer with and without symmetry, with lossy wire, away from the origin", async () => {
-    const p = vertical("8", "average", { material: "steel" }), f = 7.1, ground = groundOf(p), c = compile(p, { ground, designMHz: f }), m = mesh(c, ground, f);
+    const p = vertical("8", "average", { material: "steel" }), f = 7.1, ground = groundOf(p), c = compile(p, { ground, designMHz: f }), m = mesh(c, ground, f, "fine", EQUAL);
     const ring = m.wires.slice(0, m.symmetry!.sector), turn = (v: readonly number[], a: number) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a), v[2]] as const;
     const wires = [...m.wires.slice(m.symmetry!.sector), ...Array.from({ length: 8 }, (_, k) => ring.map((w) => ({ ...w, a: turn(w.a, (k * Math.PI) / 4), b: turn(w.b, (k * Math.PI) / 4) }))).flat()];
     const plain = { ...m, symmetry: null, wires, ports: m.ports.map((q) => ({ ...q, wire: q.wire - ring.length })) };
@@ -247,8 +249,8 @@ describe.skipIf(!path)("with NEC-5", () => {
   it("saves segments on radials in salt water without changing the answer", async () => {
     const p = updateBlock(STARTERS.find((s) => s.id === "vertical")!.project, "radials", { count: "4" }), ground = groundOf({ ...p, site: { soil: "salt-water" } });
     const c = compile(p, { ground, designMHz: 7.15 }), out: { re: number; im: number }[] = [], sizes: number[] = [];
-    for (const reach of [Infinity, undefined]) { // short segments all the way, and as the app does it
-      const m = mesh(c, ground, 7.3, "fine", reach);
+    for (const reach of [Infinity, NEC5_RULES.reach]) { // short segments all the way, and as the app does it
+      const m = mesh(c, ground, 7.3, "fine", { ...NEC5_RULES, reach });
       let r: FrequencyResult | undefined;
       await engine.run({ mesh: m, frequencies: [7.15], patterns: [] }, (x) => { r = x; }, never);
       out.push(solveFeed(c.parts, c.ports, r!.y, 7.15)!.z); sizes.push(m.segments);
@@ -273,13 +275,38 @@ describe.skipIf(!path)("with NEC-5", () => {
     expect(higher.z.re).toBeGreaterThan(bare.z.re + 1); // more current higher up
   });
 
+  it("gets with short segments at the tips what takes many times more without", async () => {
+    const rod = updateBlock(dipole("free-space"), "d", { length: "0.95 m", diameter: "6 mm" }), tube = updateBlock(dipole("average"), "d", { diameter: "25 mm" });
+    const beam = structuredClone(STARTERS.find((s) => s.id === "yagi-2m")!.project), raised = structuredClone(STARTERS.find((s) => s.id === "ground-plane")!.project);
+    for (const [name, p, f] of [["wire", dipole("free-space"), 14.15], ["rod", rod, 146], ["tube over ground", tube, 14.15], ["2 m Yagi", beam, 146], ["ground plane", raised, 14.175], ["end-fed", structuredClone(STARTERS.find((s) => s.id === "efhw")!.project), 7.15]] as const) {
+      const best = await solve(p, f, false, "fine", { ...EQUAL, density: 320 }), ours = await solve(p, f, false, "fine", NEC5_RULES), before = await solve(p, f);
+      const off = (s: typeof best) => { const a = reflection(s.z, 50), b = reflection(best.z, 50); return Math.hypot(a.re - b.re, a.im - b.im); };
+      expect(off(ours), name).toBeLessThan(0.02); // the app calls 0.06 good
+      expect(off(ours), `${name}, against equal segments`).toBeLessThan(off(before) / 2.5);
+      expect(ours.m.segments).toBeLessThan(best.m.segments / 4);
+    }
+  });
+  it("lets a project and a part decide on their segments", async () => {
+    const p = STARTERS[0].project, count = async (q: Project) => (await sim.answer({ project: q, band: "20m", quality: "fine" }, never))!.segments;
+    const usual = await count(p), plain = await count({ ...p, detail: { tips: false } }), many = await count({ ...p, detail: { segments: 80, tips: false } });
+    expect(usual).toBeGreaterThan(plain); expect(many).toBeGreaterThan(plain + 35); // 40 more on the wire, and the same few at the feedpoint
+    expect(await count(updateBlock(p, "driven", { segments: "30" }))).toBe(30);
+  });
+  it("isn't confident because one segment can't be halved", async () => {
+    // One or two segments give SWR 9.4 instead of 1.43 here, and half of that gives the same two segments.
+    const p = STARTERS[0].project, ask = async (segments: string) => (await sim.confidence(updateBlock(p, "driven", { segments }), "20m", undefined, never))!;
+    for (const n of ["1", "2"]) expect(await ask(n), n).toMatchObject({ level: "poor", reason: expect.stringMatching(/half the usual detail gives SWR 1\.4\d instead of 9.*may be too low/) });
+    expect((await ask("60")).level).toBe("good");
+    expect((await ask("")).reason).toContain("with half the detail");
+  });
+
   it("settles for thick tubes", async () => { // 0.94 m of 25 mm tube: 70 - j8 when converged, see short_pieces in research/scripts/experiments.py
     const p = dipole("free-space"), q = updateBlock(p, "d", { length: "0.94 m", diameter: "25 mm" });
     close((await solve(q, 146)).z, 70, -8, 4);
   });
 
   describe("bad models", () => {
-    const base = () => { const p = dipole("free-space"), g = groundOf(p), c = compile(p, { ground: g, designMHz: 14.15 }); return mesh(c, g, bandOf("20m").to); };
+    const base = () => { const p = dipole("free-space"), g = groundOf(p), c = compile(p, { ground: g, designMHz: 14.15 }); return mesh(c, g, bandOf("20m").to, "fine", NEC5_RULES); };
     const attempt = (m: ReturnType<typeof base>) => engine.run({ mesh: m, frequencies: [14.15], patterns: [] }, () => {}, never);
     it("reports overlapping wires", async () => { const m = base(); m.wires.push({ ...m.wires[0] }); await expect(attempt(m)).rejects.toThrow(/on top of each other/); });
     it("reports a source at an open end", async () => { const m = base(); m.ports[0] = { wire: 0, end: 0 }; await expect(attempt(m)).rejects.toThrow(/open end/); });

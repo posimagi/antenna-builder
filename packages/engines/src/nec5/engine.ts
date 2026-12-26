@@ -6,7 +6,7 @@ import { constants } from "node:fs";
 import { access, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, unlink, utimes, writeFile } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import type { Compiled, Ground, Issue, Mesh } from "@app/core";
+import type { Compiled, Ground, Issue, Mesh, MeshRules } from "@app/core";
 import { Cancelled, type Engine, EngineError, type EngineInfo, type FrequencyResult, type Job, type RunStats } from "../types.ts";
 import { type DeckPoint, writeDeck } from "./deck.ts";
 import { buildMarker, explain, isNec5, parseOutput } from "./parse.ts";
@@ -26,8 +26,16 @@ const OLDEST_GOOD = 13;
 const HEAD_START = 50; // ms
 const SMALL = 150; // segments
 
+/**
+ * NEC-5 needs short segments at open ends (`near_ends` in research/scripts/experiments.py). Beside a feedpoint they matter where the voltage is
+ * high, as on an end-fed wire, and do no harm elsewhere. With both, 30 per half wave is better than 80 equal ones
+ * (research/scripts/rules_density.ts).
+ */
+export const NEC5_RULES: MeshRules = { density: 30, tips: 1 / 32, feeds: 1 / 8, shortest: 1, reach: 1.5 };
+
 export class Nec5Engine implements Engine {
   readonly id = "nec5";
+  readonly rules = NEC5_RULES;
   readonly capabilities = { buriedWires: true, sourceAt: "segment-end" as const, maxSegments: 6000 };
   private o: Required<Nec5Options>;
   private root: Promise<string> | null = null;
@@ -44,7 +52,7 @@ export class Nec5Engine implements Engine {
   }
 
   async detect(): Promise<EngineInfo> {
-    const info: EngineInfo = { id: this.id, name: "NEC-5", path: this.o.path, version: null, ok: false, notes: [] };
+    const info: EngineInfo = { id: this.id, name: "NEC-5", path: this.o.path, version: null, ok: false, rules: this.rules, notes: [] };
     try { await access(this.o.path, constants.R_OK); } catch { return { ...info, problem: "There is no program at this location." }; }
     const deck = ["CE check", "GW 1 10 0 -5 0 0 5 0 0.001", "GE 0", "FR 0 1 0 0 14.1", "EX 0 1 5 2 1 0", "XQ", "EN", ""].join("\r\n");
     let r: { text: string; stdout: string };

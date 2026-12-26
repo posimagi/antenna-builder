@@ -1,6 +1,6 @@
 // Project in, answers out. Keeps what the engine already worked out, so that only changes to conductors cost a run.
 
-import { compile, type Compiled, type Issue, mesh, type Mesh, type Project, type Quality, toInput, type UnitSystem, updateBlock, type Vec3 } from "@app/core";
+import { compile, type Compiled, type Issue, mesh, type Mesh, type Project, type Quality, toInput, type UnitSystem, updateBlock, type Vec3, withDetail } from "@app/core";
 import { Cancelled, type Engine, type FrequencyResult } from "@app/engines";
 import { bandOf, designMHz, groundOf, middleOf, sweepOf } from "@app/parts";
 import { type FeedSolution, type PartReading, reflection, solveFeed } from "./circuit.ts";
@@ -50,16 +50,20 @@ const KEEP = 80; // antennas
 export interface Confidence { level: "good" | "fair" | "poor"; reason: string }
 interface Outcome { swr: number; gamma: Cx; /** reflection at the transmitter */ figures: PatternFigures; surplus: number }
 
-/** `surplus` is power radiated over power that reached the antenna. More than 1 is impossible, so it shows an error in the calculation. */
-export function judge(fine: Outcome, half: Outcome): Confidence {
+/**
+ * `surplus` is power radiated over power that reached the antenna. More than 1 is impossible, so it shows an error in the calculation. `own`: `half` leaves out
+ * the numbers of segments that parts have of their own.
+ */
+export function judge(fine: Outcome, half: Outcome, own = false): Confidence {
+  const how = `Calculating with half the ${own ? "usual " : ""}detail`;
   const match = Math.hypot(fine.gamma.re - half.gamma.re, fine.gamma.im - half.gamma.im), gain = Math.abs(fine.figures.gain - half.figures.gain);
   const level = match < 0.06 && gain < 0.25 && fine.surplus < 1.03 ? "good" : match < 0.2 && gain < 0.8 && fine.surplus < 1.1 ? "fair" : "poor";
   const show = (s: number) => (s < 10 ? s.toFixed(2) : "over 10");
-  if (fine.surplus >= 1.03) return { level, reason: `The calculation shows ${Math.round((fine.surplus - 1) * 100)}% more power leaving the antenna than reaching it, which can't be. Look for parts that are very close together or very thick.` };
+  if (fine.surplus >= 1.03) return { level, reason: `The calculation shows ${Math.round((fine.surplus - 1) * 100)}% more power leaving the antenna than reaching it, which can't be. Look for parts that are very close together or very thick${own ? ", or that have too few segments" : ""}.` };
   const same = match < 0.02 && show(fine.swr) === show(half.swr) && gain < 0.05;
   return {
-    level, reason: same ? "Calculating with half the detail gives the same answer."
-      : `Calculating with half the detail gives ${show(half.swr) === show(fine.swr) ? "the same SWR" : `SWR ${show(half.swr)} instead of ${show(fine.swr)}`}, and ${gain < 0.05 ? "the same gain" : `${gain.toFixed(1)} dB ${half.figures.gain > fine.figures.gain ? "more" : "less"} gain`}.${level === "good" ? "" : " Treat small differences between designs with care."}`,
+    level, reason: same ? `${how} gives the same answer.`
+      : `${how} gives ${show(half.swr) === show(fine.swr) ? "the same SWR" : `SWR ${show(half.swr)} instead of ${show(fine.swr)}`}, and ${gain < 0.05 ? "the same gain" : `${gain.toFixed(1)} dB ${half.figures.gain > fine.figures.gain ? "more" : "less"} gain`}.${level === "good" ? "" : own ? " The number of segments set for a part may be too low." : " Treat small differences between designs with care."}`,
   };
 }
 
@@ -78,7 +82,7 @@ export class Simulator {
   prepare(project: Project, band: string, quality: Quality, units?: UnitSystem): { c: Compiled; m: Mesh | null; issues: Issue[]; key: string } {
     const ground = groundOf(project), c = compile(project, { ground, designMHz: designMHz(project), units });
     if (!c.ok || !c.ports.length) return { c, m: null, issues: c.issues, key: "" };
-    const m = mesh(c, ground, bandOf(band).to, quality);
+    const m = mesh(c, ground, bandOf(band).to, quality, withDetail(this.engine.rules, project.detail));
     const issues = [...c.issues, ...this.engine.review(c, m, ground)];
     const key = JSON.stringify([m.ground, m.symmetry, m.ports, m.wires.map((w) => [w.segments, w.a, w.b, w.radius, w.conductivity, w.insulation])]);
     return { c, m: issues.some((i) => i.level === "error") ? null : m, issues, key };
@@ -186,7 +190,9 @@ export class Simulator {
 
   /** How far to trust the numbers: does half the detail give the same answer, and does the power add up? */
   async confidence(project: Project, band: string, focus: number | undefined, signal: AbortSignal): Promise<Confidence | null> {
-    const at = async (quality: Quality) => {
+    // A part with a number of segments of its own would be compared with nearly the same thing: one segment can't be halved.
+    const own = project.blocks.some((b) => b.segments), usual = own ? { ...project, blocks: project.blocks.map((b) => ({ ...b, segments: "" })) } : project;
+    const at = async (project: Project, quality: Quality) => {
       const { c, m, key } = this.prepare(project, band, quality), f = focusPoint(band, focus);
       if (!m) return null;
       const known = this.recall(key), have = known.get(f);
@@ -198,8 +204,8 @@ export class Simulator {
       const z0 = c.parts.find((p) => p.kind === "source")?.z0 ?? 50, fig = figures(pattern);
       return { swr: s.swr, gamma: reflection(s.z, z0), figures: fig, surplus: (fig.radiated * s.powerIn) / (s.powerAntenna || 1) };
     };
-    const fine = await at("fine"), half = await at("coarse");
-    return fine && half ? judge(fine, half) : null;
+    const fine = await at(project, "fine"), half = await at(usual, "coarse");
+    return fine && half ? judge(fine, half, own) : null;
   }
 
   deck(project: Project, band: string, focus?: number): string {

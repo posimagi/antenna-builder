@@ -8,7 +8,7 @@ import { summarize } from "../charts/scale.ts";
 /** What the ground is made of now, as a starting point for custom numbers. */
 const soilNumbers = (p: Project) => { const g = groundOf(p); return g.kind === "real" ? { er: g.er, sigma: g.sigma } : { er: 13, sigma: 0.005 }; };
 
-function SoilNumber({ label, value, min, max, put }: { label: string; value: number; min: number; max: number; put: (n: number) => void }) {
+export function NumberInput({ label, value, min, max, put }: { label: string; value: number; min: number; max: number; put: (n: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null), n = Number((draft ?? "").replace(",", ".")), fits = draft === null || (draft.trim() !== "" && n >= min && n <= max);
   const done = () => { if (draft !== null && fits && n !== value) put(n); if (fits) setDraft(null); };
   return <label>{label} <input className="soil" inputMode="decimal" value={draft ?? String(value)} aria-invalid={!fits} title={`From ${min} to ${max}`} onChange={(e) => setDraft(e.target.value)} onBlur={done}
@@ -44,8 +44,8 @@ export function Header() {
         </div>
         <label>Ground <select value={s.project.site.soil} onChange={(e) => { const id = e.target.value; edit((p) => ({ ...p, site: id === "custom" ? { ...soilNumbers(p), soil: id } : { soil: id } })); }}>{SOILS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}<option value="custom">Custom soil…</option></select></label>
         {soil ? <span className="muted">{soil.about}</span> : <>
-          <SoilNumber label="Conductivity (S/m)" value={soilNumbers(s.project).sigma} min={0.00001} max={10} put={(sigma) => edit((p) => ({ ...p, site: { ...soilNumbers(p), sigma, soil: "custom" } }))} />
-          <SoilNumber label="Dielectric constant" value={soilNumbers(s.project).er} min={1} max={100} put={(er) => edit((p) => ({ ...p, site: { ...soilNumbers(p), er, soil: "custom" } }))} /></>}
+          <NumberInput label="Conductivity (S/m)" value={soilNumbers(s.project).sigma} min={0.00001} max={10} put={(sigma) => edit((p) => ({ ...p, site: { ...soilNumbers(p), sigma, soil: "custom" } }))} />
+          <NumberInput label="Dielectric constant" value={soilNumbers(s.project).er} min={1} max={100} put={(er) => edit((p) => ({ ...p, site: { ...soilNumbers(p), er, soil: "custom" } }))} /></>}
       </div>
     </header>
   );

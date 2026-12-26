@@ -129,6 +129,7 @@ pre{font:12px/1.4 "Cascadia Mono",Consolas,monospace;white-space:pre-wrap;margin
 .field input[aria-invalid=true]{border-color:var(--bad)}.comes-to{grid-column:2;font-size:12px;font-style:italic;color:var(--muted);text-align:right}
 .field p{grid-column:1/-1;font-size:12px}.help{font-size:12.5px}
 .fields h4{font-size:12.5px;color:var(--muted);margin:14px 0 2px;border-top:1px solid var(--line);padding-top:9px}
+.detail{display:flex;flex-direction:column;gap:8px;margin:12px 0}.detail label{display:grid;grid-template-columns:1fr 150px;align-items:center;gap:10px}.detail input,.detail select{width:100%}
 .trim .go{width:100%}.trim{margin-bottom:8px}
 .quick{display:flex;gap:5px;margin:4px 0 6px}.quick button{flex:1;padding:3px 2px;font-size:12px;line-height:1.25}.quick small{display:block;color:var(--muted);font-size:11.5px}.quick button[aria-pressed=true] small{color:inherit}
 .terminal{display:grid;grid-template-columns:88px 1fr;gap:6px;margin:5px 0;font-size:13px}.terminal em{color:var(--warn);font-style:normal;font-weight:600}.terminal ul{list-style:none;margin:0;padding:0}.terminal li button{border:0;background:none;padding:0 6px;color:var(--muted)}.terminal select{width:100%;padding:2px 4px;color:var(--muted)}

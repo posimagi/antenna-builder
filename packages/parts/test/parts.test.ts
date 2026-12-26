@@ -1,11 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { type Block, compile, evaluate, parseProject, type Project, updateBlock } from "@app/core";
+import { type Block, compile, dist, evaluate, mesh, parseProject, type Project, updateBlock, type Vec3 } from "@app/core";
 import { addPart, bandOf, BANDS, designMHz, duplicatePart, frequencyIn, groundOf, middleOf, sectionsOf, settle, STARTERS } from "../src/index.ts";
 
 const starter = (id: string) => structuredClone(STARTERS.find((s) => s.id === id)!.project);
 const look = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
 const errors = (p: Project) => look(p).issues.filter((i) => i.level === "error").map((i) => i.code);
 const len = (b: Block) => evaluate(String(b.length), "length");
+
+describe("segments", () => {
+  it("cover every conductor of every starter without gaps, whatever the rules", () => {
+    const base = { density: 30, tips: 1 / 32, feeds: 1 / 8, shortest: 1, reach: 1.5 };
+    for (const s of STARTERS) for (const soil of ["average", "free-space", "perfect", "salt-water"]) for (const own of [undefined, "1", "7"]) for (const rules of [base, { ...base, tips: 1, feeds: 1, shortest: 8 }, { ...base, density: 200 }, { ...base, density: 10 }]) {
+      const p = own ? s.project.blocks.reduce((q, b) => (["element", "wire", "radials"].includes(b.type) ? updateBlock(q, b.id, { segments: own }) : q), { ...s.project, site: { soil } }) : { ...s.project, site: { soil } };
+      const c = look(p), ground = groundOf(p), where = `${s.id}, ${soil}, ${own}, ${JSON.stringify(rules)}`;
+      if (!c.ok) continue;
+      const m = mesh(c, ground, 14.35, "coarse", rules), back = (v: readonly number[]) => [v[0] - m.shift[0], v[1] - m.shift[1], v[2]] as Vec3;
+      for (const w of m.wires) { expect(Number.isInteger(w.segments) && w.segments > 0, where).toBe(true); expect(dist(w.a, w.b) / w.segments, where).toBeGreaterThan(Math.min(w.radius * 0.99, 1e-3)); }
+      c.strands.forEach((x, i) => {
+        const run = m.wires.filter((w) => w.strand === i).slice(0, x.copies && m.wires[0].strand !== i ? m.wires.filter((w) => w.strand === i).length / x.copies.count : undefined);
+        expect(dist(back(run[0].a), x.pieces[0].a), where).toBeLessThan(1e-9); expect(dist(back(run.at(-1)!.b), x.pieces.at(-1)!.b), where).toBeLessThan(1e-9);
+        run.forEach((w, k) => { if (k) expect(w.a, where).toEqual(run[k - 1].b); });
+      });
+      m.ports.forEach((q, i) => { const x = c.strands[c.ports[i].strand], w = m.wires[q.wire]; expect(dist(back(q.end ? w.b : w.a), q.end ? x.pieces.at(-1)!.b : x.pieces[0].a), where).toBeLessThan(1e-9); });
+      expect(m.segments, where).toBe(m.wires.reduce((n, w, i) => n + w.segments * (m.symmetry && i < m.symmetry.sector ? m.symmetry.copies : 1), 0));
+    }
+  });
+});
 
 describe("bands", () => {
   it("has sections that lie inside their band, in order", () => {

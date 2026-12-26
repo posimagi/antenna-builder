@@ -17,6 +17,8 @@ export interface PropSpec {
   /** Hidden when it has no effect. */
   when?: (b: Block, p: Project) => boolean;
   help?: string;
+  /** What the field says while nothing is set. */
+  empty?: string;
 }
 
 export interface TerminalSpec { id: string; label: string; kind: "single" | "pair"; required: boolean }
@@ -66,6 +68,10 @@ const INSULATION: PropSpec = {
 const wireSize = (d: string, label = "Wire size"): PropSpec => ({
   key: "diameter", label, kind: "length", default: d, min: 1e-5, max: 2, help: "Wire gauge such as #14, or a diameter such as 25 mm or 1/2 in.",
 });
+const SEGMENTS: PropSpec = {
+  key: "segments", label: "Segments", kind: "number", default: "", min: 1, max: 2000, whole: true, empty: "automatic",
+  help: "Leave this empty to let the app divide it. A number gives about that many equal segments, with at least one on each side of a feedpoint, coil, or change of diameter. Large numbers are slow: with 2000, a band can take a minute.",
+};
 const metalProps = (diameter: string): PropSpec[] => [
   { key: "metal", label: "Made of", kind: "flag", default: false, choices: [["false", "Wood or fiberglass (invisible to radio)"], ["true", "Metal (included)"]] },
   { ...wireSize(diameter, "Diameter"), when: (b) => b.metal === true },
@@ -108,6 +114,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
       wireSize("25 mm", "Diameter"), MATERIAL, INSULATION,
       { key: "taper", label: "Tube sections", kind: "text", default: "", when: (b) => !isUpright(b),
         help: "From the center outward: diameter x length, such as 25 mm x 1.8 m, 19 mm x 1.7 m, 12 mm. The last one runs to the tip." },
+      SEGMENTS,
     ],
     terminals: (b) => {
       const up = isUpright(b), fed = fedEnd(b);
@@ -128,7 +135,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
       { key: "heading", label: "Runs toward", kind: "angle", default: "0 deg", when: (b) => !b.to, help: "Compass bearing: 0° is north, 90° is east." },
       { key: "fed", label: "Feedpoint", kind: "flag", default: false, choices: [["false", "At an end, or not fed"], ["true", "Along the wire"]] },
       { key: "feed", label: "Fed at", kind: "place", default: "center", when: FED, help: "center, a distance such as 6.7 m, or a percentage such as 33%." },
-      wireSize("#14"), MATERIAL, INSULATION,
+      wireSize("#14"), MATERIAL, INSULATION, SEGMENTS,
     ],
     terminals: (b) => [
       ...(FED(b) && !endFed(b) ? [{ id: "a", label: "Side A", kind: "single" as const, required: true }, { id: "b", label: "Side B", kind: "single" as const, required: true }] : []),
@@ -145,7 +152,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
       { key: "placement", label: "Placement", kind: "choice", default: "buried", choices: [["buried", "Buried"], ["surface", "On the ground"], ["raised", "Raised"]] },
       { key: "depth", label: "Depth", kind: "length", default: "5 cm", min: 0.005, max: 2, when: (b) => (b.placement ?? "buried") === "buried" },
       { key: "droop", label: "Droop by", kind: "angle", default: "0 deg", min: 0, max: 1.5, when: (b) => b.placement === "raised" },
-      wireSize("#14"), MATERIAL, INSULATION,
+      wireSize("#14"), MATERIAL, INSULATION, SEGMENTS,
     ],
     terminals: () => [{ id: "hub", label: "Hub", kind: "single", required: true }],
   },
@@ -156,7 +163,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
       { key: "length", label: "Length", kind: "length", default: "0.05 * wavelength", min: 0.01, max: 1000 },
       { key: "heading", label: "Runs toward", kind: "angle", default: "180 deg", help: "Compass bearing: 0° is north, 90° is east." },
       { key: "droop", label: "Slopes down by", kind: "angle", default: "30 deg", min: -1.571, max: 1.571 },
-      wireSize("#14"), MATERIAL, INSULATION,
+      wireSize("#14"), MATERIAL, INSULATION, SEGMENTS,
     ],
     terminals: () => [{ id: "start", label: "Start", kind: "single", required: true }],
   },

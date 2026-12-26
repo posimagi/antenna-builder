@@ -6,7 +6,7 @@ import { beginGesture, edit, endGesture, load, setBand, useApp } from "./store.t
 
 // The solver process is played by the test, which answers whatever it is sent.
 type Solve = Extract<ToSolver, { t: "solve" }>;
-const sent: ToSolver[] = [];
+const sent: ToSolver[] = [], rules = { density: 30, tips: 1 / 32, feeds: 1 / 8, shortest: 1, reach: 1.5 };
 const port = { postMessage: (m: ToSolver) => { sent.push(m); }, onmessage: null as ((e: { data: FromSolver }) => void) | null };
 const say = (m: FromSolver) => port.onmessage!({ data: m });
 const solves = (ch: "main" | "back") => sent.filter((m): m is Solve => m.t === "solve" && m.ch === ch);
@@ -24,7 +24,7 @@ describe("asking the solver", async () => {
     sent.length = 0;
     connect!({ source: window, data: "solver-port", ports: [port] });
     load(structuredClone(STARTERS.find((s) => s.id === "efhw")!.project), null);
-    say({ t: "engine", info: { id: "nec5", name: "NEC-5", path: "x", version: "x13", ok: true, notes: [] } });
+    say({ t: "engine", info: { id: "nec5", name: "NEC-5", path: "x", version: "x13", ok: true, rules, notes: [] } });
   });
   afterEach(() => { endGesture(); });
 
@@ -76,7 +76,7 @@ describe("asking the solver", async () => {
     expect(useApp.getState().pinned).toMatchObject({ word: "dipole", answers: {} });
     say({ t: "reply", id: asks()[0].id, value: answer("40m") }); await tick();
     expect(Object.keys(useApp.getState().pinned!.answers)).toEqual(["40m"]); expect(asks()[1].q.band).toBe("20m");
-    say({ t: "engine", info: { id: "nec5", name: "NEC-5", path: "other", version: "x14", ok: true, notes: [] } });
+    say({ t: "engine", info: { id: "nec5", name: "NEC-5", path: "other", version: "x14", ok: true, rules, notes: [] } });
     say({ t: "reply", id: asks()[1].id, value: answer("20m") }); await tick();
     expect(useApp.getState().pinned).toBeNull(); expect(asks()).toHaveLength(2);
   });

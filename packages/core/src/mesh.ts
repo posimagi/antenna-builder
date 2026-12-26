@@ -1,6 +1,7 @@
-// Divides conductors into straight wires with segment counts, for engines that place sources at segment ends.
+// Divides conductors into straight wires with segment counts. How finely depends on the engine and on what the user asks for.
+// Segment lengths are the only thing decided here: no answer is ever corrected afterward.
 
-import type { Compiled, Ground, Piece, Strand } from "./compile.ts";
+import { type Compiled, type Ground, type Piece, SAME, type Strand } from "./compile.ts";
 import { CONDUCTIVITY, INSULATION } from "./materials.ts";
 import { LIGHT } from "./units.ts";
 import { dist, lerp, type Vec3 } from "./vec.ts";
@@ -33,9 +34,31 @@ export interface Mesh {
   shift: Vec3;
 }
 
-/** Fewest segments per half wavelength: coarse while something is being dragged, fine once it stops. */
-export const DENSITY = { coarse: 20, fine: 40 } as const;
-export type Quality = keyof typeof DENSITY;
+/** Coarse has half as many segments: for dragging, and to see how much the answer depends on them. */
+export type Quality = "coarse" | "fine";
+
+/** What an engine needs from the segments. Each engine brings its own rules, and a project can override some of them. */
+export interface MeshRules {
+  /** Fewest segments per half wavelength. */
+  density: number;
+  /** Toward an open end, segments halve again and again, down to this share of the usual length. 1 means that they don't. */
+  tips: number;
+  /** The same toward a feedpoint at the end of a conductor. */
+  feeds: number;
+  /** Halving stops at this many conductor radii. */
+  shortest: number;
+  /** How much of a buried radial gets short segments, in wavelengths in the soil. */
+  reach: number;
+}
+
+/** What a project can ask for instead of the engine's own rules: more or fewer segments, and short ones where they help or not. */
+export interface Detail { segments?: number; tips?: boolean; feeds?: boolean }
+/** How short, for an engine that doesn't shorten them by itself. */
+const SHORT = { tips: 1 / 32, feeds: 1 / 8 };
+export function withDetail(rules: MeshRules, d: Detail = {}): MeshRules {
+  const pick = (k: "tips" | "feeds") => (d[k] === undefined ? rules[k] : !d[k] ? 1 : rules[k] < 1 ? rules[k] : SHORT[k]);
+  return { ...rules, density: d.segments ?? rules.density, tips: pick("tips"), feeds: pick("feeds") };
+}
 
 /** Wavelength inside soil is much shorter, so buried wires need shorter segments. */
 export function soilWavelength(g: Ground, f: number): number {
@@ -55,11 +78,22 @@ function graded(q: Piece, wave: number, reach: number): { piece: Piece; far: boo
   const m = lerp(q.a, q.b, near / length);
   return [{ piece: { ...q, b: m }, far: false }, { piece: { ...q, a: m }, far: true }];
 }
-/** How much of a buried radial gets short segments, in wavelengths in the soil. */
-export const NEAR_HUB = 1.5;
 
-export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quality = "fine", reach = NEAR_HUB): Mesh {
-  const air = LIGHT / topMHz / 2 / DENSITY[quality];
+/**
+ * Divides a piece into runs of equal segments. `start` and `end` say how many times the outermost segment is halved: with 2, a segment
+ * at the end becomes one of a half and two of a quarter.
+ */
+export function runs(length: number, n: number, start: number, end: number): { from: number; to: number; segments: number }[] {
+  if (n === 1 && start && end) start = end = 0;
+  const one = length / n, half = (k: number) => Array.from({ length: k }, (_, i) => ({ size: (one / 2 ** (i + 1)) * (i === k - 1 ? 2 : 1), segments: i === k - 1 ? 2 : 1 }));
+  const middle = n - +!!start - +!!end;
+  const all = [...half(start).reverse(), ...(middle ? [{ size: one * middle, segments: middle }] : []), ...half(end)];
+  let at = 0;
+  return all.map(({ size, segments }, i) => { const from = at; at = i === all.length - 1 ? length : at + size; return { from, to: at, segments }; });
+}
+
+export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quality, rules: MeshRules): Mesh {
+  const less = quality === "coarse" ? 2 : 1, air = (LIGHT / topMHz / 2 / rules.density) * less;
   const wave = soilWavelength(ground, topMHz), soil = Math.min(air * 2, wave / 16);
   const real = ground.kind === "real";
 
@@ -70,6 +104,20 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
   const shift: Vec3 = useRing ? [-useRing.s.copies!.center[0], -useRing.s.copies!.center[1], 0] : [0, 0, 0];
   const move = (v: Vec3): Vec3 => [v[0] + shift[0], v[1] + shift[1], v[2]];
 
+  // An end is open when no other conductor, port, or ground is there. The current has to stop at it, which takes short segments to follow.
+  const tip = (s: Strand, end: 0 | 1): Vec3 => (end ? s.pieces[s.pieces.length - 1].b : s.pieces[0].a);
+  const ends = c.strands.flatMap((s, i) => ([0, 1] as const).map((end) => ({ i, end, at: tip(s, end) }))), fed = c.ports.map((p) => tip(c.strands[p.strand], p.end));
+  const share = (i: number, end: 0 | 1) => {
+    const s = c.strands[i], at = tip(s, end);
+    if (fed.some((v) => dist(v, at) < SAME)) return rules.feeds;
+    const hub = s.copies && s.copies.count > 1 && dist(at, s.copies.center) < SAME;
+    const joined = hub || ends.some((e) => (e.i !== i || e.end !== end) && dist(e.at, at) < SAME) || (ground.kind !== "free" && at[2] < SAME);
+    return joined ? 1 : rules.tips;
+  };
+  const halvings = (segment: number, radius: number, to: number) => Math.max(0, Math.min(Math.round(-Math.log2(to)), Math.floor(Math.log2(segment / radius / rules.shortest))));
+  const whole = new Map<string, number>(); // length of each part, for those with a segment count of their own
+  for (const s of c.strands) whole.set(s.block, (whole.get(s.block) ?? 0) + s.pieces.reduce((t, q) => t + dist(q.a, q.b), 0));
+
   const wires: MeshWire[] = [], edges = new Map<number, [number, number]>();
   const put = (s: Strand, strand: number, turn = 0, center: Vec3 = [0, 0, 0]) => {
     const first = wires.length, cos = Math.cos(turn), sin = Math.sin(turn);
@@ -78,18 +126,22 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
       const x = v[0] - center[0], y = v[1] - center[1];
       return move([center[0] + x * cos - y * sin, center[1] + x * sin + y * cos, v[2]]);
     };
-    const wet = s.copies && real ? s.pieces.flatMap((q) => (Math.max(q.a[2], q.b[2]) < -1e-6 ? graded(q, wave, reach) : [{ piece: q, far: false }])) : s.pieces.map((piece) => ({ piece, far: false }));
-    for (const { piece: q, far } of wet) {
+    const wet = s.copies && real ? s.pieces.flatMap((q) => (Math.max(q.a[2], q.b[2]) < -1e-6 ? graded(q, wave, rules.reach) : [{ piece: q, far: false }])) : s.pieces.map((piece) => ({ piece, far: false }));
+    wet.forEach(({ piece: q, far }, j) => {
       const length = dist(q.a, q.b), buried = real && Math.min(q.a[2], q.b[2]) < -1e-6;
       const want = Math.ceil(length / (buried ? (far ? Math.min(air * 2, soil * 8) : soil) : air) - 1e-6);
       // Shorter than a radius gains nothing. NEC-5 stays accurate down to there (`short_pieces` in research/scripts/experiments.py).
       const most = Math.max(1, Math.floor(length / q.radius));
       const least = s.pieces.length === 1 ? Math.min(4, most) : 1;
-      wires.push({
-        strand, block: s.block, segments: Math.max(least, Math.min(want, most)), a: spin(q.a), b: spin(q.b), radius: q.radius,
-        conductivity: CONDUCTIVITY[s.material] === undefined ? CONDUCTIVITY.copper : CONDUCTIVITY[s.material], insulation: buried ? null : INSULATION[s.insulation] ?? null, buried,
-      });
-    }
+      const own = s.segments ? Math.max(1, Math.round((s.segments * length) / whole.get(s.block)! / less)) : 0;
+      const n = own || Math.max(least, Math.min(want, most)), halve = (end: 0 | 1) => (own || buried ? 0 : halvings(length / n, q.radius, share(strand, end)));
+      for (const { from, to, segments } of runs(length, n, j ? 0 : halve(0), j < wet.length - 1 ? 0 : halve(1))) {
+        wires.push({
+          strand, block: s.block, segments, a: spin(from ? lerp(q.a, q.b, from / length) : q.a), b: spin(to < length ? lerp(q.a, q.b, to / length) : q.b), radius: q.radius,
+          conductivity: CONDUCTIVITY[s.material] === undefined ? CONDUCTIVITY.copper : CONDUCTIVITY[s.material], insulation: buried ? null : INSULATION[s.insulation] ?? null, buried,
+        });
+      }
+    });
     edges.set(strand, [first, wires.length - 1]);
   };
 

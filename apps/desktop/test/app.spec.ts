@@ -59,6 +59,34 @@ test("results are compared with a dipole, rated, and listed for all bands", asyn
   await expect(page.locator(".legend")).toHaveCount(0);
 });
 
+test("the detail of the calculation can be changed, for everything and for one part", async ({ page }) => {
+  await open(page, "Dipole");
+  await settled(page);
+  await page.getByRole("button", { name: "Detail", exact: true }).click();
+  const box = page.locator("dialog"), said = async () => parseInt(/has (\d+) segments/.exec(await box.innerText())?.[1] ?? "0", 10);
+  await expect.poll(said).toBeGreaterThan(40);
+  const usual = await said();
+  await shot(page, "detail");
+  await box.getByLabel("Segments at open ends").selectOption("same");
+  await expect.poll(said).toBeLessThan(usual);
+  const each = box.getByLabel("Segments per half wavelength");
+  await each.fill("5"); await expect(each).toHaveAttribute("aria-invalid", "true");
+  await each.fill("100"); await each.press("Enter");
+  await expect.poll(said).toBeGreaterThan(90);
+  await box.getByLabel("Segments beside feedpoints").selectOption("same");
+  await box.getByRole("button", { name: "Use the usual settings" }).click();
+  await expect.poll(said).toBe(usual);
+  await box.getByRole("button", { name: "Done" }).click();
+  await page.locator('.bar[aria-label^="Dipole"] .grip').click();
+  const own = page.locator(".inspector").getByLabel("Segments");
+  await expect(own).toHaveValue(""); await expect(own).toHaveAttribute("placeholder", "automatic");
+  await own.fill("30"); await own.press("Enter");
+  await settled(page);
+  await page.getByRole("button", { name: "Detail", exact: true }).click();
+  await expect.poll(said).toBe(30);
+  await expect(box).toContainText("With a number of their own: Dipole");
+});
+
 test("custom soil takes numbers and refuses nonsense", async ({ page }) => {
   await open(page, "Vertical with radials");
   await settled(page);

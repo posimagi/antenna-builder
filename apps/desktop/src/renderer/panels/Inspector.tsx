@@ -23,8 +23,8 @@ const withUnit = (text: string, kind: Kind) => (/^\s*-?(\d+\.?\d*|\.\d+)\s*$/.te
  * A text field that applies what is typed after a short pause, as long as it makes sense. What doesn't stays in the field with
  * an explanation, and never reaches the project.
  */
-function Field({ label, value, kind, help, computed, step, put, check, places }: {
-  label: string; value: string; kind: Kind | "place" | "text"; help?: string; computed?: number; step?: number; places?: string[];
+function Field({ label, value, kind, help, computed, step, put, check, places, empty }: {
+  label: string; value: string; kind: Kind | "place" | "text"; help?: string; computed?: number; step?: number; places?: string[]; empty?: string;
   put: (p: Project, text: string) => Project; check: (p: Project) => string | null;
 }) {
   const [draft, setDraft] = useState<string | null>(null), [error, setError] = useState<string | null>(null), timer = useRef(0), id = useId();
@@ -51,7 +51,7 @@ function Field({ label, value, kind, help, computed, step, put, check, places }:
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <input id={id} value={text} spellCheck={false} autoComplete="off" aria-invalid={!!error} aria-describedby={error || help ? `${id}h` : undefined} list={places ? `${id}l` : undefined}
+      <input id={id} value={text} placeholder={empty} spellCheck={false} autoComplete="off" aria-invalid={!!error} aria-describedby={error || help ? `${id}h` : undefined} list={places ? `${id}l` : undefined}
         onChange={(e) => { const t = e.target.value; setDraft(t); clearTimeout(timer.current); timer.current = window.setTimeout(() => latest.current(t), 350); }}
         onBlur={() => { if (draft !== null && apply(draft)) setDraft(null); endGesture(); }}
         onKeyDown={(e) => {
@@ -98,7 +98,7 @@ function Prop({ b, s }: { b: Block; s: PropSpec }) {
   }
   const step = s.whole ? 1 : s.kind === "length" && v ? niceStep(v, units()) : s.kind === "angle" ? Math.PI / 180 : undefined;
   const place = s.kind === "place";
-  return <Field label={s.label} kind={s.kind as Kind | "place" | "text"} value={propText(b, s.key) || (place && s.key === "feed" ? (b.type === "element" && b.orientation === "upright" ? "base" : "center") : "")} help={s.help} computed={v} step={step}
+  return <Field label={s.label} kind={s.kind as Kind | "place" | "text"} value={propText(b, s.key) || (place && s.key === "feed" ? (b.type === "element" && b.orientation === "upright" ? "base" : "center") : "")} help={s.help} empty={s.empty} computed={v} step={step}
     places={place ? ["center", ...(b.type === "element" ? ["base"] : []), "33%"] : undefined} put={(p, t) => updateBlock(p, b.id, { [s.key]: t || undefined })} check={(p) => complaint(p, b.id, s.key)} />;
 }
 

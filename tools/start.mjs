@@ -18,5 +18,9 @@ if (process.platform === "linux" && /microsoft/i.test(release())) {
   process.exit(run("/mnt/c/Windows/System32/cmd.exe", ["/c", "npm start"]));
 }
 // npm sets npm_execpath, which avoids going through a shell.
+if (!process.env.npm_execpath) {
+  console.error("Start the app with: npm start");
+  process.exit(1);
+}
 const npm = (script) => run(process.execPath, [process.env.npm_execpath, "run", script]);
 process.exit(npm("build") || npm("launch"));

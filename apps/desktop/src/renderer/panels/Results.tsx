@@ -7,7 +7,7 @@ import { PolarChart } from "../charts/PolarChart.tsx";
 import { SwrChart } from "../charts/SwrChart.tsx";
 import { swrText } from "../diagram/Diagram.tsx";
 import { compareWithDipole } from "../solver.ts";
-import { setBand, setFocus, useApp } from "../store.ts";
+import { openDialog, setBand, setFocus, useApp } from "../store.ts";
 
 const db = (n: number) => `${n < -0.05 ? "−" : ""}${Math.abs(n).toFixed(1)}`;
 type Tab = "swr" | "pattern" | "power" | "bands";
@@ -65,7 +65,7 @@ export function Results({ tools }: { tools: ReactNode }) {
         <Tile label="Front-to-back" value={high || f.frontToBack < 0.05 ? "none" : `${f.frontToBack.toFixed(1)} dB`} note={old ? `${word} ${old.figures.frontToBack < 0.05 ? "none" : old.figures.frontToBack.toFixed(1)}` : undefined} />
         <Tile label="Radiated" value={`${Math.round(f.radiated * 100)}%`} note={old ? `${word} ${Math.round(old.figures.radiated * 100)}%` : undefined} />
       </div>
-      <p className={`confidence ${s.confidence?.level ?? ""}`}>{s.confidence ? <><b>{{ good: "✓ Good", fair: "◐ Fair", poor: "✗ Low" }[s.confidence.level]} confidence.</b> {s.confidence.reason}</> : "Checking how far to trust this…"}</p>
+      <p className={`confidence ${s.confidence?.level ?? ""}`}>{s.confidence ? <><b>{{ good: "✓ Good", fair: "◐ Fair", poor: "✗ Low" }[s.confidence.level]} confidence.</b> {s.confidence.reason}</> : "Checking how far to trust this…"} <button className="link" onClick={() => openDialog("detail")}>{s.project.detail ? "Detail (changed)" : "Detail"}</button></p>
       <div className="tabs" role="tablist">
         {([["swr", "SWR"], ["pattern", "Pattern"], ["power", "Power"], ...(s.project.bands.length > 1 ? [["bands", "All bands"]] : [])] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
       </div>
