@@ -4,6 +4,7 @@ import { BANDS, bandOf, groundOf, SOILS } from "@app/parts";
 import { beginGesture, changeSettings, edit, endGesture, isUnsaved, openDialog, openProject, redo, saveProject, setBand, undo, useApp } from "../store.ts";
 import { swrText } from "../diagram/Diagram.tsx";
 import { summarize } from "../charts/scale.ts";
+import { Engines } from "./Engines.tsx";
 
 /** What the ground is made of now, as a starting point for custom numbers. */
 const soilNumbers = (p: Project) => { const g = groundOf(p); return g.kind === "real" ? { er: g.er, sigma: g.sigma } : { er: 13, sigma: 0.005 }; };
@@ -30,8 +31,7 @@ export function Header() {
         <label>Theme <select value={s.settings.theme} onChange={(e) => void changeSettings({ theme: e.target.value as "system" })}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
         <button onClick={() => openDialog("about")}>About</button>
         <button onClick={() => openDialog("deck")} disabled={!s.compiled.ok}>Engine input</button>
-        <button className={`engine ${s.engine?.ok ? (s.engine.problem ? "warn" : "ok") : s.engine === undefined ? "" : "bad"}`} onClick={() => openDialog("engine")}>
-          {s.engine === undefined ? "Looking for NEC-5…" : s.engine?.ok ? `NEC-5 ${s.engine.version ?? "(old build)"}` : "Set up NEC-5"}</button>
+        <Engines />
       </div>
       <div className="row">
         <span className="label">Bands</span>

@@ -7,7 +7,7 @@ import { access, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, 
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Compiled, Ground, Issue, Mesh, MeshRules } from "@app/core";
-import { Cancelled, type Engine, EngineError, type EngineInfo, type FrequencyResult, type Job, type RunStats } from "../types.ts";
+import { Cancelled, type Engine, EngineError, type EngineInfo, EngineLost, type FrequencyResult, type Job, type RunStats } from "../types.ts";
 import { type DeckPoint, writeDeck } from "./deck.ts";
 import { buildMarker, explain, isNec5, parseOutput } from "./parse.ts";
 
@@ -194,7 +194,7 @@ export class Nec5Engine implements Engine {
       const done = () => { clearTimeout(timer); signal.removeEventListener("abort", cancel); };
       child.stdout.on("data", (d: Buffer) => { if (said.length < 1e5) said += d.toString("latin1"); });
       child.stderr.on("data", (d: Buffer) => { if (said.length < 1e5) said += d.toString("latin1"); });
-      child.on("error", (e) => { done(); reject(why ?? new EngineError("The engine couldn't be started.", e.message)); });
+      child.on("error", (e) => { done(); reject(why ?? new EngineLost("The engine couldn't be started.", e.message)); });
       child.on("close", () => { done(); if (why) reject(why); else resolve(said); }); // the exit code is always 0
     });
   }

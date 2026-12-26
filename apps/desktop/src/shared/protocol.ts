@@ -8,7 +8,10 @@ import type { EngineInfo } from "@app/engines";
 export type Channel = "main" | "back";
 
 export type ToSolver =
+  /** Connect to the engine at this path, or to none. */
   | { t: "engine"; path?: string }
+  /** What is at this path? Without one: is there an engine in the usual places? */
+  | { t: "look"; id: number; path?: string }
   | { t: "solve"; ch: Channel; id: number; q: SolveRequest }
   | { t: "stop"; ch: Channel }
   | { t: "trim"; id: number; project: Project; block: string; prop: string; band: string; focus?: number; units: UnitSystem }
@@ -19,12 +22,15 @@ export type ToSolver =
 export type PlainIssue = Omit<Issue, "fixes">;
 
 export type FromSolver =
-  | { t: "engine"; info: EngineInfo | null }
+  | { t: "engine"; path?: string; info: EngineInfo | null }
   | { t: "update"; ch: Channel; id: number; issues: PlainIssue[]; answer: Answer | null; done: boolean }
   | { t: "failed"; ch: Channel; id: number; message: string; raw: string }
   | { t: "reply"; id: number; value?: unknown; error?: string };
 
-export interface Settings { enginePath?: string; units: UnitSystem; theme: "system" | "light" | "dark"; started: boolean; autoUpdate: boolean; /** Used last for opening or saving. Only the main process sets it. */ folder?: string }
+/** An engine that the user added. The name and version are what it said about itself when it last worked. */
+export interface KnownEngine { path: string; name: string; version: string | null }
+
+export interface Settings { engines: KnownEngine[]; /** Path of the one used last, which the app connects to at the start. */ engine?: string; units: UnitSystem; theme: "system" | "light" | "dark"; started: boolean; autoUpdate: boolean; /** Used last for opening or saving. Only the main process sets it. */ folder?: string }
 
 /** What came of looking for a newer version. More answers follow when there are releases to look for. */
 export interface UpdateCheck { state: "unsupported" }
@@ -32,7 +38,7 @@ export interface UpdateCheck { state: "unsupported" }
 /** What the preload script offers the interface. */
 export interface Bridge {
   settings(): Promise<Settings>;
-  saveSettings(patch: Partial<Settings>): Promise<Settings>;
+  saveSettings(patch: Partial<Settings>): Promise<void>;
   browseEngine(): Promise<string | null>;
   checkUpdates(): Promise<UpdateCheck>;
   openFile(): Promise<{ path: string; text: string } | null>;

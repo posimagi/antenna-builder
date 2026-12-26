@@ -12,19 +12,20 @@ const say = (m: FromSolver) => port.onmessage!({ data: m });
 const solves = (ch: "main" | "back") => sent.filter((m): m is Solve => m.t === "solve" && m.ch === ch);
 const last = (ch: "main" | "back") => solves(ch)[solves(ch).length - 1];
 const answer = (band: string) => ({ band, quality: "fine", points: [], expected: 21, z0: 50, focus: { f: 7.15, figures: { bearing: 0 } }, segments: 1, engineSeconds: 0 }) as never;
+const there = (path: string, ok = true): FromSolver => ({ t: "engine", path, info: { id: "nec5", name: "NEC-5", path, version: "x13", ok, rules, notes: [] } });
 const finish = (m: Solve) => say({ t: "update", ch: m.ch, id: m.id, issues: [], answer: answer(m.q.band), done: true });
 
 describe("asking the solver", async () => {
   let connect: ((e: unknown) => void) | undefined;
   vi.stubGlobal("window", { addEventListener: (_: string, f: (e: unknown) => void) => { connect = f; }, app: { connectSolver: () => {} } });
-  const { compareWithDipole, startSolver } = await import("./solver.ts");
+  const { compareWithDipole, connect: useEngine, startSolver } = await import("./solver.ts");
   startSolver();
 
   beforeEach(() => {
     sent.length = 0;
     connect!({ source: window, data: "solver-port", ports: [port] });
     load(structuredClone(STARTERS.find((s) => s.id === "efhw")!.project), null);
-    say({ t: "engine", info: { id: "nec5", name: "NEC-5", path: "x", version: "x13", ok: true, rules, notes: [] } });
+    useEngine("x"); say(there("x"));
   });
   afterEach(() => { endGesture(); });
 
@@ -76,9 +77,25 @@ describe("asking the solver", async () => {
     expect(useApp.getState().pinned).toMatchObject({ word: "dipole", answers: {} });
     say({ t: "reply", id: asks()[0].id, value: answer("40m") }); await tick();
     expect(Object.keys(useApp.getState().pinned!.answers)).toEqual(["40m"]); expect(asks()[1].q.band).toBe("20m");
-    say({ t: "engine", info: { id: "nec5", name: "NEC-5", path: "other", version: "x14", ok: true, rules, notes: [] } });
+    useEngine("other"); say(there("other"));
     say({ t: "reply", id: asks()[1].id, value: answer("20m") }); await tick();
     expect(useApp.getState().pinned).toBeNull(); expect(asks()).toHaveLength(2);
+  });
+  it("works everything out again with another engine, and ignores one that was chosen before", () => {
+    for (let i = 0; i < 3; i++) finish(i ? last("back") : last("main"));
+    const n = solves("main").length;
+    useEngine("a"); useEngine("b"); expect(useApp.getState().engine).toBeUndefined();
+    say(there("a")); expect(useApp.getState().engine).toBeUndefined(); expect(solves("main")).toHaveLength(n);
+    say(there("b")); expect(useApp.getState().engine?.path).toBe("b"); expect(solves("main")).toHaveLength(n + 1);
+    expect(useApp.getState()).toMatchObject({ fresh: false }); expect(Object.keys(useApp.getState().answers)).toEqual(["40m"]); // the others would be from the old one
+    finish(last("main")); finish(last("back")); expect(last("back").q.band).toBe("10m");
+  });
+  it("keeps what is on screen when the engine is lost, and asks nothing until it is back", () => {
+    finish(last("main"));
+    say(there("x", false)); expect(useApp.getState()).toMatchObject({ fresh: true, busy: false }); expect(useApp.getState().answers["40m"]).toBeTruthy();
+    const n = sent.length;
+    edit((p) => updateBlock(p, "near", { height: "9 m" })); expect(sent).toHaveLength(n); expect(useApp.getState()).toMatchObject({ fresh: false, busy: false, answers: {} }); // no old numbers beside a changed antenna
+    say(there("x")); expect(last("main").q.project).toBe(useApp.getState().project);
   });
   it("keeps answers when switching bands", () => {
     finish(last("main")); finish(last("back"));

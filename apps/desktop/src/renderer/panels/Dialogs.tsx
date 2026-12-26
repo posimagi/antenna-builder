@@ -2,8 +2,9 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Detail, emptyProject } from "@app/core";
 import { BANDS, bandOf, PARTS, STARTERS } from "@app/parts";
 import { insertPart } from "../diagram/Diagram.tsx";
-import { deck, useEngineAt } from "../solver.ts";
+import { deck } from "../solver.ts";
 import { changeSettings, edit, load, mayLeave, openDialog, openProject, useApp } from "../store.ts";
+import { showEngines } from "./Engines.tsx";
 import { NumberInput } from "./Header.tsx";
 import { APP_NAME } from "../../shared/name.ts";
 import { version } from "../../../package.json";
@@ -17,38 +18,12 @@ function Shell({ title, children, wide }: { title: string; children: ReactNode; 
     <div className="sheet"><h1>{title}<button className="x" aria-label="Close" onClick={() => openDialog(null)}>×</button></h1>{children}</div></dialog>;
 }
 
-function EngineStatus() {
-  const engine = useApp((s) => s.engine);
-  if (engine === undefined) return <p>Looking for NEC-5…</p>;
-  if (!engine) return <p className="wrong">NEC-5 wasn't found in the usual places. Choose the program file yourself: its name is usually NEC5CL_x13.exe.</p>;
-  return <>
-    <p className={engine.ok ? "" : "wrong"}>{engine.ok ? `NEC-5 ${engine.version ?? ""} is ready.` : engine.problem}</p>
-    {engine.ok && engine.problem && <p className="wrong">{engine.problem}</p>}
-    {engine.notes.map((n) => <p key={n}>{n}</p>)}
-    <p className="path">{engine.path}</p></>;
-}
-async function chooseEngine() {
-  const path = await window.app.browseEngine();
-  if (!path) return;
-  await changeSettings({ enginePath: path });
-  useEngineAt(path);
-}
-
-function Engine() {
-  return <Shell title="NEC-5">
-    <EngineStatus />
-    <p>NEC-5 does the calculation. It is licensed separately by Lawrence Livermore National Laboratory, so this app can't include it. You can design without it, but there won't be any results.</p>
-    <div className="actions"><button className="primary" onClick={() => void chooseEngine()}>Choose the program file</button><button onClick={() => { void changeSettings({ enginePath: "" }); useEngineAt(undefined); }}>Look again</button></div>
-  </Shell>;
-}
-
 function Welcome() {
   const s = useApp(), [band, setBand] = useState("20m"), firstTime = !s.settings.started;
   const ready = async () => { if (firstTime) await changeSettings({ started: true }); };
   const start = async (go: () => void) => { if (!mayLeave()) return; await ready(); go(); };
   return <Shell title={firstTime ? "Welcome" : "New antenna"} wide>
-    {firstTime && <div className="setup"><div><h3>Engine</h3><EngineStatus />{!s.engine?.ok && s.engine !== undefined && <button onClick={() => void chooseEngine()}>Choose the program file</button>}</div>
-      <div><h3>Units</h3><label><input type="radio" name="units" checked={s.settings.units === "metric"} onChange={() => void changeSettings({ units: "metric" })} /> Metric</label><label><input type="radio" name="units" checked={s.settings.units === "feet"} onChange={() => void changeSettings({ units: "feet" })} /> Feet and inches</label></div></div>}
+    {firstTime && <div className="setup"><h3>Units</h3><label><input type="radio" name="units" checked={s.settings.units === "metric"} onChange={() => void changeSettings({ units: "metric" })} /> Metric</label><label><input type="radio" name="units" checked={s.settings.units === "feet"} onChange={() => void changeSettings({ units: "feet" })} /> Feet and inches</label></div>}
     <div className="from-nothing"><h3>Start from nothing</h3><label>Band <select value={band} onChange={(e) => setBand(e.target.value)}>{BANDS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</select></label>
       <button className="primary" onClick={() => void start(() => load({ ...emptyProject(), bands: [band] }, null))}>Empty canvas</button><button onClick={() => void ready().then(openProject)}>Open a file</button></div>
     <h3>Or start from an antenna and take it apart</h3>
@@ -82,7 +57,7 @@ function DetailSettings() {
   const detail = useApp((s) => s.project.detail), rules = useApp((s) => s.engine?.rules), count = useApp((s) => (s.fresh ? s.answers[s.band]?.segments : undefined));
   const own = useApp((s) => s.project.blocks.filter((b) => b.segments).map((b) => s.compiled.names[b.id] ?? b.id).join(", "));
   const put = (patch: Detail) => edit((p) => { const { detail: old, ...rest } = p, next = JSON.parse(JSON.stringify({ ...old, ...patch })) as Detail; return Object.keys(next).length ? { ...rest, detail: next } : rest; });
-  if (!rules) return <Shell title="Calculation detail"><p>These settings depend on the engine, and it isn't set up yet.</p><div className="actions"><button className="primary" onClick={() => openDialog("engine")}>Set up NEC-5</button></div></Shell>;
+  if (!rules) return <Shell title="Calculation detail"><p>These settings depend on the engine, and none is connected.</p><div className="actions"><button className="primary" onClick={showEngines}>Show engines</button></div></Shell>;
   const lengths = (key: "tips" | "feeds", label: string) => {
     const usual = rules[key] < 1, now = detail?.[key] ?? usual;
     return <label>{label} <select value={now ? "short" : "same"} onChange={(e) => { const v = e.target.value === "short"; put({ [key]: v === usual ? undefined : v }); }}>
@@ -123,5 +98,5 @@ function Keys() {
 
 export function Dialogs() {
   const d = useApp((s) => s.dialog);
-  return d === "welcome" ? <Welcome /> : d === "engine" ? <Engine /> : d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "detail" ? <DetailSettings /> : d === "about" ? <About /> : null;
+  return d === "welcome" ? <Welcome /> : d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "detail" ? <DetailSettings /> : d === "about" ? <About /> : null;
 }

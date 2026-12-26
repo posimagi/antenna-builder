@@ -2,7 +2,7 @@
 
 import type { MessagePortMain } from "electron";
 import { Cancelled, Simulator } from "@app/analysis";
-import { EngineError, type EngineInfo, findNec5, Nec5Engine } from "@app/engines";
+import { EngineError, type EngineInfo, EngineLost, findNec5, Nec5Engine } from "@app/engines";
 import type { Channel, FromSolver, ToSolver } from "../shared/protocol.ts";
 
 const cacheDir = process.argv[2] || undefined;
@@ -12,14 +12,32 @@ const current: Partial<Record<Channel, AbortController>> = {};
 /** The stability check is only worth finishing while nothing changes. */
 let checking = new AbortController();
 
+/** Connects to the engine at this path, or to none. */
 async function useEngine(path?: string) {
-  const found = path ?? (await findNec5());
-  const next = found ? new Nec5Engine({ path: found, cacheDir }) : null;
+  const next = path ? new Nec5Engine({ path, cacheDir }) : null;
   const seen = next ? await next.detect() : null;
   await engine?.dispose();
   engine = next;
   info = seen;
   sim = next && seen?.ok ? new Simulator(next) : null;
+}
+
+/** What is at this path, or without one, the engine in the usual places. The one in use stays in use. */
+async function look(path?: string): Promise<EngineInfo | null> {
+  const at = path ?? (await findNec5());
+  if (!at) return null;
+  const other = new Nec5Engine({ path: at, cacheDir });
+  try { return await other.detect(); } finally { await other.dispose(); }
+}
+
+/** After a failure, finds out whether the engine is still there at all, and says so when it isn't. */
+async function checkConnection(e: unknown, say: (r: FromSolver) => void) {
+  const mine = engine;
+  if (!(e instanceof EngineLost) || !mine) return;
+  const seen = await mine.detect();
+  if (seen.ok || engine !== mine) return;
+  info = seen; sim = null;
+  say({ t: "engine", path: seen.path, info });
 }
 
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -38,7 +56,11 @@ async function handle(m: ToSolver, say: (r: FromSolver) => void) {
   if (m.t === "engine") {
     ready = ready.then(() => useEngine(m.path)).catch(() => { info = null; sim = null; });
     await ready;
-    say({ t: "engine", info });
+    say({ t: "engine", path: m.path, info });
+    return;
+  }
+  if (m.t === "look") {
+    try { say({ t: "reply", id: m.id, value: await look(m.path) }); } catch (e) { say({ t: "reply", id: m.id, error: words(e) }); }
     return;
   }
   if (m.t === "stop") { current[m.ch]?.abort(); return; }
@@ -53,14 +75,18 @@ async function handle(m: ToSolver, say: (r: FromSolver) => void) {
     before?.abort(); // after starting the new one, so that they can share engine runs
     try { await run; } catch (e) {
       if (e instanceof Cancelled || mine.signal.aborted) return;
+      await checkConnection(e, say);
       say({ t: "failed", ch: m.ch, id: m.id, message: words(e), raw: e instanceof EngineError ? e.raw : e instanceof Error ? e.stack ?? "" : "" });
     }
     return;
   }
   try {
-    if (!sim) throw new Error("NEC-5 isn't set up yet.");
+    if (!sim) throw new Error("No engine is connected.");
     say({ t: "reply", id: m.id, value: await answerTo(m, sim) });
-  } catch (e) { say(e instanceof Cancelled ? { t: "reply", id: m.id, value: null } : { t: "reply", id: m.id, error: words(e) }); }
+  } catch (e) {
+    await checkConnection(e, say);
+    say(e instanceof Cancelled ? { t: "reply", id: m.id, value: null } : { t: "reply", id: m.id, error: words(e) });
+  }
 }
 
 process.parentPort.on("message", (e) => {

@@ -7,7 +7,7 @@ import type { EngineInfo } from "@app/engines";
 import { designMHz, groundOf, settle } from "@app/parts";
 import type { PlainIssue, Settings } from "../shared/protocol.ts";
 
-export type Dialog = "welcome" | "engine" | "deck" | "add" | "keys" | "detail" | "about" | null;
+export type Dialog = "welcome" | "deck" | "add" | "keys" | "detail" | "about" | null;
 
 export interface Pinned {
   label: string;
@@ -38,7 +38,7 @@ export interface State {
   /** How far to trust what is shown. Null until it has been worked out. */
   stability: Stability | null;
   failure: { message: string; raw: string } | null;
-  /** Undefined until the solver has looked for it. */
+  /** Undefined while connecting, and null without one. One that doesn't respond isn't `ok`. */
   engine: EngineInfo | null | undefined;
   settings: Settings;
   pinned: Pinned | null;
@@ -58,7 +58,7 @@ const first = emptyProject();
 export const useApp = create<State>(() => ({
   project: first, compiled: look(first, "metric"), past: [], future: [], saved: first, path: null, selected: null, line: null, band: "20m", focus: undefined,
   answers: {}, fresh: false, busy: false, engineIssues: [], stability: null, failure: null, engine: undefined,
-  settings: { units: "metric", theme: "system", started: true, autoUpdate: false }, pinned: null, gesture: null, dragging: false, dialog: null, message: null, opened: 0,
+  settings: { engines: [], units: "metric", theme: "system", started: true, autoUpdate: false }, pinned: null, gesture: null, dragging: false, dialog: null, message: null, opened: 0,
 }));
 
 const get = useApp.getState, set = useApp.setState;
@@ -68,10 +68,11 @@ export const units = () => get().settings.units;
 function show(p: Project, more: Partial<State> = {}) {
   const s = get(), band = p.bands.includes(s.band) ? s.band : p.bands[0];
   const has = (id: string | null) => (id && p.blocks.some((b) => b.id === id) ? id : null);
-  // Only the current band keeps its old answer, dimmed, until the new one arrives.
+  // Only the current band keeps its old answer, dimmed, until the new one arrives. Without an engine, none will.
+  const old = s.engine === undefined || s.engine?.ok ? s.answers[band] : undefined;
   set({
     project: p, compiled: look(p, s.settings.units), selected: has(s.selected), line: null, band, stability: null,
-    focus: band === s.band ? s.focus : undefined, fresh: false, answers: s.answers[band] ? { [band]: s.answers[band] } : {}, ...more,
+    focus: band === s.band ? s.focus : undefined, fresh: false, answers: old ? { [band]: old } : {}, ...more,
   });
 }
 
@@ -120,9 +121,9 @@ export const setBand = (band: string) => set((s) => (s.band === band ? {} : { ba
 export const setFocus = (f: number) => set({ focus: f, stability: null });
 
 export async function changeSettings(patch: Partial<Settings>) {
-  const settings = await window.app.saveSettings(patch);
-  set({ settings });
-  if (patch.units) set({ compiled: look(get().project, settings.units) });
+  set({ settings: { ...get().settings, ...patch } });
+  if (patch.units) set({ compiled: look(get().project, patch.units) });
+  try { await window.app.saveSettings(patch); } catch (e) { set({ message: `The settings couldn't be saved. ${e instanceof Error ? e.message : ""}` }); }
 }
 
 // ---------- files ----------

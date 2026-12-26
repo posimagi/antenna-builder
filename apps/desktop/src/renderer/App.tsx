@@ -15,7 +15,9 @@ type Pane = "blocks" | "view" | "results";
 
 function keys(e: KeyboardEvent) {
   if (useApp.getState().dialog) return;
-  const el = e.target as HTMLElement, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName), ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  const el = e.target as HTMLElement;
+  if (el.closest("[popover]")) return;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName), ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   const run = (f: () => void) => { e.preventDefault(); f(); };
   if (ctrl && k === "s") { el.blur(); return run(() => void saveProject(e.shiftKey)); }
   if (ctrl && k === "o") return run(() => void openProject());

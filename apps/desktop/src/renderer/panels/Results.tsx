@@ -6,6 +6,7 @@ import { mhz, summarize, swrAt } from "../charts/scale.ts";
 import { PolarChart } from "../charts/PolarChart.tsx";
 import { SwrChart } from "../charts/SwrChart.tsx";
 import { swrText } from "../diagram/Diagram.tsx";
+import { showEngines } from "./Engines.tsx";
 import { compareWithDipole } from "../solver.ts";
 import { openDialog, setBand, setFocus, useApp } from "../store.ts";
 
@@ -32,15 +33,16 @@ export function Results({ tools }: { tools: ReactNode }) {
   const [picked, setTab] = useState<Tab>("swr");
   const s = useApp(), tab = picked === "bands" && s.project.bands.length < 2 ? "swr" : picked, answer = s.answers[s.band], focus = answer?.focus;
   const errors = s.compiled.issues.some((i) => i.level === "error");
+  const lost = s.engine !== undefined && !s.engine?.ok, any = s.settings.engines.length > 0;
   if (!answer || !focus) {
-    const why = s.failure ? s.failure.message : s.project.blocks.length === 0 ? "Results appear here as soon as there is an antenna with a transmitter."
-      : errors ? "Results appear once the problems listed under Checks are solved." : s.engine === undefined ? "Looking for NEC-5…"
-        : !s.engine?.ok ? "NEC-5 isn't set up yet, so nothing can be calculated." : "Calculating…";
+    const why = lost ? `Nothing can be calculated, because ${any ? "no engine is connected" : "there is no engine yet"}. ${s.engine?.problem ?? ""}` : s.failure ? s.failure.message
+      : s.project.blocks.length === 0 ? "Results appear here as soon as there is an antenna with a transmitter." : errors ? "Results appear once the problems listed under Checks are solved."
+        : s.engine === undefined ? "Connecting to the engine…" : "Calculating…";
     return (
       <section className="results" aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
         <div className="empty"><p>{why}</p>
-          {s.failure?.raw && <details><summary>What the engine said</summary><pre>{s.failure.raw}</pre></details>}
-          {s.engine !== undefined && !s.engine?.ok && <button onClick={() => useApp.setState({ dialog: "engine" })}>Set up NEC-5</button>}
+          {!lost && s.failure?.raw && <details><summary>What the engine said</summary><pre>{s.failure.raw}</pre></details>}
+          {lost && <button onClick={showEngines}>{any ? "Show engines" : "Add an engine"}</button>}
         </div>
       </section>
     );

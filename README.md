@@ -17,6 +17,8 @@ npm install
 npm start
 ```
 
+The first time, an arrow points to the engine selector at the top right. Click it, and add NEC-5. The app remembers it.
+
 `CLAUDE.md` describes the code, and `docs/PLAN.md` the plan.
 
 ## License

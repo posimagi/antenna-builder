@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, shell, utilityProcess, type UtilityProcess } from "electron";
 import { APP_FOLDER, APP_NAME } from "../shared/name.ts";
-import type { Settings, UpdateCheck } from "../shared/protocol.ts";
+import type { KnownEngine, Settings, UpdateCheck } from "../shared/protocol.ts";
 
 const testing = process.env.APP_TEST === "1"; // tests keep the window off the screen and use their own settings folder
 app.setName(APP_NAME);
@@ -18,24 +18,24 @@ const exits: number[] = [];
 
 // ---------- settings ----------
 
-const defaults: Settings = { units: "metric", theme: "system", started: false, autoUpdate: false };
+const defaults: Settings = { engines: [], units: "metric", theme: "system", started: false, autoUpdate: false };
 const settingsFile = () => join(app.getPath("userData"), "settings.local.json");
 let settings: Settings | null = null;
 
 function readSettings(): Settings {
   if (settings) return settings;
   let saved: Partial<Settings> = {};
-  try { saved = JSON.parse(readFileSync(settingsFile(), "utf8")) as Partial<Settings>; } catch { /* first start */ }
-  settings = { ...defaults, ...saved };
+  try { saved = { ...(JSON.parse(readFileSync(settingsFile(), "utf8")) as Partial<Settings>) }; } catch { /* first start */ }
+  const engines = Array.isArray(saved.engines) ? saved.engines.filter((e: KnownEngine | null) => typeof e?.path === "string" && typeof e.name === "string") : [];
+  settings = { ...defaults, ...saved, engines };
   return settings;
 }
-function writeSettings(patch: Partial<Settings>): Settings {
+function writeSettings(patch: Partial<Settings>) {
   settings = { ...readSettings(), ...patch };
   mkdirSync(app.getPath("userData"), { recursive: true });
   writeFileSync(`${settingsFile()}.new`, JSON.stringify(settings, null, 2));
   renameSync(`${settingsFile()}.new`, settingsFile());
   nativeTheme.themeSource = settings.theme;
-  return settings;
 }
 
 // ---------- solver ----------
@@ -78,15 +78,14 @@ async function write(path: string, text: string) {
 }
 
 ipcMain.handle("settings", () => readSettings());
-ipcMain.handle("save-settings", (_e, patch: Partial<Settings>) => {
-  const { enginePath, units, theme, started, autoUpdate } = patch;
-  return writeSettings({ ...(enginePath !== undefined ? { enginePath } : {}), ...(units ? { units } : {}), ...(theme ? { theme } : {}), ...(started !== undefined ? { started } : {}), ...(autoUpdate !== undefined ? { autoUpdate } : {}) });
-});
+/** What the interface may change. */
+const ITS_OWN = ["engines", "engine", "units", "theme", "started", "autoUpdate"] as const;
+ipcMain.handle("save-settings", (_e, patch: Partial<Settings>) => writeSettings(Object.fromEntries(ITS_OWN.filter((k) => k in patch).map((k) => [k, patch[k]]))));
 // Nothing is asked over the network yet. When this is built, `autoUpdate` decides whether it also runs at the start. Only versions with a build
 // count (0.1.0, 0.2.0, 1.0.0), which is what GitHub gives as the latest release: the ones in between are marked as pre-releases.
 ipcMain.handle("check-updates", (): UpdateCheck => ({ state: "unsupported" }));
 ipcMain.handle("browse-engine", async () => {
-  const r = await dialog.showOpenDialog(win!, { title: "Where is NEC-5?", properties: ["openFile"], filters: [{ name: "Programs", extensions: ["exe"] }, { name: "All files", extensions: ["*"] }] });
+  const r = await dialog.showOpenDialog(win!, { title: "Choose the NEC-5 program", properties: ["openFile"], filters: [{ name: "Programs", extensions: ["exe"] }, { name: "All files", extensions: ["*"] }] });
   return r.filePaths[0] ?? null;
 });
 ipcMain.handle("open-file", async () => {

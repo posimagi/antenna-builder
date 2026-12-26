@@ -1,6 +1,7 @@
 // Keeps the solver working on what the user is looking at.
 
 import type { Answer, Stability } from "@app/analysis";
+import type { EngineInfo } from "@app/engines";
 import { format, type Project } from "@app/core";
 import { referenceDipole } from "@app/parts";
 import type { Channel, FromSolver, ToSolver } from "../shared/protocol.ts";
@@ -55,7 +56,16 @@ function next() {
 let checked: { project: Project; band: string; focus?: number } | null = null;
 
 function hear(m: FromSolver) {
-  if (m.t === "engine") { set({ engine: m.info }); asked.main = asked.back = checked = null; tried.project = null; next(); return; }
+  if (m.t === "engine") {
+    if (m.path !== wanted) return; // another one was chosen in the meantime
+    const s = get(), old = s.answers[s.band];
+    // Another engine has other answers. Without one, answers that still fit stay, and the others would never be replaced.
+    set({ engine: m.info, ...(m.info?.ok ? { answers: old ? { [s.band]: old } : {}, fresh: false, stability: null, failure: null } : { busy: false, ...(s.fresh ? {} : { answers: {} }) }) });
+    asked.main = asked.back = checked = null;
+    tried.project = null;
+    next();
+    return;
+  }
   if (m.t === "reply") {
     const r = replies.get(m.id);
     replies.delete(m.id);
@@ -82,7 +92,12 @@ function hear(m: FromSolver) {
   if (m.t === "failed" || m.done || waiting) next();
 }
 
+let wanted: string | undefined;
+/** Connects to the engine at this path, or to none. */
+export function connect(path?: string) { wanted = path; set({ engine: undefined }); send({ t: "engine", path }); }
+
 export function startSolver() {
+  wanted = get().settings.engine;
   window.addEventListener("message", (e) => {
     if (e.source !== window || e.data !== "solver-port" || !e.ports[0]) return;
     port = e.ports[0];
@@ -91,7 +106,7 @@ export function startSolver() {
     replies.clear();
     asked.main = asked.back = checked = null;
     tried.project = null;
-    send({ t: "engine", path: get().settings.enginePath });
+    connect(wanted);
   });
   useApp.subscribe((s, was) => {
     if (s.project !== was.project || s.band !== was.band || s.focus !== was.focus || s.dragging !== was.dragging) next();
@@ -99,14 +114,15 @@ export function startSolver() {
   window.app.connectSolver();
 }
 
-export const useEngineAt = (path?: string) => { set({ engine: undefined }); send({ t: "engine", path }); };
-
 const ask = <T>(make: (id: number) => ToSolver) => new Promise<T>((resolve, reject) => {
   if (!port) { reject(new Error("The solver isn't running.")); return; }
   const id = ++count;
   replies.set(id, { resolve: resolve as (v: unknown) => void, reject });
   send(make(id));
 });
+
+/** What is at this path, or without one, the engine in the usual places. The one in use stays in use. */
+export const lookForEngine = (path?: string) => ask<EngineInfo | null>((id) => ({ t: "look", id, path }));
 
 export interface Trimmed { value: string; swr: number; before: number }
 export const trim = (block: string, prop: string) => {

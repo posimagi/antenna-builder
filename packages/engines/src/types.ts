@@ -66,4 +66,6 @@ export class EngineError extends Error {
   readonly raw: string;
   constructor(message: string, raw = "") { super(message); this.name = "EngineError"; this.raw = raw; }
 }
+/** The program itself couldn't be started: it was moved or deleted, or its drive is gone. */
+export class EngineLost extends EngineError {}
 export class Cancelled extends Error { constructor() { super("Cancelled"); this.name = "Cancelled"; } }

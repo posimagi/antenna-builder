@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, shot, test } from "./launch.ts";
+import { findNec5 } from "../../../packages/engines/src/index.ts";
+import { expect, launch, shot, test } from "./launch.ts";
 
 const open = async (page: Page, name: string) => {
   if (!(await page.locator("dialog").isVisible())) await page.getByRole("button", { name: "New", exact: true }).click();
@@ -22,7 +23,7 @@ const drag = async (page: Page, from: { x: number; y: number }, to: { x: number;
 };
 
 test("every starter opens and gives results", async ({ page }) => {
-  await expect(page.locator("dialog").getByText(/NEC-5 .* is ready/)).toBeVisible();
+  await expect(page.locator(".engine.ok")).toHaveText(/^NEC-5 x\d+/); // the one used last, without asking
   await shot(page, "welcome");
   for (const [name, file] of [["Dipole", "dipole"], ["Inverted V", "inverted-v"], ["Vertical with radials", "vertical"], ["End-fed half-wave", "efhw"], ["Fan dipole", "fan"], ["Off-center-fed dipole", "off-center"], ["ZS6BKW doublet", "doublet"],
     ["Delta loop", "delta"], ["Ground plane", "ground-plane"], ["Inverted L", "inverted-l"], ["Three-element Yagi for 2 m", "yagi-2m"], ["Three-element Yagi", "yagi"]]) {
@@ -300,14 +301,102 @@ test("files start in Documents, and then wherever the user went last", async ({ 
   await expect.poll(async () => (await asked()).at(-1)).toBe(usual); // the folder is gone
 });
 
-test("without an engine the app says so and still works", async ({ app, page }) => {
-  await app.evaluate(({ dialog }) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: ["C:\\Windows\\System32\\where.exe"] })) as never; });
-  await open(page, "Dipole");
-  await settled(page);
-  await page.getByRole("button", { name: /^NEC-5/ }).click();
-  await page.getByRole("button", { name: "Choose the program file" }).click();
-  await expect(page.locator("dialog .wrong").first()).toBeVisible();
-  await shot(page, "no-engine");
-  await page.getByRole("button", { name: "Look again" }).click();
-  await expect(page.locator("dialog").getByText(/is ready/)).toBeVisible();
+const selector = (page: Page) => page.locator("button.engine"), menu = (page: Page) => page.locator("#engines");
+
+test.describe("on the first launch", () => {
+  test.use({ engine: null });
+
+  test("an arrow points to the red engine selector, and an engine is remembered once it is added", async ({ app, page, folder }) => {
+    await expect(page.locator(".add-engine")).toContainText("Add an engine");
+    await expect(page.locator("dialog")).toHaveCount(0); // nothing is in the way
+    await expect(selector(page)).toContainText("No engine");
+    const look = await page.evaluate(() => {
+      const arrow = document.querySelector(".add-engine svg")!, a = arrow.getBoundingClientRect(), b = document.querySelector("button.engine")!.getBoundingClientRect();
+      return { color: getComputedStyle(document.querySelector("button.engine")!).backgroundColor, moving: arrow.getAnimations().some((x) => x.playState === "running"), off: Math.abs(a.x + a.width / 2 - b.x - b.width / 2), below: a.y - b.bottom };
+    });
+    expect(look).toMatchObject({ color: "rgb(217, 54, 54)", moving: true }); expect(look.off).toBeLessThan(2); expect(look.below).toBeGreaterThan(0); expect(look.below).toBeLessThan(25);
+    await shot(page, "first-launch");
+
+    await selector(page).click();
+    await expect(page.locator(".add-engine")).toHaveCount(0); // the list is open, so the arrow has done its work
+    await expect(menu(page)).toContainText(/NEC-5 x\d+ is on this computer/);
+    await shot(page, "engine-found");
+    await app.evaluate(({ dialog }) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: ["C:\\Windows\\System32\\where.exe"] })) as never; });
+    await menu(page).getByRole("button", { name: "Choose the program file" }).click();
+    await expect(menu(page)).toContainText("where.exe wasn't added.");
+    expect((await page.evaluate(() => window.app.settings())).engines).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".add-engine")).toBeVisible();
+
+    await selector(page).click();
+    await menu(page).getByRole("button", { name: "Add it" }).click();
+    await expect(page.locator("dialog")).toContainText("Welcome"); // the next step follows by itself
+    await expect(selector(page)).toHaveClass(/ok/); await expect(page.locator(".add-engine")).toHaveCount(0);
+    await open(page, "Dipole");
+    await settled(page);
+    await selector(page).click();
+    await expect(menu(page).locator("li")).toHaveCount(1); await expect(menu(page).locator("li")).toContainText("in use");
+    await shot(page, "engine-list");
+
+    await app.close();
+    const again = await launch(folder), next = await again.firstWindow();
+    await expect(selector(next)).toHaveClass(/ok/); await expect(selector(next)).toContainText(/NEC-5 x\d+/);
+    await expect(next.locator(".add-engine")).toHaveCount(0);
+    await open(next, "Dipole");
+    await settled(next);
+    await again.close();
+  });
+
+  test("the app can be looked at without an engine", async ({ page }) => {
+    await page.getByRole("button", { name: "look around first" }).click();
+    await open(page, "Dipole");
+    await expect(page.locator(".add-engine")).toHaveCount(0);
+    await expect(selector(page)).toHaveClass(/bad/);
+    await expect(page.locator(".results")).toContainText("there is no engine yet");
+    await shot(page, "no-engine");
+    await page.locator(".results").getByRole("button", { name: "Add an engine" }).click();
+    await menu(page).getByRole("button", { name: "Add it" }).click();
+    await settled(page);
+    await expect(page.locator("dialog")).toHaveCount(0); // someone who is building isn't interrupted
+  });
+});
+
+test.describe("with an engine that comes and goes", () => {
+  test.use({ engine: async ({ folder }, use) => { const copy = join(folder, "NEC5CL_copy.exe"); await cp((await findNec5())!, copy); await use(copy); } });
+
+  test("the selector turns red when the engine is lost, and it can be connected again", async ({ page, engine }) => {
+    await open(page, "Dipole");
+    await settled(page);
+    await rm(engine!, { maxRetries: 10, retryDelay: 100 });
+    await page.getByLabel("Ground").selectOption({ index: 0 });
+    await expect(selector(page)).toHaveClass(/bad/); await expect(selector(page)).toContainText("isn't connected");
+    await expect(page.locator(".results")).toContainText("There is no program at this location"); await expect(page.locator(".band small")).toHaveCount(0);
+    await expect(page.locator(".add-engine")).toHaveCount(0); // it is still in the list
+    await page.locator(".results").getByRole("button", { name: "Show engines" }).click();
+    await expect(menu(page).locator("li")).toContainText("not connected");
+    await shot(page, "engine-lost");
+    await menu(page).locator(".pick").click(); // still gone
+    await expect(menu(page)).toContainText("There is no program at this location"); await expect(menu(page)).toBeVisible();
+    await cp((await findNec5())!, engine!);
+    await menu(page).locator(".pick").click();
+    await expect(menu(page)).toBeHidden(); await expect(selector(page)).toHaveClass(/ok/);
+    await settled(page);
+    await selector(page).click();
+    await menu(page).getByRole("button", { name: /^Remove/ }).click();
+    await expect(page.locator(".results .tiles")).toBeVisible(); // what is there is still right
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".add-engine")).toBeVisible(); await expect(selector(page)).toContainText("No engine");
+    expect(await page.evaluate(() => window.app.settings())).toMatchObject({ engines: [] });
+  });
+});
+
+test.describe("with an engine that is gone at the start", () => {
+  test.use({ engine: "C:\\No such folder\\NEC5CL_x13.exe" });
+
+  test("the selector is red and says which one, without an arrow", async ({ page }) => {
+    await expect(selector(page)).toHaveClass(/bad/); await expect(selector(page)).toContainText("NEC-5 x13 isn't connected");
+    await expect(page.locator(".add-engine")).toHaveCount(0);
+    await open(page, "Dipole");
+    await expect(page.locator(".results")).toContainText("no engine is connected");
+  });
 });
