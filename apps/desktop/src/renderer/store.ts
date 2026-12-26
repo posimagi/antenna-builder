@@ -1,0 +1,157 @@
+// Everything the interface shows, in one place. Edits are pure functions on the project, so undo is a list of projects.
+
+import { create } from "zustand";
+import type { Answer, Confidence } from "@app/analysis";
+import { compile, type Compiled, emptyProject, parseProject, type Project, serializeProject, type UnitSystem } from "@app/core";
+import type { EngineInfo } from "@app/engines";
+import { designMHz, groundOf, settle } from "@app/parts";
+import type { PlainIssue, Settings } from "../shared/protocol.ts";
+
+export type Dialog = "welcome" | "engine" | "deck" | "add" | "keys" | null;
+
+export interface Pinned {
+  label: string;
+  /** Goes before the old value, as in “was 1.4” or “dipole 7.7”. */
+  word: string;
+  answers: Record<string, Answer>;
+}
+
+export interface State {
+  project: Project;
+  compiled: Compiled;
+  past: Project[];
+  future: Project[];
+  /** The project as last saved or opened. */
+  saved: Project;
+  path: string | null;
+  selected: string | null;
+  /** A selected line between terminals, by its position in the project. */
+  line: number | null;
+  band: string;
+  /** The frequency being looked at. Undefined means the middle of the band. */
+  focus: number | undefined;
+  answers: Record<string, Answer>;
+  /** Whether the shown answer belongs to the current project. */
+  fresh: boolean;
+  busy: boolean;
+  engineIssues: PlainIssue[];
+  /** How far to trust what is shown. Null until it has been worked out. */
+  confidence: Confidence | null;
+  failure: { message: string; raw: string } | null;
+  /** Undefined until the solver has looked for it. */
+  engine: EngineInfo | null | undefined;
+  settings: Settings;
+  pinned: Pinned | null;
+  /** The project at the start of a drag or a stretch of typing, which become one undo step. */
+  gesture: Project | null;
+  /** True while something is being moved, when a quick answer beats a fine one. */
+  dragging: boolean;
+  dialog: Dialog;
+  message: string | null;
+  /** Goes up each time a project is opened, so that views know to start afresh. */
+  opened: number;
+}
+
+const look = (p: Project, units: UnitSystem) => compile(p, { ground: groundOf(p), designMHz: designMHz(p), units });
+const first = emptyProject();
+
+export const useApp = create<State>(() => ({
+  project: first, compiled: look(first, "metric"), past: [], future: [], saved: first, path: null, selected: null, line: null, band: "20m", focus: undefined,
+  answers: {}, fresh: false, busy: false, engineIssues: [], confidence: null, failure: null, engine: undefined,
+  settings: { units: "metric", theme: "system", started: true }, pinned: null, gesture: null, dragging: false, dialog: null, message: null, opened: 0,
+}));
+
+const get = useApp.getState, set = useApp.setState;
+export const units = () => get().settings.units;
+
+/** Swap in a project and everything that follows from it. */
+function show(p: Project, more: Partial<State> = {}) {
+  const s = get(), band = p.bands.includes(s.band) ? s.band : p.bands[0];
+  const has = (id: string | null) => (id && p.blocks.some((b) => b.id === id) ? id : null);
+  // Only the current band keeps its old answer, dimmed, until the new one arrives.
+  set({
+    project: p, compiled: look(p, s.settings.units), selected: has(s.selected), line: null, band, confidence: null,
+    focus: band === s.band ? s.focus : undefined, fresh: false, answers: s.answers[band] ? { [band]: s.answers[band] } : {}, ...more,
+  });
+}
+
+export type Edit = (p: Project) => Project;
+
+export function edit(fn: Edit, more: Partial<State> = {}) {
+  const s = get(), next = fn(s.project);
+  if (next === s.project) { if (Object.keys(more).length) set(more); return; }
+  show(next, { ...(s.gesture ? {} : { past: [...s.past.slice(-199), s.project], future: [] }), message: null, ...more });
+}
+
+/** Everything until `endGesture` is one undo step. */
+export function beginGesture(dragging: boolean) { if (!get().gesture) set({ gesture: get().project, dragging }); }
+export function endGesture(keep = true) {
+  const s = get();
+  if (!s.gesture) return;
+  const base = s.gesture;
+  if (!keep) show(base, { gesture: null, dragging: false });
+  else if (base !== s.project) set({ gesture: null, dragging: false, past: [...s.past.slice(-199), base], future: [] });
+  else set({ gesture: null, dragging: false });
+}
+
+export function undo() {
+  endGesture();
+  const s = get(), p = s.past[s.past.length - 1];
+  if (p) show(p, { past: s.past.slice(0, -1), future: [s.project, ...s.future] });
+}
+export function redo() {
+  endGesture();
+  const s = get(), p = s.future[0];
+  if (p) show(p, { past: [...s.past, s.project], future: s.future.slice(1) });
+}
+
+export function load(p: Project, path: string | null, saved = p) {
+  set({ selected: null, answers: {}, pinned: null, failure: null, engineIssues: [], band: p.bands[0], focus: undefined, gesture: null, opened: get().opened + 1 });
+  show(p, { past: [], future: [], saved, path, dialog: null, message: null });
+}
+
+export const select = (id: string | null) => { finishTyping(); set({ selected: id, line: null }); };
+export const selectLine = (line: number) => { finishTyping(); set({ selected: null, line }); };
+/** Applies what is in the field being typed in, before its panel goes away. */
+function finishTyping() { const el = document.activeElement; if (el instanceof HTMLInputElement) el.blur(); }
+export const openDialog = (dialog: Dialog) => set({ dialog });
+/** Answers from an older version of the project are cleared on every edit, except the one on screen, which `fresh` describes. */
+export const setBand = (band: string) => set((s) => (s.band === band ? {} : { band, focus: undefined, confidence: null, fresh: !!s.answers[band] && s.fresh, answers: s.fresh ? s.answers : {}, message: null }));
+export const setFocus = (f: number) => set({ focus: f, confidence: null });
+
+export async function changeSettings(patch: Partial<Settings>) {
+  const settings = await window.app.saveSettings(patch);
+  set({ settings });
+  if (patch.units) set({ compiled: look(get().project, settings.units) });
+}
+
+// ---------- files ----------
+
+export const isUnsaved = (s: State) => s.project !== s.saved && serializeProject(s.project) !== serializeProject(s.saved);
+
+/** Ask before unsaved work goes away. */
+export const mayLeave = () => !isUnsaved(get()) || confirm("Leave the current antenna without saving it?");
+
+export async function openProject() {
+  finishTyping();
+  if (!mayLeave()) return;
+  const f = await window.app.openFile();
+  if (!f) return;
+  try {
+    const file = parseProject(f.text), { project, notes } = settle(file);
+    load(project, f.path, file);
+    if (notes.length) set({ message: notes.join(" ") });
+  } catch (e) { set({ message: e instanceof Error ? e.message : String(e) }); }
+}
+export async function saveProject(as = false): Promise<boolean> {
+  endGesture();
+  const { project, path } = get();
+  try {
+    const to = await window.app.saveFile(as ? null : path, serializeProject(project), project.name);
+    if (!to) return false;
+    set({ saved: project, path: to, message: null });
+    return true;
+  } catch (e) { set({ message: `The file couldn't be saved. ${e instanceof Error ? e.message : ""}` }); return false; }
+}
+
+declare global { interface Window { app: import("../shared/protocol.ts").Bridge } }

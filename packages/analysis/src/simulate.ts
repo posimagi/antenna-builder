@@ -1,0 +1,277 @@
+// Project in, answers out. Keeps what the engine already worked out, so that only changes to conductors cost a run.
+
+import { compile, type Compiled, type Issue, mesh, type Mesh, type Project, type Quality, toInput, type UnitSystem, updateBlock, type Vec3 } from "@app/core";
+import { Cancelled, type Engine, type FrequencyResult } from "@app/engines";
+import { bandOf, designMHz, groundOf, middleOf, sweepOf } from "@app/parts";
+import { type FeedSolution, type PartReading, reflection, solveFeed } from "./circuit.ts";
+import type { Cx } from "./complex.ts";
+import { combine, figures, type Pattern, type PatternFigures } from "./pattern.ts";
+
+export interface SolveRequest {
+  project: Project;
+  band: string;
+  /** Coarse and few points while dragging, everything once things settle. */
+  quality: Quality;
+  /** The frequency that pattern, currents, and losses are shown for. It is added to the sweep if it isn't one of its points. */
+  focus?: number;
+  units?: UnitSystem;
+}
+
+export interface SweepPoint { f: number; z: Cx; swr: number }
+export interface Loss { block: string | null; label: string; watts: number }
+export interface Focus {
+  f: number;
+  z: Cx;
+  swr: number;
+  pattern: Pattern;
+  figures: PatternFigures;
+  losses: Loss[];
+  power: number;
+  parts: Record<string, PartReading>;
+  /** Straight bits of conductor with the current in each: six coordinates, and amps RMS. */
+  currents: { ends: Float32Array; amps: Float32Array; blocks: string[] } | null;
+}
+export interface Answer {
+  band: string;
+  quality: Quality;
+  points: SweepPoint[];
+  expected: number;
+  z0: number;
+  focus: Focus | null;
+  segments: number;
+  engineSeconds: number;
+}
+export interface Update { issues: Issue[]; answer: Answer | null; done: boolean }
+
+type Known = Map<number, FrequencyResult>;
+interface Flight { frequencies: number[]; patterns: number[]; stop: AbortController; listeners: Set<(f: number) => void>; done: Promise<void> }
+const KEEP = 80; // antennas
+
+export interface Confidence { level: "good" | "fair" | "poor"; reason: string }
+interface Outcome { swr: number; gamma: Cx; /** reflection at the transmitter */ figures: PatternFigures; surplus: number }
+
+/** `surplus` is power radiated over power that reached the antenna. More than 1 is impossible, so it shows an error in the calculation. */
+export function judge(fine: Outcome, half: Outcome): Confidence {
+  const match = Math.hypot(fine.gamma.re - half.gamma.re, fine.gamma.im - half.gamma.im), gain = Math.abs(fine.figures.gain - half.figures.gain);
+  const level = match < 0.06 && gain < 0.25 && fine.surplus < 1.03 ? "good" : match < 0.2 && gain < 0.8 && fine.surplus < 1.1 ? "fair" : "poor";
+  const show = (s: number) => (s < 10 ? s.toFixed(2) : "over 10");
+  if (fine.surplus >= 1.03) return { level, reason: `The calculation shows ${Math.round((fine.surplus - 1) * 100)}% more power leaving the antenna than reaching it, which can't be. Look for parts that are very close together or very thick.` };
+  const same = match < 0.02 && show(fine.swr) === show(half.swr) && gain < 0.05;
+  return {
+    level, reason: same ? "Calculating with half the detail gives the same answer."
+      : `Calculating with half the detail gives ${show(half.swr) === show(fine.swr) ? "the same SWR" : `SWR ${show(half.swr)} instead of ${show(fine.swr)}`}, and ${gain < 0.05 ? "the same gain" : `${gain.toFixed(1)} dB ${half.figures.gain > fine.figures.gain ? "more" : "less"} gain`}.${level === "good" ? "" : " Treat small differences between designs with care."}`,
+  };
+}
+
+/** The frequency asked for, or the middle of the band. Sweep points are used as they are, so that what is known about them counts. */
+export const focusPoint = (band: string, focus?: number) => {
+  const b = bandOf(band), want = focus && focus >= b.from - 1e-6 && focus <= b.to + 1e-6 ? focus : middleOf(b);
+  return sweepOf(b).find((f) => Math.abs(f - want) < 1e-5) ?? +want.toFixed(5);
+};
+const withFocus = (sweep: number[], focus: number) => (sweep.includes(focus) ? sweep : [...sweep, focus].sort((a, b) => a - b));
+
+export class Simulator {
+  private known = new Map<string, Known>();
+  engine: Engine;
+  constructor(engine: Engine) { this.engine = engine; }
+
+  prepare(project: Project, band: string, quality: Quality, units?: UnitSystem): { c: Compiled; m: Mesh | null; issues: Issue[]; key: string } {
+    const ground = groundOf(project), c = compile(project, { ground, designMHz: designMHz(project), units });
+    if (!c.ok || !c.ports.length) return { c, m: null, issues: c.issues, key: "" };
+    const m = mesh(c, ground, bandOf(band).to, quality);
+    const issues = [...c.issues, ...this.engine.review(c, m, ground)];
+    const key = JSON.stringify([m.ground, m.symmetry, m.ports, m.wires.map((w) => [w.segments, w.a, w.b, w.radius, w.conductivity, w.insulation])]);
+    return { c, m: issues.some((i) => i.level === "error") ? null : m, issues, key };
+  }
+
+  private recall(key: string): Known {
+    const k = this.known.get(key) ?? new Map();
+    this.known.delete(key);
+    this.known.set(key, k); // most recent last
+    if (this.known.size > KEEP) this.known.delete(this.known.keys().next().value!);
+    return k;
+  }
+
+  /**
+   * Answers with what is already known at once, then again as the engine delivers. Requests for the same conductors share one
+   * engine run, so changing the coax during a sweep doesn't start the sweep over. A run nobody waits for any more is stopped.
+   */
+  async solve(q: SolveRequest, emit: (u: Update) => void, signal: AbortSignal): Promise<void> {
+    const { c, m, issues, key } = this.prepare(q.project, q.band, q.quality, q.units);
+    if (!m) { emit({ issues, answer: null, done: true }); return; }
+    const known = this.recall(key), focus = focusPoint(q.band, q.focus), all = withFocus(sweepOf(bandOf(q.band)), focus);
+    const wanted = q.quality === "fine" ? all : all.filter((f, i) => i % 4 === 0 || f === focus);
+    const enough = (k?: FrequencyResult) => !!k?.fields && (q.quality === "coarse" || !k.rough);
+    const have = (f: number) => (f === focus ? enough(known.get(f)) : known.has(f));
+    const t0 = performance.now();
+    const say = (done: boolean) => emit({ issues, answer: assemble(c, m, known, wanted, focus, q, done ? (performance.now() - t0) / 1000 : 0), done });
+    if (wanted.every(have)) { say(true); return; }
+    if (known.size) say(false);
+
+    const flights = this.flights.get(key) ?? [];
+    this.flights.set(key, flights);
+    const coming = (f: number) => flights.some((x) => !x.stop.signal.aborted && (f === focus ? x.patterns : x.frequencies).includes(f));
+    const missing = wanted.filter((f) => !have(f) && !coming(f)).sort((a, b) => +(b === focus) - +(a === focus));
+    if (missing.length) {
+      const flight: Flight = { frequencies: missing, patterns: missing.includes(focus) ? [focus] : [], stop: new AbortController(), listeners: new Set(), done: Promise.resolve() };
+      flight.done = this.engine.run({ mesh: m, ...flight, rough: q.quality === "coarse" ? "only" : "first" }, (r) => {
+        const old = known.get(r.f);
+        if (!old?.fields || (r.fields && !r.rough)) known.set(r.f, r); // never trade a better pattern for a worse one
+        for (const l of flight.listeners) l(r.f);
+      }, flight.stop.signal).then(() => {}).finally(() => { flights.splice(flights.indexOf(flight), 1); if (!flights.length) this.flights.delete(key); });
+      flights.push(flight);
+    }
+
+    // Results arrive in bursts. Passing on every one would only make the interface redraw more often.
+    let last = 0;
+    const heard = (f: number) => {
+      const now = performance.now();
+      if (f === focus || now - last > 60) { last = now; say(false); }
+    };
+    const mine = flights.filter((x) => x.frequencies.some((f) => wanted.includes(f)));
+    mine.forEach((x) => x.listeners.add(heard));
+    let cancel = () => {};
+    try {
+      await Promise.race([
+        Promise.all(mine.map((x) => x.done)),
+        new Promise((_, reject) => { cancel = () => reject(new Cancelled()); if (signal.aborted) cancel(); else signal.addEventListener("abort", cancel, { once: true }); }),
+      ]);
+    } finally {
+      signal.removeEventListener("abort", cancel);
+      for (const x of mine) { x.listeners.delete(heard); if (!x.listeners.size) x.stop.abort(); x.done.catch(() => {}); }
+    }
+    say(true);
+  }
+  private flights = new Map<string, Flight[]>();
+
+  /** One frequency only, for the length search. */
+  private async impedance(project: Project, band: string, f: number, signal: AbortSignal): Promise<FeedSolution | null> {
+    const { c, m, key } = this.prepare(project, band, "fine");
+    if (!m) return null;
+    const known = this.recall(key);
+    if (!known.has(f)) await this.engine.run({ mesh: m, frequencies: [f], patterns: [] }, (r) => known.set(r.f, r), signal);
+    const r = known.get(f);
+    return r ? solveFeed(c.parts, c.ports, r.y, f) : null;
+  }
+
+  /** Find the length of one part that gives the lowest SWR at a frequency. Only that length changes. */
+  async trim(project: Project, block: string, prop: string, band: string, focus: number | undefined, signal: AbortSignal, units?: UnitSystem): Promise<{ value: string; swr: number; before: number } | null> {
+    const start = compile(project, { ground: groundOf(project), designMHz: designMHz(project) }).values[`${block}.${prop}`], f = focusPoint(band, focus);
+    if (!start) return null;
+    const score = async (v: number) => {
+      const s = await this.impedance(updateBlock(project, block, { [prop]: `${v} m` }), band, f, signal);
+      return s ? s.swr : Infinity;
+    };
+    const before = await score(start);
+    let best = { v: start, swr: before }, span = 0.12;
+    for (let round = 0; round < 4; round++) {
+      const middle = best.v, steps = [-1, -0.75, -0.5, -0.25, 0.25, 0.5, 0.75, 1].map((k) => middle * (1 + k * span));
+      const swr = await Promise.all(steps.map(score));
+      swr.forEach((s, i) => { if (s < best.swr) best = { v: steps[i], swr: s }; });
+      span /= 4;
+    }
+    if (!Number.isFinite(best.swr)) return null;
+    // Report what the rounded length gives, since that is what goes into the project.
+    const value = toInput(best.v, "length", units);
+    const s = await this.impedance(updateBlock(project, block, { [prop]: value }), band, f, signal);
+    return s && s.swr <= before ? { value, swr: s.swr, before } : { value: toInput(start, "length", units), swr: before, before };
+  }
+
+  /** Everything for one band, without the steps in between. */
+  async answer(q: SolveRequest, signal: AbortSignal): Promise<Answer | null> {
+    let last: Answer | null = null;
+    await this.solve(q, (u) => { last = u.answer; }, signal);
+    return last;
+  }
+
+  /** How far to trust the numbers: does half the detail give the same answer, and does the power add up? */
+  async confidence(project: Project, band: string, focus: number | undefined, signal: AbortSignal): Promise<Confidence | null> {
+    const at = async (quality: Quality) => {
+      const { c, m, key } = this.prepare(project, band, quality), f = focusPoint(band, focus);
+      if (!m) return null;
+      const known = this.recall(key), have = known.get(f);
+      if (!have?.fields || have.rough) {
+        await this.engine.run({ mesh: m, frequencies: [f], patterns: [f] }, (r) => known.set(r.f, r), signal);
+      }
+      const r = known.get(f), s = r && solveFeed(c.parts, c.ports, r.y, f), pattern = s && combine(r, s.ports, s.powerIn);
+      if (!s || !pattern) return null;
+      const z0 = c.parts.find((p) => p.kind === "source")?.z0 ?? 50, fig = figures(pattern);
+      return { swr: s.swr, gamma: reflection(s.z, z0), figures: fig, surplus: (fig.radiated * s.powerIn) / (s.powerAntenna || 1) };
+    };
+    const fine = await at("fine"), half = await at("coarse");
+    return fine && half ? judge(fine, half) : null;
+  }
+
+  deck(project: Project, band: string, focus?: number): string {
+    const { m, issues } = this.prepare(project, band, "fine");
+    if (!m) throw new Error(issues.find((i) => i.level === "error")?.message ?? "The model has a problem.");
+    const f = focusPoint(band, focus);
+    return this.engine.describe({ mesh: m, frequencies: [f], patterns: [f] });
+  }
+}
+
+export { Cancelled };
+
+function assemble(c: Compiled, m: Mesh, known: Known, wanted: number[], focus: number, q: SolveRequest, engineSeconds: number): Answer {
+  const points: SweepPoint[] = [], source = c.parts.find((p) => p.kind === "source");
+  let at: { s: FeedSolution; r: FrequencyResult } | null = null;
+  for (const f of wanted) {
+    const r = known.get(f), s = r && solveFeed(c.parts, c.ports, r.y, f);
+    if (!r || !s) continue;
+    points.push({ f, z: s.z, swr: s.swr });
+    if (f === focus) at = { s, r };
+  }
+  const pattern = at && combine(at.r, at.s.ports, at.s.powerIn);
+  return {
+    band: q.band, quality: q.quality, points, expected: wanted.length, z0: source?.z0 ?? 50, segments: m.segments, engineSeconds,
+    focus: at && pattern ? {
+      f: focus, z: at.s.z, swr: at.s.swr, pattern, parts: at.s.parts, power: at.s.powerIn,
+      ...(() => { const fig = figures(pattern); return { figures: fig, losses: breakdown(c, at.s, fig.radiated) }; })(),
+      currents: currentsOf(m, at.r, at.s.ports),
+    } : null,
+  };
+}
+
+/** Where the power goes. Over real ground, what isn't radiated or lost in the feed system heats the soil and the wire. */
+function breakdown(c: Compiled, s: FeedSolution, radiated: number): Loss[] {
+  const out: Loss[] = [];
+  for (const [block, r] of Object.entries(s.parts)) if (r.lost > s.powerIn * 5e-4) out.push({ block, label: c.names[block] ?? block, watts: r.lost });
+  const sky = Math.min(radiated * s.powerIn, s.powerAntenna);
+  const rest = s.powerIn - sky - out.reduce((t, l) => t + l.watts, 0);
+  out.sort((a, b) => b.watts - a.watts);
+  if (rest > s.powerIn * 5e-3) out.push({ block: null, label: "Ground and wire", watts: rest });
+  out.unshift({ block: null, label: "Radiated", watts: sky });
+  return out;
+}
+
+function currentsOf(m: Mesh, r: FrequencyResult, volts: Cx[]): Focus["currents"] {
+  if (!r.currents) return null;
+  const n = m.segments, ends = new Float32Array(n * 6), amps = new Float32Array(n), blocks: string[] = Array.from({ length: n }, () => "");
+  let k = 0;
+  const put = (w: Mesh["wires"][number], turn: number) => {
+    const cos = Math.cos(turn), sin = Math.sin(turn);
+    const back = (v: Vec3): Vec3 => [v[0] * cos - v[1] * sin - m.shift[0], v[0] * sin + v[1] * cos - m.shift[1], v[2]];
+    const a = back(w.a), b = back(w.b);
+    for (let s = 0; s < w.segments; s++, k++) {
+      for (let j = 0; j < 3; j++) {
+        ends[k * 6 + j] = a[j] + ((b[j] - a[j]) * s) / w.segments;
+        ends[k * 6 + 3 + j] = a[j] + ((b[j] - a[j]) * (s + 1)) / w.segments;
+      }
+      blocks[k] = w.block;
+    }
+  };
+  // Same order as the engine: every copy of the ring in turn, then the rest.
+  const sector = m.symmetry?.sector ?? 0;
+  for (let c = 0; c < (m.symmetry?.copies ?? 0); c++) for (let i = 0; i < sector; i++) put(m.wires[i], (2 * Math.PI * c) / m.symmetry!.copies);
+  for (let i = sector; i < m.wires.length; i++) put(m.wires[i], 0);
+  for (let s = 0; s < n; s++) {
+    let re = 0, im = 0;
+    for (let p = 0; p < r.ports; p++) {
+      const j = (p * n + s) * 2;
+      re += volts[p].re * r.currents[j] - volts[p].im * r.currents[j + 1];
+      im += volts[p].re * r.currents[j + 1] + volts[p].im * r.currents[j];
+    }
+    amps[s] = Math.hypot(re, im) / Math.SQRT2;
+  }
+  return { ends, amps, blocks };
+}

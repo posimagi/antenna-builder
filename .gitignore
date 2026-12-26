@@ -26,3 +26,7 @@ target/
 
 # Local config with machine-specific engine paths
 *.local.json
+
+# Test and app output
+test-results/
+playwright-report/

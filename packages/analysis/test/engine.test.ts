@@ -1,0 +1,293 @@
+// Runs the real engine. Skipped where NEC-5 isn't installed. Reference values are from research/results.
+
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type Block, compile, mesh, type Project, updateBlock } from "@app/core";
+import { Cancelled, EngineError, findNec5, type FrequencyResult, Nec5Engine, writeDeck } from "@app/engines";
+import { bandOf, groundOf, STARTERS } from "@app/parts";
+import { combine, figures, Simulator, solveFeed, type Update } from "../src/index.ts";
+
+const path = await findNec5();
+let engine: Nec5Engine, sim: Simulator, dir: string;
+
+const project = (blocks: Block[], wires: [string, string][], soil: string, band: string): Project => ({ format: 1, name: "t", blocks, wires, site: { soil }, bands: [band] });
+const radio: Block = { id: "radio", type: "transmitter" };
+const never = new AbortController().signal;
+
+/** Impedance at the transmitter, at any frequency, with a mesh made for that frequency. */
+async function solve(p: Project, f: number, pattern = false, quality: "fine" | "coarse" = "fine") {
+  const ground = groundOf(p), c = compile(p, { ground, designMHz: f });
+  expect(c.issues.filter((i) => i.level === "error")).toEqual([]);
+  const m = mesh(c, ground, f, quality);
+  let r: FrequencyResult | undefined;
+  await engine.run({ mesh: m, frequencies: [f], patterns: pattern ? [f] : [] }, (x) => { r = x; }, never);
+  const s = solveFeed(c.parts, c.ports, r!.y, f)!;
+  return { ...s, r: r!, c, m, figures: pattern ? figures(combine(r!, s.ports, s.powerIn)!) : null };
+}
+const close = (z: { re: number; im: number }, re: number, im: number, tol: number) => {
+  expect(Math.hypot(z.re - re, z.im - im), `${z.re.toFixed(2)} ${z.im.toFixed(2)}j against ${re} ${im}j`).toBeLessThan(tol);
+};
+/** Whatever is wired to the feedpoint, straight to the transmitter. */
+const direct = (a: string, b: string): [string, string][] => [["radio.out.hot", a], ["radio.out.return", b]];
+
+describe.skipIf(!path)("with NEC-5", () => {
+  beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), "n5t-")); engine = new Nec5Engine({ path: path!, cacheDir: join(dir, "cache") }); sim = new Simulator(engine); });
+  afterAll(async () => { await engine.dispose(); await rm(dir, { recursive: true, force: true }); });
+
+  it("is recognized, with its version", async () => { expect(await engine.detect()).toMatchObject({ ok: true, version: "x13" }); });
+  it("says what is wrong with other programs", async () => {
+    expect((await new Nec5Engine({ path: process.execPath }).detect()).ok).toBe(false);
+    expect((await new Nec5Engine({ path: join(dir, "nothing.exe") }).detect()).problem).toMatch(/no program/);
+  });
+
+  const dipole = (soil: string, height = "10 m") => project([
+    { id: "m", type: "mast", height, mount: { on: "ground" } },
+    { id: "d", type: "element", length: "10.14 m", fed: true, orientation: "across", diameter: "2 mm", material: "perfect", mount: { on: "m" } }, radio,
+  ], direct("d.a", "d.b"), soil, "20m");
+
+  it("matches the free-space dipole", async () => {
+    const s = await solve(dipole("free-space"), 14.15, true);
+    close(s.z, 68.5, -23.4, 0.4);
+    expect(s.figures!.gain).toBeCloseTo(2.13, 1);
+    expect(s.figures!.radiated).toBeCloseTo(1, 2);
+  });
+  it("matches the dipole over average ground, and again from cached ground tables", async () => {
+    const a = await solve(dipole("average"), 14.15, true);
+    close(a.z, 67.7, -33.7, 0.4);
+    expect(a.figures!.gain).toBeCloseTo(7.08, 1);
+    const t = performance.now(), b = await solve(dipole("average", "7 m"), 14.15);
+    expect(performance.now() - t).toBeLessThan(250);
+    expect(b.z.re).toBeGreaterThan(50);
+  });
+
+  const vertical = (n: string, soil: string, more: Partial<Block> = {}) => project([
+    { id: "v", type: "element", length: "10.134 m", fed: true, orientation: "upright", diameter: "20 mm", material: "perfect", mount: { on: "ground" } },
+    { id: "r", type: "radials", count: n, length: "10 m", placement: "buried", diameter: "2 mm", material: "perfect", mount: { on: "v" }, ...more }, radio,
+  ], direct("v.base", "r.hub"), soil, "40m");
+
+  it("matches a vertical over perfect ground", async () => {
+    const s = await solve(vertical("16", "perfect"), 7.1, true);
+    close(s.z, 35.3, -3.2, 0.5);
+    expect(s.figures!.gain).toBeCloseTo(5.15, 1);
+    expect(s.figures!.radiated).toBeCloseTo(1, 1);
+  });
+  it.each([["4", 70.31, 7.15, -2.82], ["16", 45.27, 2.57, -0.77], ["60", 35.39, -2.93, 0.11]])("matches %s buried radials, using symmetry", async (n, re, im, gain) => {
+    const s = await solve(vertical(n, "average"), 7.1, true);
+    expect(s.m.symmetry!.copies).toBe(+n);
+    close(s.z, re, im, 1.5);
+    expect(Math.abs(s.figures!.gain - gain)).toBeLessThan(0.15);
+  });
+  it("gets the same answer with and without symmetry, with lossy wire, away from the origin", async () => {
+    const p = vertical("8", "average", { material: "steel" }), f = 7.1, ground = groundOf(p), c = compile(p, { ground, designMHz: f }), m = mesh(c, ground, f);
+    const ring = m.wires.slice(0, m.symmetry!.sector), turn = (v: readonly number[], a: number) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a), v[2]] as const;
+    const wires = [...m.wires.slice(m.symmetry!.sector), ...Array.from({ length: 8 }, (_, k) => ring.map((w) => ({ ...w, a: turn(w.a, (k * Math.PI) / 4), b: turn(w.b, (k * Math.PI) / 4) }))).flat()];
+    const plain = { ...m, symmetry: null, wires, ports: m.ports.map((q) => ({ ...q, wire: q.wire - ring.length })) };
+    let r: FrequencyResult | undefined;
+    await engine.run({ mesh: plain, frequencies: [f], patterns: [] }, (x) => { r = x; }, never);
+    const moved = updateBlock(p, "v", { mount: { on: "ground", offset: ["30 m", "-12 m", "0 m"] } });
+    const s = await solve(moved, f);
+    expect(r!.y[0]).toBeCloseTo(s.r.y[0], 5);
+    expect(r!.y[1]).toBeCloseTo(s.r.y[1], 5);
+  });
+
+  it("agrees with the engine's own traps", async () => {
+    const f = 14.15;
+    for (const [uh, pf, re, im] of [[1, 20, 80.74, 98.97], [5, 40, 39.26, -426.53]]) {
+      const w = 2 * Math.PI * f * 1e6, q = 50000 / (w * uh * 1e-6); // the experiment put 50 kilohms across the coil
+      const p = dipole("free-space");
+      p.blocks.push(...["2.535 m", "7.605 m"].map((at, i): Block => ({ id: `t${i}`, type: "load", kind: "trap", inductance: `${uh} uH`, capacitance: `${pf} pF`, q: String(Math.min(q, 5000)), mount: { on: "d", at } })));
+      close((await solve(p, f)).z, re, im, im < -400 ? 4 : 1);
+    }
+  });
+
+  it("agrees with the engine's own phasing lines", async () => {
+    const v = (id: string, x: string): Block => ({ id, type: "element", length: "10.134 m", fed: true, orientation: "upright", diameter: "20 mm", material: "perfect", mount: { on: "ground", offset: [x, "0 m", "0 m"] } });
+    const r = (id: string, on: string): Block => ({ id, type: "radials", mount: { on } });
+    const l = (id: string, length: string): Block => ({ id, type: "feedline", cable: "Lossless 50 ohm", length });
+    for (const [a, b, re, im] of [["8 m", "12 m", 18.67, 5.82], ["5 m", "14.5 m", 14.21, 4.4]] as const) {
+      const p = project([v("v1", "0 m"), v("v2", "10 m"), r("r1", "v1"), r("r2", "v2"), l("l1", a), l("l2", b), radio], [
+        ["l1.near.hot", "v1.base"], ["l1.near.return", "r1.hub"], ["l2.near.hot", "v2.base"], ["l2.near.return", "r2.hub"], ["l1.far", "radio.out"], ["l2.far", "radio.out"],
+      ], "perfect", "40m");
+      close((await solve(p, 7.1)).z, re, im, 0.3);
+    }
+  });
+
+  // The two cases that docs/UX.md listed as unverified.
+  it("agrees with the engine where three conductors meet, and with coax whose outside is part of the antenna", async () => {
+    const f = 14.1, p = dipole("average", "5.3 m"); // a quarter wave of coax, which matters most
+    p.blocks.push({ id: "coax", type: "feedline", cable: "Lossless 50 ohm", length: "10 m", outside: "include" });
+    p.wires = [["coax.near.hot", "d.a"], ["coax.near.return", "d.b"], ["coax.far", "radio.out"]];
+    const s = await solve(p, f);
+    // The engine alone: the same three wires joined at one point, one source on the first arm. Then remove our 10 m of line.
+    expect(s.c.ports).toHaveLength(1);
+    const load = s.parts.coax.z!;
+    const bare = { ...p, blocks: p.blocks.map((b) => (b.id === "coax" ? { ...b, length: "10 m" } : b)) };
+    // An isolating balun leaves the shield unconnected, so that junction has two ports and the shield's own current is free.
+    const balun = structuredClone(bare);
+    balun.blocks.push({ id: "xf", type: "transformer" });
+    balun.wires = [["xf.a", "d.a"], ["xf.b", "d.b"], ["xf.line", "coax.near"], ["coax.far", "radio.out"], ["d.b", "coax.shield"]];
+    const t = await solve(balun, f);
+    close(t.parts.coax.z!, load.re, load.im, 0.05); // joined by hand, it is the same antenna
+    balun.wires.pop();
+    const u = await solve(balun, f);
+    expect(u.c.ports).toHaveLength(2);
+    expect(Math.hypot(u.parts.coax.z!.re - load.re, u.parts.coax.z!.im - load.im)).toBeGreaterThan(5); // and now it isn't
+    for (const x of [s, u]) for (let r = 0; r < x.r.ports; r++) for (let c = 0; c < x.r.ports; c++) {
+      expect(x.r.y[(r * x.r.ports + c) * 2]).toBeCloseTo(x.r.y[(c * x.r.ports + r) * 2], 6);
+    }
+  });
+  it("doesn't connect the coax to the soil it hangs down to", async () => {
+    // Ending a wire at exactly z = 0 makes the engine bond it to the soil: 65.5 + j37.9 here instead of 50.9 + j19.9.
+    let p = STARTERS.find((s) => s.id === "efhw")!.project;
+    p = updateBlock(p, "coax", { outside: "include" });
+    p = { ...p, blocks: p.blocks.filter((b) => b.type !== "counterpoise"), wires: [...p.wires.filter((w) => !w.some((t) => t.startsWith("counterpoise"))), ["unun.b", "coax.shield"]] };
+    const s = await solve(p, 7.15);
+    close(s.z, 50.9, 19.9, 1);
+  });
+  it("a big choke does what disconnecting the shield does", async () => {
+    const f = 14.1, p = dipole("average", "5.3 m"); // a quarter wave of coax, which matters most
+    p.blocks.push({ id: "coax", type: "feedline", cable: "Lossless 50 ohm", length: "10 m", outside: "include" }, { id: "k", type: "choke", impedance: "1000000 ohm", mount: { on: "coax", at: "0 m" } });
+    p.wires = [["coax.near.hot", "d.a"], ["coax.near.return", "d.b"], ["coax.far", "radio.out"]];
+    const choked = await solve(p, f);
+    p.blocks = p.blocks.filter((b) => b.id !== "k");
+    p.blocks.push({ id: "xf", type: "transformer" });
+    p.wires = [["xf.a", "d.a"], ["xf.b", "d.b"], ["xf.line", "coax.near"], ["coax.far", "radio.out"]];
+    const balun = await solve(p, f);
+    close(choked.parts.coax.z!, balun.parts.coax.z!.re, balun.parts.coax.z!.im, 0.5);
+  });
+
+  it("detunes insulated wire like the experiment did", async () => {
+    const p = updateBlock(dipole("free-space"), "d", { insulation: "pvc" });
+    expect((await solve(p, 14.15)).z.im).toBeGreaterThan(0); // bare wire gives -23
+  });
+
+  it("gives every starter a sensible answer", async () => {
+    for (const s of STARTERS) {
+      let last: Update | null = null;
+      await sim.solve({ project: s.project, band: s.project.bands[0], quality: "fine" }, (u) => { last = u; }, never);
+      const a = (last as Update | null)!.answer!;
+      expect(a.points).toHaveLength(21);
+      expect(Math.min(...a.points.map((p) => p.swr)), s.id).toBeLessThan(2); // usable without a tuner somewhere in its first band
+      expect(a.focus!.currents!.amps.length).toBe(a.segments);
+      const total = a.focus!.losses.reduce((t, l) => t + l.watts, 0);
+      expect(total / a.focus!.power, s.id).toBeCloseTo(1, 2);
+    }
+  });
+  it("matches a ZS6BKW on the bands it is known for", async () => { // published dimensions: 28.4 m of wire, 12.2 m of 400 ohm line
+    const p = STARTERS.find((s) => s.id === "doublet")!.project;
+    for (const band of ["40m", "20m", "17m", "12m", "10m"]) {
+      let last: Update | null = null;
+      await sim.solve({ project: p, band, quality: "coarse" }, (u) => { last = u; }, never);
+      expect(Math.min(...(last as Update | null)!.answer!.points.map((x) => x.swr)), band).toBeLessThan(1.8);
+    }
+  });
+  it("answers a feed change without running the engine", async () => {
+    const p = structuredClone(STARTERS[0].project), q = { project: p, band: "20m", quality: "fine" as const };
+    await sim.solve(q, () => {}, never);
+    const run = engine.run;
+    engine.run = () => { throw new Error("ran"); };
+    try {
+      const updates: Update[] = [], t = performance.now();
+      await sim.solve({ ...q, project: updateBlock(p, "coax", { length: "31 m" }) }, (u) => updates.push(u), never);
+      expect(updates).toHaveLength(1);
+      expect(updates[0].done).toBe(true);
+      expect(performance.now() - t).toBeLessThan(50);
+    } finally { engine.run = run; }
+  });
+  it("shares a running sweep between requests that differ only in the feed", async () => {
+    const p = updateBlock(STARTERS[0].project, "mast", { height: "9 m" }), run = engine.run.bind(engine), jobs: number[] = [];
+    engine.run = (j, r, s) => { jobs.push(j.frequencies.length); return run(j, r, s); };
+    try {
+      const first = new AbortController(), q = { band: "20m", quality: "fine" as const };
+      const a = sim.solve({ ...q, project: p }, () => {}, first.signal);
+      let last: Update | null = null;
+      const b = sim.solve({ ...q, project: updateBlock(p, "coax", { length: "5 m" }) }, (u) => { last = u; }, never);
+      first.abort();
+      await expect(a).rejects.toBeInstanceOf(Cancelled);
+      await b;
+      expect((last as Update | null)!.answer!.points).toHaveLength(21);
+      expect(jobs).toEqual([21]);
+    } finally { engine.run = run; }
+  });
+  it("trims a length for the lowest SWR", async () => {
+    const p = updateBlock(STARTERS[0].project, "driven", { length: "11 m" });
+    const t = (await sim.trim(p, "driven", "length", "20m", undefined, never))!;
+    expect(t.swr).toBeLessThan(t.before);
+    expect(parseFloat(t.value)).toBeGreaterThan(9.7);
+    expect(parseFloat(t.value)).toBeLessThan(10.5);
+  });
+  it("trims for exactly the frequency asked for, and shows results there", async () => {
+    const p = STARTERS[0].project, at = async (f: number) => (await sim.trim(p, "driven", "length", "20m", f, never))!;
+    const cw = await at(14.075), voice = await at(14.25);
+    expect(parseFloat(cw.value)).toBeGreaterThan(parseFloat(voice.value) + 0.06); // 1.2% lower in frequency is 1.2% longer
+    const a = (await sim.answer({ project: updateBlock(p, "driven", { length: cw.value }), band: "20m", quality: "fine", focus: 14.075 }, never))!;
+    expect(a.focus!.f).toBe(14.075); expect(a.focus!.swr).toBeCloseTo(cw.swr, 3);
+    expect(a.points).toHaveLength(22); expect(a.points.every((x, i) => !i || x.f > a.points[i - 1].f)).toBe(true);
+  });
+  it("stops quickly when cancelled", async () => {
+    const stop = new AbortController(), t = performance.now();
+    const run = sim.solve({ project: updateBlock(STARTERS[2].project, "radials", { count: "120" }), band: "40m", quality: "fine" }, () => {}, stop.signal);
+    setTimeout(() => stop.abort(), 100);
+    await expect(run).rejects.toBeInstanceOf(Cancelled);
+    expect(performance.now() - t).toBeLessThan(1500);
+  });
+
+  it("stops its runs and cleans up when it is replaced", async () => {
+    const mine = await mkdtemp(join(tmpdir(), "n5d-")), old = new Nec5Engine({ path: path!, cacheDir: join(mine, "cache"), tempDir: mine });
+    const p = dipole("average"), run = new Simulator(old).solve({ project: p, band: "20m", quality: "fine" }, () => {}, never);
+    const end = expect(run).rejects.toBeInstanceOf(Cancelled);
+    await new Promise((go) => setTimeout(go, 60));
+    await old.dispose(); await end;
+    expect((await readdir(mine)).filter((n) => n.startsWith("n5-"))).toEqual([]);
+    await rm(mine, { recursive: true, force: true });
+  });
+
+  it("saves segments on radials in salt water without changing the answer", async () => {
+    const p = updateBlock(STARTERS.find((s) => s.id === "vertical")!.project, "radials", { count: "4" }), ground = groundOf({ ...p, site: { soil: "salt-water" } });
+    const c = compile(p, { ground, designMHz: 7.15 }), out: { re: number; im: number }[] = [], sizes: number[] = [];
+    for (const reach of [Infinity, undefined]) { // short segments all the way, and as the app does it
+      const m = mesh(c, ground, 7.3, "fine", reach);
+      let r: FrequencyResult | undefined;
+      await engine.run({ mesh: m, frequencies: [7.15], patterns: [] }, (x) => { r = x; }, never);
+      out.push(solveFeed(c.parts, c.ports, r!.y, 7.15)!.z); sizes.push(m.segments);
+    }
+    expect(sizes[1]).toBeLessThan(sizes[0] / 3);
+    close(out[1], out[0].re, out[0].im, 0.05);
+  });
+
+  it("loads a short vertical at its base", async () => {
+    const short = (more: Block[] = []) => project([
+      { id: "v", type: "element", fed: true, feed: "base", orientation: "upright", length: "5 m", diameter: "25 mm", mount: { on: "ground" } },
+      { id: "r", type: "radials", count: "16", length: "10 m", mount: { on: "v", at: "base" } }, ...more, radio,
+    ], direct("v.base", "r.hub"), "average", "40m");
+    const bare = await solve(short(), 7.15);
+    for (const at of ["base", "0 m", "start"]) { // a coil right at the feedpoint just adds its own impedance
+      const coil = await solve(short([{ id: "coil", type: "load", kind: "coil", inductance: "5 uH", q: "200", mount: { on: "v", at } }]), 7.15), x = 2 * Math.PI * 7.15 * 5;
+      close(coil.z, bare.z.re + x / 200, bare.z.im + x, 0.01);
+    }
+    const higher = await solve(short([{ id: "coil", type: "load", kind: "coil", inductance: "5 uH", q: "200", mount: { on: "v", at: "2.5 m" } }]), 7.15);
+    expect(higher.z.im).toBeGreaterThan(bare.z.im + 50); // still helps, but less
+    expect(higher.z.im).toBeLessThan(bare.z.im + 220);
+    expect(higher.z.re).toBeGreaterThan(bare.z.re + 1); // more current higher up
+  });
+
+  it("settles for thick tubes", async () => { // 0.94 m of 25 mm tube: 70 - j8 when converged, see short_pieces in research/scripts/experiments.py
+    const p = dipole("free-space"), q = updateBlock(p, "d", { length: "0.94 m", diameter: "25 mm" });
+    close((await solve(q, 146)).z, 70, -8, 4);
+  });
+
+  describe("bad models", () => {
+    const base = () => { const p = dipole("free-space"), g = groundOf(p), c = compile(p, { ground: g, designMHz: 14.15 }); return mesh(c, g, bandOf("20m").to); };
+    const attempt = (m: ReturnType<typeof base>) => engine.run({ mesh: m, frequencies: [14.15], patterns: [] }, () => {}, never);
+    it("reports overlapping wires", async () => { const m = base(); m.wires.push({ ...m.wires[0] }); await expect(attempt(m)).rejects.toThrow(/on top of each other/); });
+    it("reports a source at an open end", async () => { const m = base(); m.ports[0] = { wire: 0, end: 0 }; await expect(attempt(m)).rejects.toThrow(/open end/); });
+    it("reports a wire without length", async () => { const m = base(); m.wires.push({ ...m.wires[0], b: m.wires[0].a }); await expect(attempt(m)).rejects.toThrow(/no length/); });
+    it("keeps the engine's own words", async () => {
+      const m = base(); m.ports[0] = { wire: 0, end: 0 };
+      await expect(attempt(m)).rejects.toSatisfy((e) => e instanceof EngineError && /ERROR/.test(e.raw));
+    });
+    it("doesn't mistake no output for success", async () => { const m = base(); m.ports = []; await expect(attempt(m).then(() => "ok")).resolves.toBe("ok"); expect(writeDeck(m, [{ f: 14, pattern: false }])).not.toContain("EX"); });
+  });
+});

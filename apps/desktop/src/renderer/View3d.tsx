@@ -1,0 +1,173 @@
+import { Component, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Canvas, useThree } from "@react-three/fiber";
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
+import type { Focus } from "@app/analysis";
+import type { Compiled, Vec3 } from "@app/core";
+import { format } from "@app/core";
+import { logRadius } from "./charts/scale.ts";
+import { select, useApp } from "./store.ts";
+
+/** Colors come from the style sheet, so that both themes stay in one place. */
+function useColors() {
+  const read = () => {
+    const s = getComputedStyle(document.documentElement), c = (n: string) => new THREE.Color(s.getPropertyValue(n).trim() || "#888");
+    return { support: c("--support"), metal: c("--metal"), quiet: c("--metal-quiet"), hot: c("--metal-hot"), sel: c("--sel"), line: c("--line"), now: c("--now"), north: c("--muted") };
+  };
+  const [colors, set] = useState(read);
+  useEffect(() => {
+    const m = matchMedia("(prefers-color-scheme: dark)"), f = () => set(read());
+    m.addEventListener("change", f);
+    return () => m.removeEventListener("change", f);
+  }, []);
+  return colors;
+}
+
+interface Group { block: string; ends: number[]; colors: number[]; width: number; dashed?: boolean }
+
+function Lines({ g, onPick }: { g: Group; onPick: () => void }) {
+  const size = useThree((s) => s.size), invalidate = useThree((s) => s.invalidate);
+  const object = useMemo(() => {
+    const geo = new LineSegmentsGeometry(), mat = new LineMaterial({ vertexColors: true, linewidth: g.width, dashed: g.dashed, dashSize: 0.4, gapSize: 0.3 });
+    geo.setPositions(g.ends); geo.setColors(g.colors);
+    const o = new LineSegments2(geo, mat);
+    if (g.dashed) o.computeLineDistances();
+    return o;
+  }, [g]);
+  useEffect(() => { object.material.resolution.set(size.width, size.height); invalidate(); }, [object, size, invalidate]);
+  useEffect(() => () => { object.geometry.dispose(); object.material.dispose(); }, [object]);
+  return <primitive object={object} onClick={(e: { stopPropagation(): void; delta: number }) => { if (e.delta < 4) { e.stopPropagation(); onPick(); } }} />;
+}
+
+/** Copies of a ring, spelled out for drawing. */
+function expand(c: Compiled) {
+  return c.strands.flatMap((s) => {
+    const n = s.copies?.count ?? 1, o = s.copies?.center ?? [0, 0, 0];
+    return Array.from({ length: n }, (_, k) => {
+      const t = (2 * Math.PI * k) / n, turn = (v: Vec3): Vec3 => k ? [o[0] + (v[0] - o[0]) * Math.cos(t) - (v[1] - o[1]) * Math.sin(t), o[1] + (v[0] - o[0]) * Math.sin(t) + (v[1] - o[1]) * Math.cos(t), v[2]] : v;
+      return s.pieces.map((p) => ({ block: s.block, a: turn(p.a), b: turn(p.b) }));
+    }).flat();
+  });
+}
+
+function PatternSurface({ focus, size, color }: { focus: Focus; size: number; color: THREE.Color }) {
+  const geometry = useMemo(() => {
+    const { grid, gain } = focus.pattern, at: number[] = [], index: number[] = [], top = focus.figures.gain;
+    for (let p = 0; p < grid.phis; p++) for (let t = 0; t < grid.thetas; t++) {
+      const r = size * logRadius(gain[p * grid.thetas + t], top), th = (t * grid.dTheta * Math.PI) / 180, ph = (p * grid.dPhi * Math.PI) / 180;
+      at.push(r * Math.sin(th) * Math.cos(ph), r * Math.sin(th) * Math.sin(ph), r * Math.cos(th));
+      if (p < grid.phis - 1 && t < grid.thetas - 1) { const i = p * grid.thetas + t, j = i + grid.thetas; index.push(i, i + 1, j, j, i + 1, j + 1); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    return g;
+  }, [focus, size]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return (
+    <group>
+      <mesh geometry={geometry} raycast={() => null}><meshLambertMaterial color={color} transparent opacity={0.34} side={THREE.DoubleSide} depthWrite={false} /></mesh>
+      <mesh geometry={geometry} raycast={() => null}><meshBasicMaterial color={color} wireframe transparent opacity={0.13} depthWrite={false} /></mesh>
+    </group>
+  );
+}
+
+function Rig({ center, radius, opened }: { center: Vec3; radius: number; opened: number }) {
+  const { camera, gl, invalidate } = useThree(), controls = useRef<OrbitControls | null>(null), fitted = useRef(0), last = useRef(-1), aimed = useRef(new THREE.Vector3());
+  useEffect(() => {
+    const c = new OrbitControls(camera, gl.domElement);
+    c.addEventListener("change", () => invalidate());
+    c.maxPolarAngle = Math.PI * 0.55;
+    controls.current = c;
+    fitted.current = 0;
+    return () => c.dispose();
+  }, [camera, gl, invalidate]);
+  useEffect(() => {
+    const c = controls.current;
+    if (!c) return;
+    // Refit only when the size really changed, so that the view stays put during small edits.
+    if (last.current === opened && fitted.current && radius / fitted.current < 1.15 && radius / fitted.current > 0.6 && aimed.current.distanceTo(new THREE.Vector3(...center)) < radius * 0.3) return;
+    const from = last.current === opened && fitted.current ? camera.position.clone().sub(c.target).normalize() : new THREE.Vector3(-0.62, -0.62, 0.42).normalize();
+    fitted.current = radius; last.current = opened; aimed.current.set(...center);
+    c.target.set(...center);
+    camera.position.copy(c.target).addScaledVector(from, radius * 3.1);
+    camera.near = radius / 200; camera.far = radius * 60;
+    camera.updateProjectionMatrix();
+    c.update();
+    invalidate();
+  }, [camera, radius, opened, center, invalidate]);
+  return null;
+}
+
+function North({ size, color }: { size: number; color: THREE.Color }) {
+  const map = useMemo(() => {
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const x = c.getContext("2d")!; x.font = "600 44px 'Segoe UI', sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = `#${color.getHexString()}`; x.fillText("N", 32, 34);
+    return new THREE.CanvasTexture(c);
+  }, [color]);
+  useEffect(() => () => map.dispose(), [map]);
+  return <sprite position={[size * 1.06, 0, 0]} scale={size * 0.11}><spriteMaterial map={map} depthWrite={false} /></sprite>;
+}
+
+class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
+  override state = { broken: false };
+  static getDerivedStateFromError() { return { broken: true }; }
+  override render() { return this.state.broken ? <p className="empty">The 3D view needs graphics support that isn't available here. Everything else works.</p> : this.props.children; }
+}
+
+export function View3d() {
+  const c = useApp((s) => s.compiled), selected = useApp((s) => s.selected), focus = useApp((s) => s.answers[s.band]?.focus), fresh = useApp((s) => s.fresh);
+  const system = useApp((s) => s.settings.units), opened = useApp((s) => s.opened), colors = useColors(), [surface, setSurface] = useState(false);
+  const pieces = useMemo(() => expand(c), [c]);
+
+  const { center, radius } = useMemo(() => {
+    const pts = [...pieces.flatMap((p) => [p.a, p.b]), ...c.supports.flatMap((s) => [s.a, s.b])];
+    if (!pts.length) return { center: [0, 0, 2] as Vec3, radius: 6 };
+    const lo = [0, 1, 2].map((i) => Math.min(...pts.map((p) => p[i]))), hi = [0, 1, 2].map((i) => Math.max(...pts.map((p) => p[i])));
+    const mid = lo.map((l, i) => (l + hi[i]) / 2) as unknown as Vec3;
+    return { center: mid, radius: Math.max(0.3, Math.hypot(...lo.map((l, i) => hi[i] - l)) / 2) };
+  }, [pieces, c]);
+
+  const groups = useMemo(() => {
+    const out = new Map<string, Group>(), current = fresh ? focus?.currents : null, most = current ? Math.max(...current.amps) || 1 : 1;
+    const add = (block: string, a: ArrayLike<number>, b: ArrayLike<number>, color: THREE.Color, width: number, dashed = false) => {
+      const g = out.get(block) ?? { block, ends: [], colors: [], width, dashed };
+      g.ends.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+      g.colors.push(color.r, color.g, color.b, color.r, color.g, color.b);
+      out.set(block, g);
+    };
+    for (const s of c.supports) add(s.block, s.a, s.b, selected === s.block ? colors.sel : colors.support, selected === s.block ? 4 : 3);
+    if (current) {
+      const tint = new THREE.Color();
+      current.amps.forEach((amps, i) => {
+        const block = current.blocks[i], on = selected === block;
+        tint.copy(colors.quiet).lerp(colors.hot, Math.sqrt(amps / most));
+        add(block, current.ends.subarray(i * 6, i * 6 + 3), current.ends.subarray(i * 6 + 3, i * 6 + 6), tint, on ? 5.5 : 3);
+      });
+    } else for (const p of pieces) add(p.block, p.a, p.b, selected === p.block ? colors.sel : colors.metal, selected === p.block ? 5.5 : 3);
+    return [...out.values()];
+  }, [c, pieces, focus, fresh, colors, selected]);
+
+  const grid = useMemo(() => { const unit = system === "feet" ? 0.3048 : 1, raw = (radius * 2.6) / 10 / unit, p = 10 ** Math.floor(Math.log10(raw)), step = (raw / p > 5 ? 10 * p : raw / p > 2 ? 5 * p : raw / p > 1 ? 2 * p : p) * unit; return { step, size: step * 10 }; }, [radius, system]);
+  const lines = useMemo(() => { const g = new THREE.GridHelper(grid.size * 2, 20, colors.line, colors.line); g.rotation.x = Math.PI / 2; return g; }, [grid, colors]);
+  return (
+    <div className="view3d">
+      <Guard>
+        <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: 38, up: [0, 0, 1], position: [-20, -20, 14] }} onPointerMissed={() => select(null)} aria-label="Antenna in three dimensions">
+          <ambientLight intensity={1.6} /><directionalLight position={[-3, -4, 6]} intensity={1.7} />
+          <primitive object={lines} />
+          <North size={grid.size} color={colors.north} />
+          {groups.map((g) => <Lines key={g.block} g={g} onPick={() => select(g.block)} />)}
+          {surface && focus && <PatternSurface focus={focus} size={radius * 1.1} color={colors.now} />}
+          <Rig center={center} radius={radius} opened={opened} />
+        </Canvas>
+      </Guard>
+      <div className="overlay"><span>Grid {format(grid.step, "length", system)}. Stronger color, more current.</span>
+        <button aria-pressed={surface} disabled={!focus} onClick={() => setSurface(!surface)}>Pattern</button></div>
+    </div>
+  );
+}

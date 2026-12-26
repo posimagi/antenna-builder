@@ -1,0 +1,33 @@
+{
+  "name": "nec5-gui",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node tools/start.mjs",
+    "launch": "npm --workspace @app/desktop run launch",
+    "dev": "npm --workspace @app/desktop run dev",
+    "build": "npm --workspace @app/desktop run build",
+    "test": "vitest run",
+    "test:app": "npm --workspace @app/desktop run test:app",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "oxlint packages apps",
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "cli": "node apps/cli/src/main.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-react": "^6.4.0",
+    "oxlint": "^1.99.0",
+    "rolldown": "~1.6.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

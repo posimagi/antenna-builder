@@ -1,0 +1,97 @@
+import { type ReactNode, useState } from "react";
+import { azimuthCut, elevationCut, gainAt } from "@app/analysis/pattern";
+import { format } from "@app/core";
+import { middleOf, bandOf } from "@app/parts";
+import { mhz, summarize, swrAt } from "../charts/scale.ts";
+import { PolarChart } from "../charts/PolarChart.tsx";
+import { SwrChart } from "../charts/SwrChart.tsx";
+import { swrText } from "../diagram/Diagram.tsx";
+import { compareWithDipole } from "../solver.ts";
+import { setBand, setFocus, useApp } from "../store.ts";
+
+const db = (n: number) => `${n < -0.05 ? "−" : ""}${Math.abs(n).toFixed(1)}`;
+type Tab = "swr" | "pattern" | "power" | "bands";
+const Tile = ({ label, value, note }: { label: string; value: ReactNode; note?: string }) => <div className="tile"><span>{label}</span><b>{value}</b>{note && <small>{note}</small>}</div>;
+
+/** One line for each band, so that a compromise on one of them doesn't stay hidden. */
+function AllBands() {
+  const bands = useApp((s) => s.project.bands), answers = useApp((s) => s.answers), now = useApp((s) => s.band);
+  return (
+    <table className="all-bands"><caption>Frequencies in MHz. Gain, angle, and power are for the middle of each band</caption>
+      <thead><tr><th>Band</th><th>Lowest SWR</th><th>Gain</th><th>Angle</th><th>Radiated</th></tr></thead>
+      <tbody>{bands.map((id) => {
+        const a = answers[id], sum = a && summarize(a.points), g = a?.focus?.figures;
+        return <tr key={id} className={id === now ? "on" : ""}><td><button className="link" onClick={() => setBand(id)}>{bandOf(id).label}</button></td>
+          {sum && g ? <><td>{swrText(sum.best.swr)} at {sum.best.f.toFixed(2)}<small>{sum.usable ? `2 or less: ${sum.usable[0].toFixed(2)} to ${sum.usable[1].toFixed(2)}` : "never 2 or less"}</small></td><td>{db(g.gain)} dBi</td><td>{g.elevation}°</td><td>{Math.round(g.radiated * 100)}%</td></>
+            : <td colSpan={4} className="muted">Calculating…</td>}</tr>;
+      })}</tbody></table>
+  );
+}
+
+export function Results({ tools }: { tools: ReactNode }) {
+  const [picked, setTab] = useState<Tab>("swr");
+  const s = useApp(), tab = picked === "bands" && s.project.bands.length < 2 ? "swr" : picked, answer = s.answers[s.band], focus = answer?.focus;
+  const errors = s.compiled.issues.some((i) => i.level === "error");
+  if (!answer || !focus) {
+    const why = s.failure ? s.failure.message : s.project.blocks.length === 0 ? "Results appear here as soon as there is an antenna with a transmitter."
+      : errors ? "Results appear once the problems listed under Checks are solved." : s.engine === undefined ? "Looking for NEC-5…"
+        : !s.engine?.ok ? "NEC-5 isn't set up yet, so nothing can be calculated." : "Calculating…";
+    return (
+      <section className="results" aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
+        <div className="empty"><p>{why}</p>
+          {s.failure?.raw && <details><summary>What the engine said</summary><pre>{s.failure.raw}</pre></details>}
+          {s.engine !== undefined && !s.engine?.ok && <button onClick={() => useApp.setState({ dialog: "engine" })}>Set up NEC-5</button>}
+        </div>
+      </section>
+    );
+  }
+  const f = focus.figures, word = s.pinned?.word, pin = s.pinned?.answers[s.band], old = pin?.focus, all = f.beamwidth === null && f.frontToBack < 1.5;
+  const { grid } = focus.pattern, free = grid.dTheta * (grid.thetas - 1) > 90, high = f.elevation > 70 && !free, side = high ? 30 : f.elevation, outer = Math.max(f.gain, old?.figures.gain ?? -99);
+  return (
+    <section className={`results ${s.fresh ? "" : "stale"}`} aria-label="Results" aria-busy={s.busy}>
+      <h2>Results at {mhz(focus.f)} MHz {s.busy && <span className="busy">calculating {answer.points.length} of {answer.expected}</span>}
+        <span className="grow" />
+        {tools}
+      </h2>
+      <div className="actions-row">
+        {s.pinned ? <button className="link" onClick={() => useApp.setState({ pinned: null })}>Unpin {s.pinned.label}</button>
+          : <><button className="link" title="Keep these results on the charts while you change things" onClick={() => useApp.setState({ pinned: { label: "this version", word: "was", answers: s.answers } })}>Pin to compare</button>
+            <button className="link" title="Show a dipole as high as the top of this antenna, fed without loss" disabled={!s.fresh} onClick={() => void compareWithDipole()}>Compare with a dipole</button></>}
+      </div>
+      <div className="tiles">
+        <Tile label="SWR" value={swrText(focus.swr)} note={pin ? `${word} ${swrText(swrAt(pin.points, focus.f))}` : undefined} />
+        <Tile label="Gain" value={`${db(f.gain)} dBi`} note={old ? `${word} ${db(old.figures.gain)}` : undefined} />
+        <Tile label="Best angle" value={`${f.elevation}° up`} note={old ? `${word} ${old.figures.elevation}°` : all ? "all around" : `toward ${f.bearing}°`} />
+        <Tile label="Front-to-back" value={high || f.frontToBack < 0.05 ? "none" : `${f.frontToBack.toFixed(1)} dB`} note={old ? `${word} ${old.figures.frontToBack < 0.05 ? "none" : old.figures.frontToBack.toFixed(1)}` : undefined} />
+        <Tile label="Radiated" value={`${Math.round(f.radiated * 100)}%`} note={old ? `${word} ${Math.round(old.figures.radiated * 100)}%` : undefined} />
+      </div>
+      <p className={`confidence ${s.confidence?.level ?? ""}`}>{s.confidence ? <><b>{{ good: "✓ Good", fair: "◐ Fair", poor: "✗ Low" }[s.confidence.level]} confidence.</b> {s.confidence.reason}</> : "Checking how far to trust this…"}</p>
+      <div className="tabs" role="tablist">
+        {([["swr", "SWR"], ["pattern", "Pattern"], ["power", "Power"], ...(s.project.bands.length > 1 ? [["bands", "All bands"]] : [])] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+      </div>
+      {s.pinned && <div className="legend"><span><i className="now" />Now</span><span><i className="pinned" />{s.pinned.label[0].toUpperCase() + s.pinned.label.slice(1)}</span>{!pin && <em>{s.pinned.word === "dipole" ? "No results for the dipole on this band yet." : "The pinned version has no results for this band."}</em>}
+        {old && Math.abs(old.f - focus.f) > 1e-6 && <em>Its gain and pattern are for {mhz(old.f)} MHz.</em>}</div>}
+      <div className="body" role="tabpanel">
+        {tab === "swr" && <SwrChart answer={answer} pinned={pin} focus={s.focus ?? middleOf(bandOf(s.band))} onFocus={setFocus} />}
+        {tab === "pattern" && <>
+          <div className="polars">
+            <PolarChart up title={`From the side, toward ${f.bearing}°`} rays={elevationCut(focus.pattern, f.bearing)} pinned={old ? elevationCut(old.pattern, f.bearing) : undefined} outer={outer} />
+            <PolarChart title={`From above, at ${side}° up`} rays={azimuthCut(focus.pattern, side)} pinned={old ? azimuthCut(old.pattern, side) : undefined} outer={outer} />
+          </div>
+          <table className="angles"><caption>Gain toward {f.bearing}°, by angle above the horizon</caption>
+            <thead><tr><th>Angle</th>{[5, 10, 20, 30, 60].map((a) => <th key={a}>{a}°</th>)}</tr></thead>
+            <tbody><tr><td>dBi</td>{[5, 10, 20, 30, 60].map((a) => <td key={a}>{db(gainAt(focus.pattern, a, f.bearing))}</td>)}</tr>
+              {old && <tr><td>Change</td>{[5, 10, 20, 30, 60].map((a) => { const d = gainAt(focus.pattern, a, f.bearing) - gainAt(old.pattern, a, f.bearing); return <td key={a}>{d >= 0 ? "+" : "−"}{Math.abs(d).toFixed(1)}</td>; })}</tr>}</tbody></table>
+          <p className="note">Low angles (5° to 20°) reach far. High angles (60° and up) cover the first few hundred kilometers on the lower bands.</p>
+        </>}
+        {tab === "bands" && <AllBands />}
+        {tab === "power" && <>
+          <table className="losses"><caption>Of {format(focus.power, "power")} from the transmitter</caption>
+            <tbody>{focus.losses.map((l) => { const k = Math.max(0, l.watts / focus.power); return (
+              <tr key={l.label + l.block} className={l.label === "Radiated" ? "good" : ""}><td>{l.label}</td><td className="bar"><i style={{ width: `${Math.min(100, k * 100)}%` }} /></td><td>{format(l.watts, "power")}</td><td>{Math.round(k * 100)}%</td></tr>); })}</tbody></table>
+          <p className="note">Over real ground, some power always warms the soil. A tuner in the radio can hide a high SWR from the transmitter, but not the extra loss in the coax.</p>
+        </>}
+      </div>
+    </section>
+  );
+}

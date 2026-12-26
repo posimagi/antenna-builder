@@ -1,0 +1,130 @@
+// Keeps the solver working on what the user is looking at.
+
+import type { Answer, Confidence } from "@app/analysis";
+import { format, type Project } from "@app/core";
+import { referenceDipole } from "@app/parts";
+import type { Channel, FromSolver, ToSolver } from "../shared/protocol.ts";
+import { type Pinned, type State, useApp } from "./store.ts";
+
+const get = useApp.getState, set = useApp.setState;
+let port: MessagePort | null = null, count = 0;
+const replies = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+const send = (m: ToSolver) => port?.postMessage(m);
+
+interface Asked { id: number; project: Project; band: string; coarse: boolean; focus?: number; done: boolean }
+const asked: Record<Channel, Asked | null> = { main: null, back: null };
+let waiting = false;
+/** Bands already asked for in the background, so that one that fails isn't asked for again until something changes. */
+let tried: { project: Project | null; bands: Set<string> } = { project: null, bands: new Set() };
+
+function solve(ch: Channel, band: string) {
+  const s = get(), coarse = ch === "main" && s.dragging, focus = ch === "main" ? s.focus : undefined;
+  asked[ch] = { id: ++count, project: s.project, band, coarse, focus, done: false };
+  send({ t: "solve", ch, id: count, q: { project: s.project, band, quality: coarse ? "coarse" : "fine", focus, units: s.settings.units } });
+}
+
+/** Ask for whatever is missing. While dragging, let each quick answer finish, or nothing would ever show. */
+function next() {
+  const s = get();
+  if (!port || !s.engine?.ok) return;
+  const m = asked.main;
+  const stale = !m || m.project !== s.project || m.band !== s.band || m.focus !== s.focus || m.coarse !== s.dragging;
+  if (stale) {
+    if (s.dragging && m && !m.done) { waiting = true; return; }
+    waiting = false;
+    if (asked.back && !asked.back.done && asked.back.project !== s.project) { send({ t: "stop", ch: "back" }); asked.back = null; tried.project = null; }
+    set({ busy: true });
+    solve("main", s.band);
+    return;
+  }
+  if (!m.done || s.dragging || !s.compiled.ok) return;
+  if (asked.back && !asked.back.done && asked.back.project === s.project) return;
+  if (tried.project !== s.project) tried = { project: s.project, bands: new Set() };
+  const other = s.project.bands.find((b) => b !== s.band && !s.answers[b] && !tried.bands.has(b));
+  if (other) { tried.bands.add(other); solve("back", other); return; }
+  // With everything else done, find out how far to trust it.
+  if (checked?.project === s.project && checked.band === s.band && checked.focus === s.focus) return;
+  const mine = (checked = { project: s.project, band: s.band, focus: s.focus });
+  ask<Confidence | null>((id) => ({ t: "confidence", id, ...mine })).then((confidence) => {
+    if (checked !== mine) return;
+    if (!confidence) checked = null; // it was cancelled, so ask again once things are quiet
+    const now = get();
+    if (now.project === mine.project && now.band === mine.band && now.focus === mine.focus) set({ confidence });
+  }, () => { if (checked === mine) set({ confidence: { level: "fair", reason: "The check with less detail couldn't be done." } }); });
+}
+let checked: { project: Project; band: string; focus?: number } | null = null;
+
+function hear(m: FromSolver) {
+  if (m.t === "engine") { set({ engine: m.info }); asked.main = asked.back = checked = null; tried.project = null; next(); return; }
+  if (m.t === "reply") {
+    const r = replies.get(m.id);
+    replies.delete(m.id);
+    if (m.error) r?.reject(new Error(m.error)); else r?.resolve(m.value);
+    return;
+  }
+  const a = asked[m.ch];
+  if (!a || a.id !== m.id) return;
+  const s = get(), current = a.project === s.project;
+  if (m.t === "failed") {
+    a.done = true;
+    if (m.ch === "main") set({ busy: false, ...(current ? { failure: { message: m.message, raw: m.raw }, answers: {}, fresh: false } : {}) });
+  } else {
+    a.done = m.done;
+    if (m.ch === "back") { if (m.done && m.answer && current) set({ answers: { ...s.answers, [a.band]: m.answer } }); }
+    else {
+      const patch: Partial<State> = { busy: !m.done, failure: null, engineIssues: m.issues };
+      // Hold the last full picture until the new one has a pattern, so that the charts don't blink.
+      if (m.answer?.focus && (current || s.dragging)) { patch.answers = { ...s.answers, [a.band]: m.answer }; patch.fresh = current; }
+      if (!m.answer && m.done && current) { patch.answers = {}; patch.fresh = false; }
+      set(patch);
+    }
+  }
+  if (m.t === "failed" || m.done || waiting) next();
+}
+
+export function startSolver() {
+  window.addEventListener("message", (e) => {
+    if (e.source !== window || e.data !== "solver-port" || !e.ports[0]) return;
+    port = e.ports[0];
+    port.onmessage = (x) => hear(x.data as FromSolver);
+    for (const r of replies.values()) r.reject(new Error("The solver restarted. Try again."));
+    replies.clear();
+    asked.main = asked.back = checked = null;
+    tried.project = null;
+    send({ t: "engine", path: get().settings.enginePath });
+  });
+  useApp.subscribe((s, was) => {
+    if (s.project !== was.project || s.band !== was.band || s.focus !== was.focus || s.dragging !== was.dragging) next();
+  });
+  window.app.connectSolver();
+}
+
+export const useEngineAt = (path?: string) => { set({ engine: undefined }); send({ t: "engine", path }); };
+
+const ask = <T>(make: (id: number) => ToSolver) => new Promise<T>((resolve, reject) => {
+  if (!port) { reject(new Error("The solver isn't running.")); return; }
+  const id = ++count;
+  replies.set(id, { resolve: resolve as (v: unknown) => void, reject });
+  send(make(id));
+});
+
+export interface Trimmed { value: string; swr: number; before: number }
+export const trim = (block: string, prop: string) => {
+  const { project, band, focus, settings } = get();
+  return ask<Trimmed | null>((id) => ({ t: "trim", id, project, block, prop, band, focus, units: settings.units }));
+};
+export const deck = () => { const { project, band, focus } = get(); return ask<string>((id) => ({ t: "deck", id, project, band, focus })); };
+
+/** Puts a dipole on the charts that hangs as high as the top of this antenna and faces the way this antenna radiates best. */
+export async function compareWithDipole() {
+  const s = get(), tops = s.compiled.strands.flatMap((x) => x.pieces.flatMap((q) => [q.a[2], q.b[2]]));
+  const height = Math.max(1, ...tops), bearing = s.answers[s.band]?.focus?.figures.bearing ?? 0;
+  let mine: Pinned = { label: `dipole at ${format(height, "length", s.settings.units)}`, word: "dipole", answers: {} };
+  set({ pinned: mine });
+  for (const band of [s.band, ...s.project.bands.filter((b) => b !== s.band)]) {
+    const a = await ask<Answer | null>((id) => ({ t: "answer", id, q: { project: referenceDipole(s.project, band, height, bearing), band, quality: "fine", focus: band === s.band ? s.focus : undefined } })).catch(() => null);
+    if (get().pinned !== mine) return; // unpinned, or something else was pinned
+    if (get().engine !== s.engine) { set({ pinned: null }); return; } // never mix two engines in one comparison
+    if (a) { mine = { ...mine, answers: { ...mine.answers, [band]: a } }; set({ pinned: mine }); }
+  }
+}

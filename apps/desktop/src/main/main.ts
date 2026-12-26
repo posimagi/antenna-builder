@@ -1,0 +1,152 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, shell, utilityProcess, type UtilityProcess } from "electron";
+import type { Settings } from "../shared/protocol.ts";
+
+const testing = process.env.APP_TEST === "1"; // tests keep the window off the screen and use their own settings folder
+if (process.env.APP_DATA) app.setPath("userData", process.env.APP_DATA);
+app.setName("nec5-gui");
+
+let win: BrowserWindow | null = null, solver: UtilityProcess | null = null, unsaved = false, closing = false, quitting = false;
+/** Files the user picked in a dialog. The interface can't write anywhere else. */
+const allowed = new Set<string>();
+/** When the solver last stopped on its own, so that one that can't run isn't started forever. */
+const exits: number[] = [];
+
+// ---------- settings ----------
+
+const defaults: Settings = { units: "metric", theme: "system", started: false };
+const settingsFile = () => join(app.getPath("userData"), "settings.local.json");
+let settings: Settings | null = null;
+
+function readSettings(): Settings {
+  if (settings) return settings;
+  let saved: Partial<Settings> = {};
+  try { saved = JSON.parse(readFileSync(settingsFile(), "utf8")) as Partial<Settings>; } catch { /* first start */ }
+  settings = { ...defaults, ...saved };
+  return settings;
+}
+function writeSettings(patch: Partial<Settings>): Settings {
+  settings = { ...readSettings(), ...patch };
+  mkdirSync(app.getPath("userData"), { recursive: true });
+  writeFileSync(`${settingsFile()}.new`, JSON.stringify(settings, null, 2));
+  renameSync(`${settingsFile()}.new`, settingsFile());
+  nativeTheme.themeSource = settings.theme;
+  return settings;
+}
+
+// ---------- solver ----------
+
+function startSolver(): UtilityProcess {
+  const child = utilityProcess.fork(join(__dirname, "solver.cjs"), [join(app.getPath("userData"), "ground-tables")], { serviceName: "Antenna solver", stdio: "inherit" });
+  child.on("exit", () => {
+    if (solver === child) solver = null;
+    if (quitting || !win) return;
+    const now = Date.now();
+    while (exits.length && now - exits[0] > 30_000) exits.shift();
+    if (exits.push(now) <= 3) connectSolver(); // start again, and let the interface repeat its question
+    else dialog.showErrorBox("nec5-gui", "The part of the app that runs the calculations keeps stopping. Save your work and start the app again.");
+  });
+  return child;
+}
+function connectSolver() {
+  if (!win) return;
+  solver ??= startSolver();
+  const { port1, port2 } = new MessageChannelMain();
+  solver.postMessage("connect", [port1]);
+  win.webContents.postMessage("solver-port", null, [port2]);
+}
+
+// ---------- files ----------
+
+const FILTERS = [{ name: "Antenna project", extensions: ["antenna", "json"] }, { name: "All files", extensions: ["*"] }];
+async function write(path: string, text: string) {
+  await writeFile(`${path}.saving`, text, "utf8"); // never leave half a file behind
+  await rename(`${path}.saving`, path);
+}
+
+ipcMain.handle("settings", () => readSettings());
+ipcMain.handle("save-settings", (_e, patch: Partial<Settings>) => {
+  const { enginePath, units, theme, started } = patch;
+  return writeSettings({ ...(enginePath !== undefined ? { enginePath } : {}), ...(units ? { units } : {}), ...(theme ? { theme } : {}), ...(started !== undefined ? { started } : {}) });
+});
+ipcMain.handle("browse-engine", async () => {
+  const r = await dialog.showOpenDialog(win!, { title: "Where is NEC-5?", properties: ["openFile"], filters: [{ name: "Programs", extensions: ["exe"] }, { name: "All files", extensions: ["*"] }] });
+  return r.filePaths[0] ?? null;
+});
+ipcMain.handle("open-file", async () => {
+  const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: FILTERS });
+  const path = r.filePaths[0];
+  if (!path) return null;
+  allowed.add(path);
+  return { path, text: await readFile(path, "utf8") };
+});
+ipcMain.handle("save-file", async (_e, path: string | null, text: string, name: string) => {
+  let to = path && allowed.has(path) ? path : null;
+  if (!to) {
+    const r = await dialog.showSaveDialog(win!, { defaultPath: `${name.replace(/[\\/:*?"<>|]/g, "-")}.antenna`, filters: FILTERS });
+    if (r.canceled || !r.filePath) return null;
+    to = r.filePath;
+    allowed.add(to);
+  }
+  await write(to, text);
+  return to;
+});
+ipcMain.handle("export-text", async (_e, text: string, name: string, extension: string) => {
+  const r = await dialog.showSaveDialog(win!, { defaultPath: `${name.replace(/[\\/:*?"<>|]/g, "-")}.${extension}` });
+  if (r.canceled || !r.filePath) return null;
+  await write(r.filePath, text);
+  return r.filePath;
+});
+ipcMain.on("title", (_e, title: string, dirty: boolean) => { unsaved = dirty; win?.setTitle(`${dirty ? "• " : ""}${title}`); });
+ipcMain.on("connect-solver", connectSolver);
+ipcMain.on("close-now", () => { closing = true; win?.close(); });
+
+// ---------- window ----------
+
+function createWindow() {
+  const w = new BrowserWindow({
+    width: 1480, height: 920, minWidth: 1000, minHeight: 640, show: false, title: "nec5-gui",
+    ...(testing ? { x: -4000, y: 0, skipTaskbar: true } : {}),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#151a18" : "#f3f4f1",
+    webPreferences: { preload: join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, ...(testing ? { backgroundThrottling: false } : {}) },
+  });
+  win = w;
+  w.once("ready-to-show", () => { if (testing) w.showInactive(); else w.show(); });
+  const page = join(__dirname, "renderer", "index.html"), dev = process.env.APP_DEV_URL;
+  // This window only ever shows the app itself.
+  w.webContents.on("will-navigate", (e, url) => { if (!(dev && url.startsWith(dev)) && url !== pathToFileURL(page).href) e.preventDefault(); });
+  w.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith("https://")) void shell.openExternal(url); return { action: "deny" }; });
+  w.on("close", (e) => {
+    if (closing || !unsaved || testing) return;
+    e.preventDefault();
+    const choice = dialog.showMessageBoxSync(w, { type: "question", message: "Save changes to this antenna?", buttons: ["Save", "Don't save", "Cancel"], defaultId: 0, cancelId: 2, noLink: true });
+    if (choice === 0) w.webContents.send("save-and-close");
+    else if (choice === 1) { closing = true; w.close(); }
+  });
+  w.on("closed", () => { win = null; });
+  if (dev) void w.loadURL(dev); else void w.loadFile(page);
+}
+
+if (!testing && !app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on("second-instance", () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
+  void app.whenReady().then(() => {
+    if (!existsSync(join(__dirname, "renderer", "index.html")) && !process.env.APP_DEV_URL) { dialog.showErrorBox("nec5-gui", "The app hasn't been built. Run: npm run build"); app.quit(); return; }
+    nativeTheme.themeSource = readSettings().theme;
+    Menu.setApplicationMenu(null); // everything is in the window, where it can be found
+    createWindow();
+  });
+  app.on("window-all-closed", () => app.quit());
+  app.on("before-quit", () => { quitting = true; });
+  app.on("will-quit", (e) => {
+    if (!solver) return;
+    e.preventDefault(); // let the solver clean up its temporary folder first
+    const s = solver, done = () => { solver = null; app.quit(); };
+    const timer = setTimeout(() => { s.kill(); done(); }, 2000);
+    s.once("exit", () => { clearTimeout(timer); done(); });
+    s.postMessage("quit");
+  });
+}

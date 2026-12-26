@@ -1,0 +1,54 @@
+// Runs a project file without the interface:  npm run cli -- antenna.json [--band 20m] [--json] [--deck]
+
+import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import { Simulator, type Update } from "@app/analysis";
+import { format, parseProject, ProjectFileError } from "@app/core";
+import { EngineError, findNec5, Nec5Engine } from "@app/engines";
+import { bandOf, BANDS, settle, STARTERS } from "@app/parts";
+
+const { values: o, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { band: { type: "string" }, engine: { type: "string" }, focus: { type: "string" }, json: { type: "boolean" }, deck: { type: "boolean" }, quick: { type: "boolean" } },
+});
+const fail = (message: string): never => { console.error(message); process.exit(1); };
+const file = positionals[0] ?? fail(`Give a project file, or a starter: ${STARTERS.map((s) => s.id).join(", ")}`);
+
+try {
+  const starter = STARTERS.find((s) => s.id === file)?.project, { project, notes } = starter ? { project: starter, notes: [] } : settle(parseProject(readFileSync(file, "utf8")));
+  for (const n of notes) console.error(n);
+  const path = (await findNec5([o.engine])) ?? fail("NEC-5 wasn't found. Give its location with --engine or NEC5_EXE.");
+  const engine = new Nec5Engine({ path }), sim = new Simulator(engine), band = o.band ?? project.bands[0];
+  if (!BANDS.some((b) => b.id === band)) fail(`There is no band called “${band}”. Known bands: ${BANDS.map((b) => b.id).join(", ")}`);
+  const focus = o.focus ? Number(o.focus) : undefined;
+  if (focus !== undefined && !(focus > 0)) fail("--focus takes a frequency in MHz.");
+  if (o.deck) console.log(sim.deck(project, band, focus));
+  else {
+    let last: Update | null = null;
+    await sim.solve({ project, band, quality: o.quick ? "coarse" : "fine", focus }, (u) => { last = u; }, new AbortController().signal);
+    const u = last as Update | null;
+    if (o.json) console.log(JSON.stringify({ issues: u?.issues, points: u?.answer?.points, figures: u?.answer?.focus?.figures, losses: u?.answer?.focus?.losses, parts: u?.answer?.focus?.parts }, null, 2));
+    else {
+      console.log(`${project.name}, ${bandOf(band).label}`);
+      for (const i of u?.issues ?? []) console.log(`  ${{ error: "Problem", warn: "Warning", info: "Note" }[i.level]}: ${i.message}`);
+      const a = u?.answer;
+      if (a) {
+        for (const p of a.points) console.log(`  ${p.f.toFixed(3)} MHz  ${p.z.re.toFixed(1).padStart(8)} ${p.z.im < 0 ? "-" : "+"} j${Math.abs(p.z.im).toFixed(1).padEnd(7)} SWR ${p.swr.toFixed(2)}`);
+        const x = a.focus;
+        if (x) {
+          console.log(`  At ${x.f} MHz: ${x.figures.gain.toFixed(2)} dBi at ${x.figures.elevation}° up, bearing ${x.figures.bearing}°, front-to-back ${x.figures.frontToBack.toFixed(1)} dB`);
+          for (const l of x.losses) console.log(`    ${l.label.padEnd(18)} ${format(l.watts, "power")}`);
+        }
+        const sure = o.quick ? null : await sim.confidence(project, band, focus, new AbortController().signal);
+        if (sure) console.log(`  Confidence: ${sure.level}. ${sure.reason}`);
+        console.log(`  ${a.segments} segments, engine time ${a.engineSeconds.toFixed(2)} s`);
+      }
+    }
+    if (!u?.answer) process.exitCode = 1;
+  }
+  await engine.dispose();
+} catch (e) {
+  if (e instanceof EngineError) fail(`${e.message}\n${e.raw}`);
+  if (e instanceof ProjectFileError || (e as NodeJS.ErrnoException).code === "ENOENT") fail((e as Error).message);
+  throw e;
+}

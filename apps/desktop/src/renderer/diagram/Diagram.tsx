@@ -1,0 +1,247 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { canConnect, connect, format, type Project, references, removeBlock, SPECS, toInput, updateBlock } from "@app/core";
+import { addPart, duplicatePart, mountOn, type PartId, partOf } from "@app/parts";
+import { beginGesture, edit, endGesture, select, selectLine, units, useApp } from "../store.ts";
+import { BOX, curve, layout, type Pin, project as nearest, type Pt, type Scene } from "./layout.ts";
+
+type Drag =
+  | { t: "slide"; id: string; on: string; grab: number; from: Pt; moved: boolean }
+  | { t: "box"; id: string; grab: Pt; from: Pt; moved: boolean; loose: boolean }
+  | { t: "link"; from: Pin; to: Pt };
+
+export interface PartDrop { on: string; at: string }
+/** Lets the parts list ask what is under the pointer while a part is dragged over the diagram. */
+export const dropZone: { find: ((x: number, y: number, part: PartId) => { target: PartDrop | null } | null) | null } = { find: null };
+
+/** A round step for sliding: about a hundredth of the length of what it slides on. */
+export const niceStep = (length: number, system: "metric" | "feet") => {
+  if (system === "feet") { const inch = 0.0254; return length > 6 ? inch * 3 : length > 1.5 ? inch : inch / 8; }
+  const raw = length / 100, p = 10 ** Math.floor(Math.log10(raw));
+  return raw / p >= 5 ? p * 5 : raw / p >= 2 ? p * 2 : p;
+};
+
+const snap = (metres: number, length: number) => {
+  const s = niceStep(length, units()), v = Math.min(length, Math.max(0, Math.round(metres / s) * s));
+  return toInput(length - v < s / 2 ? length : v, "length", units());
+};
+
+/** Readings from the last answer, shown on the blocks themselves. */
+function useReadings() {
+  const answer = useApp((s) => s.answers[s.band]), project = useApp((s) => s.project);
+  return useMemo(() => {
+    const out: Record<string, string[]> = {}, f = answer?.focus;
+    if (!f) return out;
+    for (const b of project.blocks) {
+      const r = f.parts[b.id], lost = r && r.lost > f.power * 1e-3 ? [`${format(r.lost, "power", "metric")} lost`] : [];
+      if (b.type === "transmitter") out[b.id] = [`SWR ${swrText(f.swr)}`];
+      else if (!r) continue;
+      else if (b.type === "feedline") out[b.id] = [`SWR ${swrText(r.swr ?? 1)} at antenna`, ...lost];
+      else if (b.type === "load") out[b.id] = [[`${((r.volts ?? 0) / 1000).toFixed(1)} kV`, ...lost].join(", ")];
+      else if (lost.length) out[b.id] = lost;
+    }
+    return out;
+  }, [answer, project]);
+}
+export const swrText = (s: number) => (s >= 100 || !Number.isFinite(s) ? "over 100" : s.toFixed(s < 10 ? 2 : 0));
+
+export function Diagram() {
+  const project = useApp((s) => s.project), compiled = useApp((s) => s.compiled), selected = useApp((s) => s.selected), line = useApp((s) => s.line);
+  const system = useApp((s) => s.settings.units), fresh = useApp((s) => s.fresh), readings = useReadings();
+  const [room, setRoom] = useState({ w: 660, h: 660 });
+  const scene = useMemo<Scene>(() => layout(project, compiled, { show: (v) => format(v, "length", system), readings, room }), [project, compiled, system, readings, room]);
+  const svg = useRef<SVGSVGElement>(null), drag = useRef<Drag | null>(null);
+  const [live, setLive] = useState<Drag | null>(null), [glow, setGlow] = useState<string[]>([]);
+  const at = (e: { clientX: number; clientY: number }): Pt => {
+    const m = svg.current!.getScreenCTM()!.inverse(), p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m);
+    return { x: p.x, y: p.y };
+  };
+
+  useEffect(() => {
+    const o = new ResizeObserver(([e]) => { const { width: w, height: h } = e.contentRect; if (w > 50 && h > 50) setRoom({ w: Math.round(w), h: Math.round(h) }); });
+    o.observe(svg.current!);
+    return () => o.disconnect();
+  }, []);
+
+  /** The rail under a point that takes this kind of part. */
+  const railAt = (p: Pt, accepts: readonly string[], not?: string): PartDrop | null => {
+    let best: { on: string; at: string; away: number; share: number } | null = null;
+    for (const b of scene.bars) {
+      if (b.block === not || !accepts.includes(typeOf(project, b.block))) continue;
+      const hit = nearest(b, p);
+      if (hit.away < 30 && (!best || hit.away < best.away)) best = { on: b.block, at: snap(hit.metres, b.length), away: hit.away, share: hit.metres / (b.length || 1) };
+    }
+    for (const b of scene.boxes) if (accepts.includes("feedline") && project.blocks.find((x) => x.id === b.block)?.type === "feedline" && p.x > b.x && p.x < b.x + b.w && p.y > b.y - 10 && p.y < b.y + b.h + 20) return { on: b.block, at: toInput(0.3, "length", units()) };
+    return best && { on: best.on, at: tidy(best) };
+  };
+  /** What is dropped close to a named place belongs there, and stays there when the support changes. */
+  const tidy = (d: PartDrop & { share: number }): string => {
+    const type = typeOf(project, d.on);
+    if (type === "mast" || type === "anchor") return d.share > 0.92 ? "top" : d.at;
+    return type === "boom" || type === "feedline" ? d.at : d.share < 0.05 ? "start" : d.share > 0.95 ? "end" : d.at;
+  };
+
+  useEffect(() => {
+    dropZone.find = (x, y, part) => {
+      const r = svg.current?.getBoundingClientRect();
+      if (!r || x < r.left || x > r.right || y < r.top || y > r.bottom) { setGlow([]); return null; }
+      const accepts: readonly string[] = SPECS[partOf(part).type].mountsOn;
+      setGlow(scene.bars.filter((b) => accepts.includes(typeOf(project, b.block))).map((b) => b.block));
+      return { target: railAt(at({ clientX: x, clientY: y }), accepts) };
+    };
+    return () => { dropZone.find = null; };
+  });
+
+  const start = (e: React.PointerEvent, d: Drag, id?: string) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    if (id) { select(id); (e.currentTarget as SVGElement).focus({ preventScroll: true }); }
+    svg.current!.setPointerCapture(e.pointerId);
+    drag.current = d;
+    setLive(d);
+  };
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const p = at(e);
+    if (d.t === "link") { drag.current = { ...d, to: p }; setLive(drag.current); return; }
+    if (!d.moved && Math.hypot(p.x - d.from.x, p.y - d.from.y) < 4) return;
+    if (!d.moved) { d.moved = true; if (d.t === "slide" || !d.loose) beginGesture(d.t === "slide"); }
+    if (d.t === "slide") {
+      const host = scene.bars.find((b) => b.block === d.on);
+      if (host) edit((q) => setAt(q, d.id, snap(nearest(host, p).metres + d.grab, host.length)));
+    } else if (d.loose) {
+      drag.current = { ...d, from: p };
+      setLive(drag.current);
+      setGlow(scene.bars.filter((b) => accepted(project, d.id).includes(typeOf(project, b.block))).map((b) => b.block));
+    } else edit((q) => ({ ...q, canvas: { ...q.canvas, [d.id]: [Math.max(0, Math.round((p.x - d.grab.x) / 8) * 8), Math.max(0, Math.round((p.y - d.grab.y - scene.feedTop) / 8) * 8)] } }));
+  };
+  const finish = (e: React.PointerEvent) => {
+    const d = drag.current;
+    drag.current = null;
+    setLive(null); setGlow([]);
+    if (!d) return;
+    const p = at(e);
+    if (d.t === "link") {
+      const to = scene.pins.filter((q) => q !== d.from && canConnect(project, d.from.ref, q.ref)).map((q) => ({ q, away: Math.hypot(q.x - p.x, q.y - p.y) })).sort((x, y) => x.away - y.away)[0];
+      if (to && to.away < 26) edit((q) => connect(q, d.from.ref, to.q.ref));
+      return;
+    }
+    if (d.t === "box" && d.loose && d.moved) {
+      const target = railAt(p, accepted(project, d.id), d.id);
+      if (target) edit((q) => mountOn(q, d.id, target.on, target.at));
+      return;
+    }
+    if (d.moved) endGesture();
+  };
+  const cancel = () => { if (drag.current && drag.current.t !== "link") endGesture(); drag.current = null; setLive(null); setGlow([]); };
+
+  const nudge = (e: React.KeyboardEvent, id: string, on?: string) => {
+    if (e.key === "Enter" || e.key === " ") { select(id); e.preventDefault(); return; }
+    const host = on && scene.bars.find((b) => b.block === on), upright = host && Math.abs(host.pts[0].x - host.pts[1].x) < 1;
+    const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (!way || !host || (upright ? !/Up|Down/.test(e.key) : !/Left|Right/.test(e.key)) || !canSlide(project, id)) return;
+    e.preventDefault();
+    const step = niceStep(host.length, units()) * (e.shiftKey ? 5 : 1), now = compiled.along[id] ?? 0;
+    edit((q) => setAt(q, id, toInput(Math.min(host.length, Math.max(0, now + way * step)), "length", units())));
+    select(id);
+  };
+
+  const link = live?.t === "link" ? live : null, ghost = live?.t === "box" && live.loose && live.moved ? live : null;
+  const on = (id: string) => selected === id;
+  return (
+    <svg ref={svg} className={`diagram ${fresh ? "" : "stale"}`} viewBox={`0 0 ${scene.width} ${scene.height}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Block diagram"
+      onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onPointerDown={(e) => { if (e.button === 0) select(null); }}>
+      <line className="soil" x1={8} x2={scene.width - 8} y1={scene.ground} y2={scene.ground} />
+      {project.blocks.length === 0 && <text className="hint" x={scene.width / 2} y={scene.ground - 70} textAnchor="middle">Drag a part here, or press / and type its name.</text>}
+      {scene.fans.map((f) => (
+        <g key={f.block} className={`fan ${on(f.block) ? "sel" : ""}`} onPointerDown={(e) => { e.stopPropagation(); select(f.block); }}>
+          {f.spread.map((q, i) => <line key={i} x1={f.at.x} y1={f.at.y} x2={q.x} y2={q.y} />)}
+        </g>
+      ))}
+      {scene.bars.map((b) => {
+        const d = b.pts.map((q, i) => `${i ? "L" : "M"}${q.x} ${q.y}`).join(""), slides = b.on && canSlide(project, b.block);
+        return (
+          <g key={b.block} className={`bar ${b.kind} ${on(b.block) ? "sel" : ""} ${glow.includes(b.block) ? "glow" : ""} ${slides ? "slides" : ""}`} data-block={b.block}
+            tabIndex={0} role={slides ? "slider" : "button"} aria-label={`${b.title}, ${b.sub}`} {...(slides ? { "aria-valuenow": +(compiled.along[b.block] ?? 0).toFixed(3), "aria-valuetext": format(compiled.along[b.block] ?? 0, "length", system) } : {})}
+            onKeyDown={(e) => nudge(e, b.block, b.on)}
+            onPointerDown={(e) => {
+              const host = slides && scene.bars.find((q) => q.block === b.on), p = at(e);
+              if (host) start(e, { t: "slide", id: b.block, on: host.block, grab: (compiled.along[b.block] ?? 0) - nearest(host, p).metres, from: p, moved: false }, b.block);
+              else { e.stopPropagation(); select(b.block); }
+            }}>
+            <path className="hit" d={d} strokeWidth={Math.max(28, b.width)} />
+            <path className="edge" d={d} strokeWidth={b.width} />
+            {b.kind === "support" && <path className="core" d={d} strokeWidth={b.width - 4} />}
+            {b.ticks?.map((q, i) => <line key={i} className="tick" x1={q.x} x2={q.x} y1={q.y - 4} y2={q.y + 4} />)}
+            {b.at && b.kind === "metal" && <rect className="grip" x={b.at.x - 12} y={b.at.y - 10} width={24} height={20} rx={5} />}
+            {b.title && <text x={b.label.x} y={b.label.y} textAnchor={b.anchor}><tspan>{b.title}</tspan><tspan className="small" x={b.label.x} dy={15}>{b.sub}</tspan></text>}
+          </g>
+        );
+      })}
+      {scene.lines.map((l) => (
+        <g key={l.index} className={`wire ${l.metal ? "metal" : "elec"} ${line === l.index ? "sel" : ""}`} onPointerDown={(e) => { e.stopPropagation(); selectLine(l.index); }}>
+          <path className="hit" d={curve(l.a, l.b)} strokeWidth={16} /><path d={curve(l.a, l.b)} />
+        </g>
+      ))}
+      {scene.tray !== null && <text className="small" x={20} y={scene.tray}>Not mounted yet, so left out of the results</text>}
+      {scene.boxes.map((b) => {
+        const chip = b.h < 30, rider = project.blocks.find((q) => q.id === b.block)!, onto = chip ? rider.mount?.on : undefined;
+        return (
+          <g key={b.block} className={`box ${b.kind} ${on(b.block) ? "sel" : ""} ${b.loose ? "loose" : ""} ${chip ? "chip" : ""}`} data-block={b.block} tabIndex={0} role="button"
+            aria-label={[b.title, b.sub, ...(b.readings ?? [])].filter(Boolean).join(", ")} onKeyDown={(e) => nudge(e, b.block, onto)}
+            transform={ghost?.id === b.block ? `translate(${ghost.from.x - b.x - ghost.grab.x} ${ghost.from.y - b.y - ghost.grab.y})` : undefined}
+            onPointerDown={(e) => {
+              const p = at(e), host = onto && scene.bars.find((q) => q.block === onto);
+              if (host && canSlide(project, b.block)) start(e, { t: "slide", id: b.block, on: host.block, grab: (compiled.along[b.block] ?? 0) - nearest(host, p).metres, from: p, moved: false }, b.block);
+              else if (chip) { e.stopPropagation(); select(b.block); }
+              else start(e, { t: "box", id: b.block, grab: { x: p.x - b.x, y: p.y - b.y }, from: p, moved: false, loose: !!b.loose }, b.block);
+            }}>
+            <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={chip ? 5 : 8} />
+            {chip ? <text className="small" x={b.x + b.w / 2} y={b.y + 16} textAnchor="middle">{b.sub}</text> : (
+              <text x={b.x + 12} y={b.y + 21}><tspan className="strong">{b.title}</tspan><tspan className="small" x={b.x + 12} dy={17}>{b.sub}</tspan>
+                {b.readings?.map((t) => <tspan key={t} className="reading" x={b.x + 12} dy={BOX.line}>{t}</tspan>)}</text>
+            )}
+            {chip && b.readings?.[0] && <text className="reading" x={b.x + b.w / 2} y={b.y + 38} textAnchor="middle">{b.readings[0]}</text>}
+          </g>
+        );
+      })}
+      {link && <path className="wire-draft" d={curve(link.from, { ...link.to, dx: 0, dy: 0 })} />}
+      {scene.pins.map((q) => {
+        const fits = link && q !== link.from && canConnect(project, link.from.ref, q.ref);
+        return (
+          <g key={q.ref} className={`pin ${q.kind} ${q.open ? "open" : ""} ${q.wired ? "" : "bare"} ${fits ? "fits" : ""} ${link && !fits && q !== link.from ? "dim" : ""}`}
+            onPointerDown={(e) => start(e, { t: "link", from: q, to: { x: q.x, y: q.y } })}>
+            <title>{q.label}{q.open ? " (open)" : ""}. Drag to another terminal to connect.</title>
+            <circle className="hit" cx={q.x} cy={q.y} r={13} /><circle cx={q.x} cy={q.y} r={q.open ? 7 : q.pair ? 6 : q.wired || q.required ? 5 : 4} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+const typeOf = (p: Project, id: string): string => p.blocks.find((x) => x.id === id)?.type ?? "";
+const accepted = (p: Project, id: string): readonly string[] => { const b = p.blocks.find((x) => x.id === id); return b ? SPECS[b.type].mountsOn : []; };
+/** A position given by a formula is left for the settings panel, so that dragging never throws a formula away. */
+const canSlide = (p: Project, id: string) => { const m = p.blocks.find((x) => x.id === id)?.mount; return !!m && !references(m.at ?? "").length; };
+const setAt = (p: Project, id: string, at: string) => { const b = p.blocks.find((x) => x.id === id); return b?.mount && b.mount.at !== at ? updateBlock(p, id, { mount: { ...b.mount, at } }) : p; };
+
+export function deleteSelection() {
+  const { selected, line, project } = useApp.getState();
+  if (selected) edit((p) => removeBlock(p, selected), { selected: null });
+  else if (line !== null && project.wires[line]) edit((p) => ({ ...p, wires: p.wires.filter((_, i) => i !== line) }), { line: null });
+}
+
+/** A copy beside the original, unmounted parts included. Lines aren't copied. */
+export function duplicateSelection() {
+  const { selected, project } = useApp.getState();
+  const b = project.blocks.find((x) => x.id === selected);
+  if (!b || b.type === "transmitter") return; // one at a time, so far
+  const r = duplicatePart(project, selected!, units());
+  edit(() => r.project, { selected: r.id });
+}
+
+export function insertPart(part: PartId, target?: PartDrop | null) {
+  const r = addPart(useApp.getState().project, part, { units: units(), ...(target ? { target } : {}) });
+  edit(() => r.project, { selected: r.id, dialog: null });
+}

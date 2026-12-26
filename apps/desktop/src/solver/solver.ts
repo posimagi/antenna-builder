@@ -1,0 +1,71 @@
+// Runs in its own process, so that neither the interface nor the window ever waits for the engine or the arithmetic.
+
+import type { MessagePortMain } from "electron";
+import { Cancelled, Simulator } from "@app/analysis";
+import { EngineError, type EngineInfo, findNec5, Nec5Engine } from "@app/engines";
+import type { Channel, FromSolver, ToSolver } from "../shared/protocol.ts";
+
+const cacheDir = process.argv[2] || undefined;
+let engine: Nec5Engine | null = null, sim: Simulator | null = null, info: EngineInfo | null = null;
+let ready: Promise<void> = Promise.resolve();
+const current: Partial<Record<Channel, AbortController>> = {};
+/** The confidence check is only worth finishing while nothing changes. */
+let checking = new AbortController();
+
+async function useEngine(path?: string) {
+  const found = path ?? (await findNec5());
+  const next = found ? new Nec5Engine({ path: found, cacheDir }) : null;
+  const seen = next ? await next.detect() : null;
+  await engine?.dispose();
+  engine = next;
+  info = seen;
+  sim = next && seen?.ok ? new Simulator(next) : null;
+}
+
+const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+function answerTo(m: Extract<ToSolver, { t: "deck" | "trim" | "answer" | "confidence" }>, sim: Simulator): unknown {
+  const never = new AbortController().signal;
+  switch (m.t) {
+    case "deck": return sim.deck(m.project, m.band, m.focus);
+    case "trim": return sim.trim(m.project, m.block, m.prop, m.band, m.focus, never, m.units);
+    case "answer": return sim.answer(m.q, never);
+    case "confidence": checking.abort(); checking = new AbortController(); return sim.confidence(m.project, m.band, m.focus, checking.signal);
+  }
+}
+
+async function handle(m: ToSolver, say: (r: FromSolver) => void) {
+  if (m.t === "engine") {
+    ready = ready.then(() => useEngine(m.path)).catch(() => { info = null; sim = null; });
+    await ready;
+    say({ t: "engine", info });
+    return;
+  }
+  if (m.t === "stop") { current[m.ch]?.abort(); return; }
+  await ready;
+  if (m.t === "solve") {
+    if (!sim) return;
+    if (m.ch === "main") checking.abort();
+    const before = current[m.ch], mine = (current[m.ch] = new AbortController());
+    const run = sim.solve(m.q, (u) => {
+      if (!mine.signal.aborted) say({ t: "update", ch: m.ch, id: m.id, done: u.done, answer: u.answer, issues: u.issues.map(({ level, code, message, block, prop, terminal }) => ({ level, code, message, block, prop, terminal })) });
+    }, mine.signal);
+    before?.abort(); // after starting the new one, so that they can share engine runs
+    try { await run; } catch (e) {
+      if (e instanceof Cancelled || mine.signal.aborted) return;
+      say({ t: "failed", ch: m.ch, id: m.id, message: words(e), raw: e instanceof EngineError ? e.raw : e instanceof Error ? e.stack ?? "" : "" });
+    }
+    return;
+  }
+  try {
+    if (!sim) throw new Error("NEC-5 isn't set up yet.");
+    say({ t: "reply", id: m.id, value: await answerTo(m, sim) });
+  } catch (e) { say(e instanceof Cancelled ? { t: "reply", id: m.id, value: null } : { t: "reply", id: m.id, error: words(e) }); }
+}
+
+process.parentPort.on("message", (e) => {
+  if (e.data === "quit") { void Promise.resolve(engine?.dispose()).finally(() => process.exit(0)); return; }
+  const port: MessagePortMain = e.ports[0];
+  port.on("message", (x) => { void handle(x.data as ToSolver, (r) => port.postMessage(r)); });
+  port.start();
+});

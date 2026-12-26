@@ -1,0 +1,65 @@
+// What the rest of the app knows about an engine. Nothing outside this package may depend on a particular one.
+
+import type { Issue, Compiled, Mesh, Ground } from "@app/core";
+
+export interface EngineInfo {
+  id: string;
+  name: string;
+  path: string;
+  /** Build marker printed by the engine, such as `x13`. */
+  version: string | null;
+  ok: boolean;
+  /** In plain words, when something is wrong or worth knowing. */
+  problem?: string;
+  notes: string[];
+}
+
+export interface Capabilities { buriedWires: boolean; sourceAt: "segment-end" | "segment-center"; maxSegments: number }
+
+/** Directions of a pattern: theta from straight up, phi counterclockwise from north. */
+export interface Grid { thetas: number; phis: number; dTheta: number; dPhi: number }
+
+export interface Job {
+  mesh: Mesh;
+  /** MHz. The first is run first, so put the one the user is looking at there. */
+  frequencies: number[];
+  /** Frequencies that also need a radiation pattern and wire currents. */
+  patterns: number[];
+  /** A rough pattern takes a fraction of the time: `only` stops there, `first` follows it with the full one. */
+  rough?: "only" | "first";
+}
+
+/** What the antenna does at one frequency, per volt at each port. */
+export interface FrequencyResult {
+  f: number;
+  ports: number;
+  /** Current into port r for one volt at port c: re, im, row by row. */
+  y: Float64Array;
+  grid?: Grid;
+  /** The pattern has wide steps. */
+  rough?: boolean;
+  /** For each port and direction: E-theta re, im, E-phi re, im, in volts at unit distance. */
+  fields?: Float32Array;
+  /** For each port and segment: current re, im in amps. */
+  currents?: Float32Array;
+}
+
+export interface RunStats { runs: number; seconds: number }
+
+export interface Engine {
+  id: string;
+  capabilities: Capabilities;
+  detect(): Promise<EngineInfo>;
+  /** What this engine cannot do with this model. */
+  review(c: Compiled, m: Mesh, ground: Ground): Issue[];
+  run(job: Job, onResult: (r: FrequencyResult) => void, signal: AbortSignal): Promise<RunStats>;
+  /** The input of the run, for people who want to see it. */
+  describe(job: Job): string;
+}
+
+/** Something the user should be told, with the engine's own words kept for those who want them. */
+export class EngineError extends Error {
+  readonly raw: string;
+  constructor(message: string, raw = "") { super(message); this.name = "EngineError"; this.raw = raw; }
+}
+export class Cancelled extends Error { constructor() { super("Cancelled"); this.name = "Cancelled"; } }
