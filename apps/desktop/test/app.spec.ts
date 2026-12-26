@@ -87,6 +87,24 @@ test("the detail of the calculation can be changed, for everything and for one p
   await expect(box).toContainText("With a number of their own: Dipole");
 });
 
+test("the About window has the license, the disclaimer, and the update settings", async ({ app, page }) => {
+  await open(page, "Dipole");
+  expect(await app.evaluate(({ app: a, BrowserWindow }) => [a.getName(), BrowserWindow.getAllWindows()[0].getTitle()])).toEqual(["K9EO Antenna Builder", expect.stringMatching(/ – K9EO Antenna Builder$/)]);
+  await page.getByRole("button", { name: "About" }).click();
+  const box = page.locator("dialog"), auto = box.getByLabel("Check for updates automatically");
+  await expect(box).toContainText(/Version \d+\.\d+\.\d+/);
+  for (const x of ["THERE IS NO WARRANTY FOR THE PROGRAM", "IN NO EVENT", "Contact with power lines can kill"]) await expect(box.getByRole("region", { name: "Disclaimer" })).toContainText(x);
+  await box.getByRole("button", { name: "Check for updates" }).click();
+  await expect(box.getByRole("status")).toContainText("can't check for updates yet");
+  await expect(auto).not.toBeChecked(); await auto.check();
+  await shot(page, "about");
+  await box.getByText("GNU General Public License, version 3", { exact: true }).click();
+  await expect(box.locator("pre")).toContainText("TERMS AND CONDITIONS");
+  await page.keyboard.press("Escape"); await expect(box).toHaveCount(0);
+  await page.getByRole("button", { name: "About" }).click(); await expect(auto).toBeChecked();
+  expect((await page.evaluate(() => window.app.settings())).autoUpdate).toBe(true);
+});
+
 test("custom soil takes numbers and refuses nonsense", async ({ page }) => {
   await open(page, "Vertical with radials");
   await settled(page);

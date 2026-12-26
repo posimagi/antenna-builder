@@ -7,7 +7,7 @@ import type { EngineInfo } from "@app/engines";
 import { designMHz, groundOf, settle } from "@app/parts";
 import type { PlainIssue, Settings } from "../shared/protocol.ts";
 
-export type Dialog = "welcome" | "engine" | "deck" | "add" | "keys" | "detail" | null;
+export type Dialog = "welcome" | "engine" | "deck" | "add" | "keys" | "detail" | "about" | null;
 
 export interface Pinned {
   label: string;
@@ -58,7 +58,7 @@ const first = emptyProject();
 export const useApp = create<State>(() => ({
   project: first, compiled: look(first, "metric"), past: [], future: [], saved: first, path: null, selected: null, line: null, band: "20m", focus: undefined,
   answers: {}, fresh: false, busy: false, engineIssues: [], confidence: null, failure: null, engine: undefined,
-  settings: { units: "metric", theme: "system", started: true }, pinned: null, gesture: null, dragging: false, dialog: null, message: null, opened: 0,
+  settings: { units: "metric", theme: "system", started: true, autoUpdate: false }, pinned: null, gesture: null, dragging: false, dialog: null, message: null, opened: 0,
 }));
 
 const get = useApp.getState, set = useApp.setState;

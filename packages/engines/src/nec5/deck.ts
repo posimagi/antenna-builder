@@ -37,7 +37,7 @@ export const groundCard = (g: Ground, table?: string) =>
 export interface DeckPoint { f: number; pattern: false | "rough" | "full"; table?: string }
 
 export function writeDeck(m: Mesh, points: DeckPoint[]): string {
-  const out = ["CE nec5-gui"];
+  const out = ["CE antenna-builder"];
   m.wires.forEach((w, i) => {
     if (m.symmetry && i === m.symmetry.sector) out.push(`GR 0 ${m.symmetry.copies}`);
     out.push(`GW ${tagOf(i)} ${w.segments} ${[...w.a, ...w.b].map(n).join(" ")} ${n(insulated(w).radius)}`);

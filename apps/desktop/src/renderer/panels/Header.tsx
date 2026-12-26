@@ -28,6 +28,7 @@ export function Header() {
         <span className="grow" />
         <label>Units <select value={s.settings.units} onChange={(e) => void changeSettings({ units: e.target.value as "metric" | "feet" })}><option value="metric">Metric</option><option value="feet">Feet</option></select></label>
         <label>Theme <select value={s.settings.theme} onChange={(e) => void changeSettings({ theme: e.target.value as "system" })}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+        <button onClick={() => openDialog("about")}>About</button>
         <button onClick={() => openDialog("deck")} disabled={!s.compiled.ok}>Engine input</button>
         <button className={`engine ${s.engine?.ok ? (s.engine.problem ? "warn" : "ok") : s.engine === undefined ? "" : "bad"}`} onClick={() => openDialog("engine")}>
           {s.engine === undefined ? "Looking for NEC-5…" : s.engine?.ok ? `NEC-5 ${s.engine.version ?? "(old build)"}` : "Set up NEC-5"}</button>

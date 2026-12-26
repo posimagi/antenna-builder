@@ -24,13 +24,17 @@ export type FromSolver =
   | { t: "failed"; ch: Channel; id: number; message: string; raw: string }
   | { t: "reply"; id: number; value?: unknown; error?: string };
 
-export interface Settings { enginePath?: string; units: UnitSystem; theme: "system" | "light" | "dark"; started: boolean }
+export interface Settings { enginePath?: string; units: UnitSystem; theme: "system" | "light" | "dark"; started: boolean; autoUpdate: boolean }
+
+/** What came of looking for a newer version. More answers follow when there are releases to look for. */
+export interface UpdateCheck { state: "unsupported" }
 
 /** What the preload script offers the interface. */
 export interface Bridge {
   settings(): Promise<Settings>;
   saveSettings(patch: Partial<Settings>): Promise<Settings>;
   browseEngine(): Promise<string | null>;
+  checkUpdates(): Promise<UpdateCheck>;
   openFile(): Promise<{ path: string; text: string } | null>;
   /** Saves to `path` when it is a file the user already chose, and asks otherwise. */
   saveFile(path: string | null, text: string, name: string): Promise<string | null>;

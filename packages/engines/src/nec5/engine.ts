@@ -48,7 +48,7 @@ export class Nec5Engine implements Engine {
 
   constructor(o: Nec5Options) {
     const temp = o.tempDir ?? tmpdir();
-    this.o = { cacheDir: join(temp, "nec5-gui-ground"), tempDir: temp, parallel: Math.min(8, Math.max(1, availableParallelism() - 1)), timeoutMs: 120_000, ...o };
+    this.o = { cacheDir: join(temp, "antenna-builder-ground"), tempDir: temp, parallel: Math.min(8, Math.max(1, availableParallelism() - 1)), timeoutMs: 120_000, ...o };
   }
 
   async detect(): Promise<EngineInfo> {

@@ -9,6 +9,7 @@ import { Results } from "./panels/Results.tsx";
 import { isUnsaved, openDialog, openProject, redo, saveProject, select, undo, useApp } from "./store.ts";
 import { Coordinates } from "./panels/Coordinates.tsx";
 import { View3d } from "./View3d.tsx";
+import { APP_NAME } from "../shared/name.ts";
 
 type Pane = "blocks" | "view" | "results";
 
@@ -34,7 +35,7 @@ export function App() {
   const [big, setBig] = useState<Pane | null>(null);
   const title = useApp((s) => s.project.name), unsaved = useApp(isUnsaved);
   useEffect(() => { window.addEventListener("keydown", keys); return () => window.removeEventListener("keydown", keys); }, []);
-  useEffect(() => window.app.setTitle(`${title} – nec5-gui`, unsaved), [title, unsaved]);
+  useEffect(() => window.app.setTitle(`${title} – ${APP_NAME}`, unsaved), [title, unsaved]);
   const enlarge = (pane: Pane) => <button className="link" onClick={() => setBig(big === pane ? null : pane)}>{big === pane ? "Back to all panes" : "Enlarge"}</button>;
   return (
     <div className={`app ${big ? `big-${big}` : ""}`}>

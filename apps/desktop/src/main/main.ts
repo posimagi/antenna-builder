@@ -3,11 +3,12 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, shell, utilityProcess, type UtilityProcess } from "electron";
-import type { Settings } from "../shared/protocol.ts";
+import { APP_FOLDER, APP_NAME } from "../shared/name.ts";
+import type { Settings, UpdateCheck } from "../shared/protocol.ts";
 
 const testing = process.env.APP_TEST === "1"; // tests keep the window off the screen and use their own settings folder
-if (process.env.APP_DATA) app.setPath("userData", process.env.APP_DATA);
-app.setName("nec5-gui");
+app.setName(APP_NAME);
+app.setPath("userData", process.env.APP_DATA ?? join(app.getPath("appData"), APP_FOLDER));
 
 let win: BrowserWindow | null = null, solver: UtilityProcess | null = null, unsaved = false, closing = false, quitting = false;
 /** Files the user picked in a dialog. The interface can't write anywhere else. */
@@ -17,7 +18,7 @@ const exits: number[] = [];
 
 // ---------- settings ----------
 
-const defaults: Settings = { units: "metric", theme: "system", started: false };
+const defaults: Settings = { units: "metric", theme: "system", started: false, autoUpdate: false };
 const settingsFile = () => join(app.getPath("userData"), "settings.local.json");
 let settings: Settings | null = null;
 
@@ -47,7 +48,7 @@ function startSolver(): UtilityProcess {
     const now = Date.now();
     while (exits.length && now - exits[0] > 30_000) exits.shift();
     if (exits.push(now) <= 3) connectSolver(); // start again, and let the interface repeat its question
-    else dialog.showErrorBox("nec5-gui", "The part of the app that runs the calculations keeps stopping. Save your work and start the app again.");
+    else dialog.showErrorBox(APP_NAME, "The part of the app that runs the calculations keeps stopping. Save your work and start the app again.");
   });
   return child;
 }
@@ -69,9 +70,12 @@ async function write(path: string, text: string) {
 
 ipcMain.handle("settings", () => readSettings());
 ipcMain.handle("save-settings", (_e, patch: Partial<Settings>) => {
-  const { enginePath, units, theme, started } = patch;
-  return writeSettings({ ...(enginePath !== undefined ? { enginePath } : {}), ...(units ? { units } : {}), ...(theme ? { theme } : {}), ...(started !== undefined ? { started } : {}) });
+  const { enginePath, units, theme, started, autoUpdate } = patch;
+  return writeSettings({ ...(enginePath !== undefined ? { enginePath } : {}), ...(units ? { units } : {}), ...(theme ? { theme } : {}), ...(started !== undefined ? { started } : {}), ...(autoUpdate !== undefined ? { autoUpdate } : {}) });
 });
+// Nothing is asked over the network yet. When this is built, `autoUpdate` decides whether it also runs at the start. Only versions with a build
+// count (0.1.0, 0.2.0, 1.0.0), which is what GitHub gives as the latest release: the ones in between are marked as pre-releases.
+ipcMain.handle("check-updates", (): UpdateCheck => ({ state: "unsupported" }));
 ipcMain.handle("browse-engine", async () => {
   const r = await dialog.showOpenDialog(win!, { title: "Where is NEC-5?", properties: ["openFile"], filters: [{ name: "Programs", extensions: ["exe"] }, { name: "All files", extensions: ["*"] }] });
   return r.filePaths[0] ?? null;
@@ -108,7 +112,7 @@ ipcMain.on("close-now", () => { closing = true; win?.close(); });
 
 function createWindow() {
   const w = new BrowserWindow({
-    width: 1480, height: 920, minWidth: 1000, minHeight: 640, show: false, title: "nec5-gui",
+    width: 1480, height: 920, minWidth: 1000, minHeight: 640, show: false, title: APP_NAME,
     ...(testing ? { x: -4000, y: 0, skipTaskbar: true } : {}),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#151a18" : "#f3f4f1",
     webPreferences: { preload: join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, ...(testing ? { backgroundThrottling: false } : {}) },
@@ -134,7 +138,7 @@ if (!testing && !app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
   void app.whenReady().then(() => {
-    if (!existsSync(join(__dirname, "renderer", "index.html")) && !process.env.APP_DEV_URL) { dialog.showErrorBox("nec5-gui", "The app hasn't been built. Run: npm run build"); app.quit(); return; }
+    if (!existsSync(join(__dirname, "renderer", "index.html")) && !process.env.APP_DEV_URL) { dialog.showErrorBox(APP_NAME, "The app hasn't been built. Run: npm run build"); app.quit(); return; }
     nativeTheme.themeSource = readSettings().theme;
     Menu.setApplicationMenu(null); // everything is in the window, where it can be found
     createWindow();

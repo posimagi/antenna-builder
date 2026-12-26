@@ -5,6 +5,7 @@ const bridge: Bridge = {
   settings: () => ipcRenderer.invoke("settings"),
   saveSettings: (patch) => ipcRenderer.invoke("save-settings", patch),
   browseEngine: () => ipcRenderer.invoke("browse-engine"),
+  checkUpdates: () => ipcRenderer.invoke("check-updates"),
   openFile: () => ipcRenderer.invoke("open-file"),
   saveFile: (path, text, name) => ipcRenderer.invoke("save-file", path, text, name),
   exportText: (text, name, extension) => ipcRenderer.invoke("export-text", text, name, extension),

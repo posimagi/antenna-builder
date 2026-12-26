@@ -9,7 +9,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 /** The real app with a settings folder of its own, off the screen. */
 export const test = base.extend<{ app: ElectronApplication; page: Page; folder: string }>({
   // eslint-disable-next-line no-empty-pattern
-  folder: async ({}, use) => { const d = await mkdtemp(join(tmpdir(), "nec5-gui-test-")); await use(d); await rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); },
+  folder: async ({}, use) => { const d = await mkdtemp(join(tmpdir(), "antenna-builder-test-")); await use(d); await rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); },
   app: async ({ folder }, use) => {
     const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env;
     const app = await _electron.launch({ colorScheme: null, args: [join(here, "..")], env: { ...env, APP_TEST: "1", APP_DATA: join(folder, "data") } as Record<string, string> });

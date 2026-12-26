@@ -5,6 +5,10 @@ import { insertPart } from "../diagram/Diagram.tsx";
 import { deck, useEngineAt } from "../solver.ts";
 import { changeSettings, edit, load, mayLeave, openDialog, openProject, useApp } from "../store.ts";
 import { NumberInput } from "./Header.tsx";
+import { APP_NAME } from "../../shared/name.ts";
+import { version } from "../../../package.json";
+import disclaimer from "../../../../../DISCLAIMER.md?raw";
+import license from "../../../../../LICENSE?raw";
 
 function Shell({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -96,6 +100,22 @@ function DetailSettings() {
   </Shell>;
 }
 
+/** The same text as in DISCLAIMER.md: headings start with ##, and paragraphs are one line each. */
+const Disclaimer = () => <>{disclaimer.split(/\r?\n/).filter((x) => x && !x.startsWith("# ")).map((x) => (x.startsWith("## ") ? <h3 key={x}>{x.slice(3)}</h3> : <p key={x}>{x}</p>))}</>;
+
+function About() {
+  const auto = useApp((s) => s.settings.autoUpdate), [said, setSaid] = useState("");
+  const check = async () => { const r = await window.app.checkUpdates(); setSaid(r.state === "unsupported" ? "This version can't check for updates yet." : ""); };
+  return <Shell title={`About ${APP_NAME}`} wide>
+    <p>Version {version}. Copyright (C) 2026 K9EO.</p>
+    <div className="actions"><button onClick={() => void check()}>Check for updates</button><label><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label><span role="status">{said}</span></div>
+    <p>This program is free software. You may share and change it under the terms of the GNU General Public License, version 3 or any later version. It comes with <b>absolutely no warranty</b>.</p>
+    <h3>Disclaimer of warranty and limitation of liability</h3>
+    <div className="legal" tabIndex={0} role="region" aria-label="Disclaimer"><Disclaimer /></div>
+    <details><summary>GNU General Public License, version 3</summary><pre className="legal" tabIndex={0}>{license}</pre></details>
+  </Shell>;
+}
+
 function Keys() {
   const list: [string, string][] = [["/", "Add a part"], ["Ctrl+S", "Save"], ["Ctrl+O", "Open"], ["Ctrl+N", "New"], ["Ctrl+Z, Ctrl+Y", "Undo, redo"], ["Ctrl+D", "Duplicate the selected part"], ["Delete", "Remove the selected part or line"], ["Tab, Enter", "Move between parts and select one"], ["Arrow keys", "Slide the selected part along its support, or step a number in a field"], ["?", "This list"]];
   return <Shell title="Keyboard">{<table className="keys"><tbody>{list.map(([k, d]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{d}</td></tr>)}</tbody></table>}</Shell>;
@@ -103,5 +123,5 @@ function Keys() {
 
 export function Dialogs() {
   const d = useApp((s) => s.dialog);
-  return d === "welcome" ? <Welcome /> : d === "engine" ? <Engine /> : d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "detail" ? <DetailSettings /> : null;
+  return d === "welcome" ? <Welcome /> : d === "engine" ? <Engine /> : d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "detail" ? <DetailSettings /> : d === "about" ? <About /> : null;
 }
