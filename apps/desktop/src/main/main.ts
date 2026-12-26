@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { readFile, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, shell, utilityProcess, type UtilityProcess } from "electron";
 import { APP_FOLDER, APP_NAME } from "../shared/name.ts";
@@ -63,6 +63,15 @@ function connectSolver() {
 // ---------- files ----------
 
 const FILTERS = [{ name: "Antenna project", extensions: ["antenna", "json"] }, { name: "All files", extensions: ["*"] }];
+/** Where the open and save dialogs start: the folder used last, as long as it exists. At first, Documents, or the home folder on Linux. */
+function folder(): string {
+  const last = readSettings().folder;
+  return last && existsSync(last) ? last : app.getPath(process.platform === "linux" ? "home" : "documents");
+}
+function remember(path: string) {
+  if (dirname(path) !== readSettings().folder) writeSettings({ folder: dirname(path) });
+}
+const fileName = (name: string, extension: string) => join(folder(), `${name.replace(/[\\/:*?"<>|]/g, "-")}.${extension}`);
 async function write(path: string, text: string) {
   await writeFile(`${path}.saving`, text, "utf8"); // never leave half a file behind
   await rename(`${path}.saving`, path);
@@ -81,26 +90,29 @@ ipcMain.handle("browse-engine", async () => {
   return r.filePaths[0] ?? null;
 });
 ipcMain.handle("open-file", async () => {
-  const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters: FILTERS });
+  const r = await dialog.showOpenDialog(win!, { defaultPath: folder(), properties: ["openFile"], filters: FILTERS });
   const path = r.filePaths[0];
   if (!path) return null;
+  remember(path);
   allowed.add(path);
   return { path, text: await readFile(path, "utf8") };
 });
 ipcMain.handle("save-file", async (_e, path: string | null, text: string, name: string) => {
   let to = path && allowed.has(path) ? path : null;
   if (!to) {
-    const r = await dialog.showSaveDialog(win!, { defaultPath: `${name.replace(/[\\/:*?"<>|]/g, "-")}.antenna`, filters: FILTERS });
+    const r = await dialog.showSaveDialog(win!, { defaultPath: fileName(name, "antenna"), filters: FILTERS });
     if (r.canceled || !r.filePath) return null;
     to = r.filePath;
+    remember(to);
     allowed.add(to);
   }
   await write(to, text);
   return to;
 });
 ipcMain.handle("export-text", async (_e, text: string, name: string, extension: string) => {
-  const r = await dialog.showSaveDialog(win!, { defaultPath: `${name.replace(/[\\/:*?"<>|]/g, "-")}.${extension}` });
+  const r = await dialog.showSaveDialog(win!, { defaultPath: fileName(name, extension) });
   if (r.canceled || !r.filePath) return null;
+  remember(r.filePath);
   await write(r.filePath, text);
   return r.filePath;
 });

@@ -24,7 +24,7 @@ export type FromSolver =
   | { t: "failed"; ch: Channel; id: number; message: string; raw: string }
   | { t: "reply"; id: number; value?: unknown; error?: string };
 
-export interface Settings { enginePath?: string; units: UnitSystem; theme: "system" | "light" | "dark"; started: boolean; autoUpdate: boolean }
+export interface Settings { enginePath?: string; units: UnitSystem; theme: "system" | "light" | "dark"; started: boolean; autoUpdate: boolean; /** Used last for opening or saving. Only the main process sets it. */ folder?: string }
 
 /** What came of looking for a newer version. More answers follow when there are releases to look for. */
 export interface UpdateCheck { state: "unsupported" }

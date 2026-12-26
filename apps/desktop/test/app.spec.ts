@@ -1,4 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, shot, test } from "./launch.ts";
@@ -267,6 +268,29 @@ test("a project is saved and opened again, and a bad file is refused", async ({ 
   await page.getByRole("button", { name: "Engine input" }).click();
   await expect(page.locator(".deck")).toContainText("GW");
   await shot(page, "deck");
+});
+
+test("files start in Documents, and then wherever the user went last", async ({ app, page, folder }) => {
+  const asked = () => app.evaluate(() => (globalThis as unknown as { asked: string[] }).asked);
+  const answer = (path: string | null) => app.evaluate(({ dialog }, f) => { // null is a click on Cancel
+    const g = globalThis as unknown as { asked: string[] }; g.asked ??= [];
+    dialog.showSaveDialog = (async (_w: unknown, o: { defaultPath: string }) => { g.asked.push(o.defaultPath); return { canceled: !f, filePath: f ?? "" }; }) as never;
+    dialog.showOpenDialog = (async (_w: unknown, o: { defaultPath: string }) => { g.asked.push(o.defaultPath); return { canceled: !f, filePaths: f ? [f] : [] }; }) as never;
+  }, path);
+  const usual = await app.evaluate(({ app: a }) => a.getPath(process.platform === "linux" ? "home" : "documents"));
+  const one = join(folder, "one"), two = join(folder, "two"), name = "20 m dipole.antenna";
+  await mkdir(one); await mkdir(two);
+  await open(page, "Dipole");
+  const saveAs = page.getByRole("button", { name: "Save as" }), openFile = page.getByRole("button", { name: "Open", exact: true });
+  await answer(null); await saveAs.click(); await saveAs.click();
+  await expect.poll(asked).toEqual([join(usual, name), join(usual, name)]); // canceling changes nothing
+  await answer(join(one, name)); await saveAs.click();
+  await expect.poll(() => existsSync(join(one, name))).toBe(true);
+  await cp(join(one, name), join(two, name));
+  await answer(join(two, name)); await openFile.click(); await saveAs.click();
+  await expect.poll(asked).toEqual([join(usual, name), join(usual, name), join(usual, name), one, join(two, name)]);
+  await answer(null); await rm(two, { recursive: true }); await openFile.click();
+  await expect.poll(async () => (await asked()).at(-1)).toBe(usual); // the folder is gone
 });
 
 test("without an engine the app says so and still works", async ({ app, page }) => {
