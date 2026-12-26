@@ -128,8 +128,8 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
   const pick = (on: string) => edit((p) => {
     if (!on) return putMount(p, b.id, which, undefined, wire && which === "to" ? { setBy: undefined } : {});
     const to = p.blocks.find((x) => x.id === on), at = !to ? undefined : on === b.id ? "near" : to.type === "mast" || to.type === "anchor" ? "top" : to.type === "feedline" ? "0.3 m" : to.type === "boom" ? "center" : endIds(to)[0];
-    // A wire tied to a conductor, or radials on a metal mast, are usually meant to be connected to it.
-    const bonded = !!to && on !== b.id && conducts(to) && (wire || b.type === "radials" || b.type === "counterpoise") && to.type !== "boom";
+    // A wire tied to a conductor, or radials on a metal mast, are usually meant to be connected to it. A loop is fed at its start or closed there.
+    const bonded = on === b.id ? b.fed === true : !!to && conducts(to) && (wire || b.type === "radials" || b.type === "counterpoise") && to.type !== "boom";
     return putMount(p, b.id, which, { on, ...(at ? { at } : {}), ...(bonded ? { bonded } : {}) }, wire && which === "to" ? { setBy: "supports" } : {});
   });
   const change = (patch: Partial<Mount>) => (p: Project) => { const q = p.blocks.find((x) => x.id === b.id)!; return putMount(p, b.id, which, JSON.parse(JSON.stringify({ ...mountAt(q, which), ...patch })) as Mount); };
@@ -155,7 +155,9 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
 function Bends({ b }: { b: Block }) {
   const add = () => edit((p) => {
     const used = new Set(tiesOf(b).map((t) => t.mount.on)), next = p.blocks.find((x) => (x.type === "mast" || x.type === "anchor") && !used.has(x.id));
-    return updateBlock(p, b.id, { via: [...(b.via ?? []), next ? { on: next.id, at: "top" } : { on: "ground", offset: ["5 m", "0 m", "5 m"] }] });
+    // Halfway along the last stretch, where it changes nothing until it is moved.
+    const [y, z] = useApp.getState().compiled.rails[b.id]?.points.slice(-2) ?? [[0, 0, 5], [10, 0, 5]], middle = [0, 1, 2].map((i) => toInput((y[i] + z[i]) / 2, "length", units())) as [string, string, string];
+    return updateBlock(p, b.id, { via: [...(b.via ?? []), next ? { on: next.id, at: "top" } : { on: "ground", offset: middle }] });
   });
   return <>{(b.via ?? []).map((_, i) => <MountFields key={i} b={b} which={`via${i}`} label={`Bend ${i + 1}, at`} />)}
     <div className="actions"><button onClick={add} disabled={(b.via?.length ?? 0) >= 40}>Add a bend</button></div></>;

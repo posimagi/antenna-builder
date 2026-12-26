@@ -366,6 +366,44 @@ test("a gamma match is found by itself, and tuners do their work", async ({ page
   await shot(page, "tuner");
 });
 
+test("wires bend, close into loops, and connect to what they meet", async ({ page }) => {
+  const side = page.locator(".inspector"), checks = page.locator(".checks");
+  await open(page, "Delta loop");
+  await settled(page);
+  const swr = await number(page, "SWR");
+  await page.locator('[data-block="loop"]').first().press("Enter"); // its middle is empty
+  await expect(side.getByLabel("Bend 2, at")).toHaveValue("north");
+  await side.getByLabel("Bend 2, at").selectOption({ label: "Remove this bend" }); // out and back over the same path
+  await expect(checks).toContainText("Loop touches itself");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(checks).not.toContainText("touches itself");
+  await settled(page);
+  expect(await number(page, "SWR")).toBeCloseTo(swr, 2);
+
+  await side.getByLabel("Feedpoint").selectOption({ label: "Along the wire" }); // the balun is still at its start
+  await side.getByLabel("Far end", { exact: true }).selectOption({ label: "Nothing (free end)" });
+  await side.getByLabel("Far end", { exact: true }).selectOption({ label: "Its own start (a closed loop)" });
+  await expect(side.getByLabel("At the start")).toHaveValue("true");
+
+  await open(page, "T vertical");
+  await page.getByRole("button", { name: "Don't save" }).click();
+  await settled(page);
+  const loaded = await number(page, "SWR");
+  await page.locator('[data-block="top"]').first().press("Enter");
+  await side.getByLabel("Electrically").selectOption({ label: "Insulated from it" });
+  await expect(checks).toContainText("aren't connected");
+  await settled(page);
+  expect(await number(page, "SWR")).toBeGreaterThan(loaded * 2); // without its top, the vertical is far too short
+  await checks.getByRole("button", { name: "Connect them" }).click();
+  await settled(page);
+  expect(await number(page, "SWR")).toBeCloseTo(loaded, 1);
+  await side.getByRole("button", { name: "Add a bend" }).click();
+  await expect(side.getByLabel("Bend 2, at")).toHaveValue("ground"); // halfway to the far end, so nothing changes yet
+  await settled(page);
+  expect(await number(page, "SWR")).toBeCloseTo(loaded, 1);
+  await shot(page, "bends");
+});
+
 test("bands from other countries come with the global band plan", async ({ page }) => {
   await open(page, "Dipole");
   const add = page.getByLabel("Add a band"), listed = () => add.locator("option").allInnerTexts();
