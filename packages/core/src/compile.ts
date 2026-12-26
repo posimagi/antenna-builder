@@ -3,6 +3,7 @@
 
 import { addCounterpoiseFix, addRadialsFix, connectFix, feedFix, type Fix, includeShieldFix, setPropFix, setPropsFix, transmitterFix } from "./fixes.ts";
 import { evaluate, FormulaError, type Quantity } from "./formula.ts";
+import { INSULATION } from "./materials.ts";
 import type { Block, Mount, Project } from "./project.ts";
 import { fedEnd, feedPlace, isUpright, parseTerminal, propSpec, propText, setByOf, SPECS, terminalsOf, wireInputs } from "./specs.ts";
 import { DIMS, format, type Kind, LIGHT, type UnitSystem } from "./units.ts";
@@ -71,7 +72,9 @@ export interface Compiled {
 export interface Rail { points: Vec3[]; length: number; named: Record<string, number>; axis: Vec3 }
 
 export const SAME = 1e-3; // metres: ends closer than this are one point
-export const SURFACE = 0.01; // wires "on the ground" lie this high
+/** Lower than this counts as touching the soil. NEC-5 bonds an end to it below about 1/10,000 of a segment (`ends` in research/scripts/near_ground.py). */
+export const TOUCH = 1e-4;
+const COAX = { shield: 0.0035, jacket: 0.001 }; // the outside of a coax, as a radius and a thickness
 const GAP = 0.03; // clearance between metal supports and what they carry
 
 class Left extends Error {} // a block that has to be left out of the simulation
@@ -568,31 +571,49 @@ class Compiler {
   private grounds: { node: string; at: Vec3 }[] = [];
   private surface: { block: string; at: Vec3 }[] = [];
 
-  /** Radials on the ground lie 1 cm up, and what meets them there is lifted too, so nothing touches the soil by accident. */
+  /**
+   * How high the center of a conductor is when it lies on the soil: its own radius and insulation. That small a height matters. It is what makes a
+   * few long radials on the ground so lossy (`severns` in research/scripts/near_ground.py, with measurements).
+   */
+  private lying(s: Strand): number {
+    return Math.max(...s.pieces.map((q) => q.radius)) + (INSULATION[s.insulation]?.thickness ?? 0);
+  }
+
+  /** Radials on the ground lie on their insulation, and what meets them there is lifted too, so nothing touches the soil by accident. */
   private liftSurfaceHubs() {
-    for (const s of this.surface) {
-      const lift = SURFACE - s.at[2];
-      const move = (v: Vec3): Vec3 => (dist(v, s.at) < SAME ? add(v, [0, 0, lift]) : v);
+    const done: Vec3[] = [];
+    for (const { at } of this.surface) {
+      if (done.some((v) => dist(v, at) < SAME)) continue;
+      done.push(at);
+      const rings = new Set(this.surface.filter((x) => dist(x.at, at) < SAME).map((x) => x.block));
+      const height = Math.max(...this.strands.filter((s) => rings.has(s.block)).map((s) => this.lying(s))), lift = height - at[2];
+      const move = (v: Vec3): Vec3 => (dist(v, at) < SAME ? [v[0], v[1], height] : v);
       for (const x of this.strands) {
-        if (x.block === s.block) { x.pieces = x.pieces.map((q) => ({ ...q, a: add(q.a, [0, 0, lift]), b: add(q.b, [0, 0, lift]) })); continue; }
-        x.pieces = x.pieces.map((q) => ({ ...q, a: move(q.a), b: move(q.b) }));
+        if (rings.has(x.block)) x.pieces = x.pieces.map((q) => ({ ...q, a: add(q.a, [0, 0, lift]), b: add(q.b, [0, 0, lift]) }));
+        else if (x.copies && dist(x.pieces[0].a, at) < SAME) {
+          this.issue("error", "mixed-radials", `${this.name(x.block)} are buried, and other radials on the same base lie on the ground. Use the same placement for both.`, { block: x.block, prop: "placement" });
+        } else x.pieces = x.pieces.map((q) => ({ ...q, a: move(q.a), b: move(q.b) }));
       }
     }
   }
 
   /**
    * The engine connects a wire that ends exactly at ground level to the soil, without saying so. Only radials, a ground they
-   * stand for, and a metal mast are meant to be connected. Everything else stops 1 cm above.
+   * stand for, and a metal mast are meant to be connected. Everything else rests on the soil, as high as its own thickness.
    */
   private liftLooseEnds() {
     if (this.o.ground.kind === "free") return;
     const hubs = [...this.strands.filter((s) => s.copies).map((s) => s.pieces[0].a), ...this.grounds.map((g) => g.at)];
-    const loose = (v: Vec3) => Math.abs(v[2]) < SURFACE / 2 && !hubs.some((h) => dist(h, v) < SAME);
-    const lift = (v: Vec3): Vec3 => (loose(v) ? [v[0], v[1], SURFACE] : v);
-    for (const s of this.strands) {
-      if (s.copies || this.byId.get(s.block)?.type === "mast" || !s.pieces.some((q) => loose(q.a) || loose(q.b))) continue;
+    const free = this.strands.filter((s) => !s.copies && this.byId.get(s.block)?.type !== "mast");
+    const ends = free.flatMap((s) => s.pieces.flatMap((q) => [q.a, q.b]).map((at) => ({ at, height: this.lying(s) })));
+    // Conductors that meet there stay together, so the thickest one decides.
+    const height = (v: Vec3) => Math.max(...ends.filter((e) => dist(e.at, v) < SAME).map((e) => e.height));
+    const loose = (v: Vec3) => v[2] > -SAME && v[2] < height(v) - 1e-9 && !hubs.some((h) => dist(h, v) < SAME);
+    const lift = (v: Vec3): Vec3 => (loose(v) ? [v[0], v[1], height(v)] : v);
+    for (const s of free) {
+      if (!s.pieces.some((q) => loose(q.a) || loose(q.b))) continue;
       s.pieces = s.pieces.map((q) => ({ ...q, a: lift(q.a), b: lift(q.b) }));
-      this.issue("info", "ground-end", `${this.name(s.block)} reaches the ground. It is taken as ending 1 cm above it, not connected to the soil.`, { block: s.block });
+      this.issue("info", "ground-end", `${this.name(s.block)} reaches the ground. It is taken as resting on the soil, not connected to it.`, { block: s.block });
     }
   }
 
@@ -610,7 +631,7 @@ class Compiler {
       return;
     }
     if (!at) return;
-    const floor = this.o.ground.kind === "free" ? -Infinity : SURFACE; // its jacket keeps it off the soil
+    const floor = this.o.ground.kind === "free" ? -Infinity : COAX.shield + COAX.jacket; // its jacket keeps it off the soil
     const length = this.val(b, "length"), drop = Math.min(length, at[2] - floor);
     if (drop < 0.1) {
       this.issue("info", "no-drop", `The feedpoint is at ground level, so the outside of ${this.name(b.id)} has no height to run down and isn't included.`, { block: b.id });
@@ -627,7 +648,7 @@ class Compiler {
       cuts.push({ d, left: `${c.id}.p`, right: `${c.id}.q` });
     }
     cuts.sort((x, y) => x.d - y.d);
-    const whole = [{ a: at, b: end, radius: 0.0035 }];
+    const whole = [{ a: at, b: end, radius: COAX.shield }];
     let start = `${b.id}.shield`, from = 0;
     for (const c of cuts) {
       if (c.d < 0.02) { this.join(start, c.left); start = c.right; continue; }
@@ -886,8 +907,8 @@ class Compiler {
       if (!real || s.copies) continue;
       const zs = s.pieces.flatMap((q) => [q.a[2], q.b[2]]), low = Math.min(...zs);
       if (low < -1e-6) this.issue("error", "below-ground", `${this.name(s.block)} goes ${this.show(-low)} below ground. Raise it or make it shorter.`, { block: s.block });
-      else if (s.pieces.some((q) => Math.max(q.a[2], q.b[2]) < SURFACE / 2)) {
-        this.issue("error", "at-surface", `${this.name(s.block)} lies exactly at ground level, where results mean nothing. Raise it to 1 cm for a wire lying on the ground.`, { block: s.block });
+      else if (s.pieces.some((q) => Math.max(q.a[2], q.b[2]) < TOUCH)) {
+        this.issue("error", "at-surface", `${this.name(s.block)} lies exactly at ground level, where results mean nothing. Raise it a little.`, { block: s.block });
       }
     }
     // Radials: only those that pass under or over other conductors matter, and the ring is checked as one ring.

@@ -39,8 +39,8 @@ try {
           console.log(`  At ${x.f} MHz: ${x.figures.gain.toFixed(2)} dBi at ${x.figures.elevation}° up, bearing ${x.figures.bearing}°, front-to-back ${x.figures.frontToBack.toFixed(1)} dB`);
           for (const l of x.losses) console.log(`    ${l.label.padEnd(18)} ${format(l.watts, "power")}`);
         }
-        const sure = o.quick ? null : await sim.confidence(project, band, focus, new AbortController().signal);
-        if (sure) console.log(`  Confidence: ${sure.level}. ${sure.reason}`);
+        const sure = o.quick ? null : await sim.stability(project, band, focus, new AbortController().signal);
+        if (sure) console.log(`  ${sure.stable ? "Stable" : "NOT STABLE"}. ${sure.reason}`);
         console.log(`  ${a.segments} segments, engine time ${a.engineSeconds.toFixed(2)} s`);
       }
     }

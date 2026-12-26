@@ -150,7 +150,7 @@ dialog::backdrop{background:rgb(0 0 0/.35)}.sheet{padding:16px 20px 20px;display
 .legal{max-height:34vh;overflow:auto;background:var(--bg);border-radius:6px;padding:10px 14px;font-size:12.5px;line-height:1.5}.legal p{margin:0 0 8px}.legal h3{margin:12px 0 4px;font-size:13px}pre.legal{white-space:pre-wrap;margin-top:8px}
 .deck{max-height:46vh;overflow:auto;background:var(--bg);border-radius:6px;padding:10px;white-space:pre}.keys td:last-child{text-align:left;white-space:normal}.keys td{padding:5px 6px}
 @media (max-width:1240px){.app{grid-template-columns:150px minmax(360px,1.3fr) minmax(300px,1fr) 250px}.field{grid-template-columns:minmax(0,1fr) 116px}}
-.confidence{margin:0;padding:0 12px 6px;font-size:12.5px;color:var(--muted);flex:none}.confidence b{color:var(--ink);font-weight:600}.confidence.poor b{color:var(--bad)}
+.unstable{margin:0;padding:0 12px 6px;font-size:12.5px;flex:none}.unstable b{color:var(--bad);font-weight:600}
 .all-bands{width:100%;border-collapse:collapse}.all-bands th,.all-bands td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}.all-bands th{font-weight:500;color:var(--muted);font-size:12.5px}.all-bands tr.on td{font-weight:600}
 input.soil{width:72px}
 .actions-row{display:flex;gap:14px;padding:0 10px 4px;flex:none}.actions-row .link{padding:0;font-size:12.5px}

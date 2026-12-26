@@ -47,23 +47,25 @@ type Known = Map<number, FrequencyResult>;
 interface Flight { frequencies: number[]; patterns: number[]; stop: AbortController; listeners: Set<(f: number) => void>; done: Promise<void> }
 const KEEP = 80; // antennas
 
-export interface Confidence { level: "good" | "fair" | "poor"; reason: string }
+/** Whether the answer still depends on how finely the conductors are divided. It says nothing about whether the model is like the real antenna. */
+export interface Stability { stable: boolean; reason: string }
 interface Outcome { swr: number; gamma: Cx; /** reflection at the transmitter */ figures: PatternFigures; surplus: number }
 
 /**
  * `surplus` is power radiated over power that reached the antenna. More than 1 is impossible, so it shows an error in the calculation. `own`: `half` leaves out
  * the numbers of segments that parts have of their own.
  */
-export function judge(fine: Outcome, half: Outcome, own = false): Confidence {
+export function judge(fine: Outcome, half: Outcome, own = false): Stability {
   const how = `Calculating with half the ${own ? "usual " : ""}detail`;
   const match = Math.hypot(fine.gamma.re - half.gamma.re, fine.gamma.im - half.gamma.im), gain = Math.abs(fine.figures.gain - half.figures.gain);
-  const level = match < 0.06 && gain < 0.25 && fine.surplus < 1.03 ? "good" : match < 0.2 && gain < 0.8 && fine.surplus < 1.1 ? "fair" : "poor";
+  // Half the detail changes the reflection by about 2.4 times the real error of the answer shown (1.5 to 9.7 times, research/scripts/rules_density.ts).
+  const stable = match < 0.1 && gain < 0.4 && fine.surplus < 1.03;
   const show = (s: number) => (s < 10 ? s.toFixed(2) : "over 10");
-  if (fine.surplus >= 1.03) return { level, reason: `The calculation shows ${Math.round((fine.surplus - 1) * 100)}% more power leaving the antenna than reaching it, which can't be. Look for parts that are very close together or very thick${own ? ", or that have too few segments" : ""}.` };
+  if (fine.surplus >= 1.03) return { stable, reason: `The calculation shows ${Math.round((fine.surplus - 1) * 100)}% more power leaving the antenna than reaching it, which can't be. Look for parts that are very close together or very thick${own ? ", or that have too few segments" : ""}.` };
   const same = match < 0.02 && show(fine.swr) === show(half.swr) && gain < 0.05;
   return {
-    level, reason: same ? `${how} gives the same answer.`
-      : `${how} gives ${show(half.swr) === show(fine.swr) ? "the same SWR" : `SWR ${show(half.swr)} instead of ${show(fine.swr)}`}, and ${gain < 0.05 ? "the same gain" : `${gain.toFixed(1)} dB ${half.figures.gain > fine.figures.gain ? "more" : "less"} gain`}.${level === "good" ? "" : own ? " The number of segments set for a part may be too low." : " Treat small differences between designs with care."}`,
+    stable, reason: same ? `${how} gives the same answer.`
+      : `${how} gives ${show(half.swr) === show(fine.swr) ? "the same SWR" : `SWR ${show(half.swr)} instead of ${show(fine.swr)}`}, and ${gain < 0.05 ? "the same gain" : `${gain.toFixed(1)} dB ${half.figures.gain > fine.figures.gain ? "more" : "less"} gain`}.${stable ? "" : own ? " The number of segments set for a part may be too low." : " Treat small differences between designs with care."}`,
   };
 }
 
@@ -189,7 +191,7 @@ export class Simulator {
   }
 
   /** How far to trust the numbers: does half the detail give the same answer, and does the power add up? */
-  async confidence(project: Project, band: string, focus: number | undefined, signal: AbortSignal): Promise<Confidence | null> {
+  async stability(project: Project, band: string, focus: number | undefined, signal: AbortSignal): Promise<Stability | null> {
     // A part with a number of segments of its own would be compared with nearly the same thing: one segment can't be halved.
     const own = project.blocks.some((b) => b.segments), usual = own ? { ...project, blocks: project.blocks.map((b) => ({ ...b, segments: "" })) } : project;
     const at = async (project: Project, quality: Quality) => {

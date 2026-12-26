@@ -57,6 +57,7 @@ export function Results({ tools }: { tools: ReactNode }) {
         {s.pinned ? <button className="link" onClick={() => useApp.setState({ pinned: null })}>Unpin {s.pinned.label}</button>
           : <><button className="link" title="Keep these results on the charts while you change things" onClick={() => useApp.setState({ pinned: { label: "this version", word: "was", answers: s.answers } })}>Pin to compare</button>
             <button className="link" title="Show a dipole as high as the top of this antenna, fed without loss" disabled={!s.fresh} onClick={() => void compareWithDipole()}>Compare with a dipole</button></>}
+        <button className="link" title="How finely conductors are divided for the calculation" onClick={() => openDialog("detail")}>{s.project.detail ? "Detail (changed)" : "Detail"}</button>
       </div>
       <div className="tiles">
         <Tile label="SWR" value={swrText(focus.swr)} note={pin ? `${word} ${swrText(swrAt(pin.points, focus.f))}` : undefined} />
@@ -65,7 +66,7 @@ export function Results({ tools }: { tools: ReactNode }) {
         <Tile label="Front-to-back" value={high || f.frontToBack < 0.05 ? "none" : `${f.frontToBack.toFixed(1)} dB`} note={old ? `${word} ${old.figures.frontToBack < 0.05 ? "none" : old.figures.frontToBack.toFixed(1)}` : undefined} />
         <Tile label="Radiated" value={`${Math.round(f.radiated * 100)}%`} note={old ? `${word} ${Math.round(old.figures.radiated * 100)}%` : undefined} />
       </div>
-      <p className={`confidence ${s.confidence?.level ?? ""}`}>{s.confidence ? <><b>{{ good: "✓ Good", fair: "◐ Fair", poor: "✗ Low" }[s.confidence.level]} confidence.</b> {s.confidence.reason}</> : "Checking how far to trust this…"} <button className="link" onClick={() => openDialog("detail")}>{s.project.detail ? "Detail (changed)" : "Detail"}</button></p>
+      {s.stability && !s.stability.stable && <p className="unstable" role="alert"><b>⚠ This calculation isn't stable.</b> {s.stability.reason}</p>}
       <div className="tabs" role="tablist">
         {([["swr", "SWR"], ["pattern", "Pattern"], ["power", "Power"], ...(s.project.bands.length > 1 ? [["bands", "All bands"]] : [])] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
       </div>

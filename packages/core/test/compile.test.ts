@@ -172,12 +172,27 @@ describe("at ground level", () => {
     ],
   });
   it("doesn't let a wire touch the soil by accident", () => {
-    for (const soil of ["average", "perfect"]) { const c = run(lone(soil)); expect(wires(c, "v")[0].a[2]).toBeCloseTo(0.01, 6); expect(codes(c)).toContain("ground-end"); }
+    for (const soil of ["average", "perfect"]) { const c = run(lone(soil)); expect(wires(c, "v")[0].a[2]).toBeCloseTo(0.0125, 6); expect(codes(c)).toContain("ground-end"); }
     expect(wires(run(lone("free-space")), "v")[0].a[2]).toBe(0);
   });
   it("stops the outside of the coax above the soil", () => {
     const p = updateBlock(starter("dipole"), "coax", { outside: "include" }), ends = wires(run(p), "coax").map((q) => q.b[2]);
-    expect(Math.min(...ends)).toBeCloseTo(0.01, 6);
+    expect(Math.min(...ends)).toBeCloseTo(0.0045, 6);
+  });
+  it("lays radials on their own insulation, and lifts what stands on them", () => {
+    for (const [diameter, insulation, height] of [["2 mm", "none", 0.001], ["2 mm", "pvc", 0.0018], ["1 mm", "thin", 0.0009]] as const) {
+      const c = run(updateBlock(starter("vertical"), "radials", { placement: "surface", diameter, insulation })), flat = wires(c, "radials");
+      for (const q of flat) { expect(q.a[2]).toBeCloseTo(height, 7); expect(q.b[2]).toBeCloseTo(height, 7); }
+      expect(Math.min(...wires(c, "vertical").flatMap((q) => [q.a[2], q.b[2]]))).toBeCloseTo(height, 7);
+      expect(codes(c)).not.toContain("ground-end"); expect(c.ports).toHaveLength(1);
+    }
+  });
+  it("keeps two rings on one base together, and refuses to mix them with buried ones", () => {
+    const p = updateBlock(starter("vertical"), "radials", { placement: "surface", diameter: "2 mm" });
+    const more = (props: object) => run({ ...p, blocks: [...p.blocks, { id: "more", type: "radials", count: "4", length: "5 m", diameter: "4 mm", mount: p.blocks.find((b) => b.id === "radials")!.mount, ...props }] });
+    const c = more({ placement: "surface" });
+    for (const id of ["radials", "more"]) for (const q of wires(c, id)) { expect(q.a[2]).toBeCloseTo(0.002, 7); expect(q.b[2]).toBeCloseTo(0.002, 7); }
+    expect(codes(more({ placement: "buried", depth: "5 cm" }))).toContain("mixed-radials");
   });
   it("leaves a vertical joined to its radials", () => { const c = run(starter("vertical")); expect(codes(c)).not.toContain("ground-end"); expect(c.ports).toHaveLength(1); });
   it("reports a position that makes no sense", () => {

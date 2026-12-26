@@ -44,7 +44,7 @@ test("every starter opens and gives results", async ({ page }) => {
 test("results are compared with a dipole, rated, and listed for all bands", async ({ page }) => {
   await open(page, "End-fed half-wave");
   await settled(page);
-  await expect(page.locator(".confidence")).toContainText("Good confidence");
+  await expect(page.locator(".unstable")).toHaveCount(0); // only problems are mentioned
   await page.getByRole("button", { name: "Compare with a dipole" }).click();
   await expect(page.locator(".legend")).toContainText("Dipole at 8.00 m");
   await expect(page.locator(".tile", { hasText: "Gain" })).toContainText(/dipole \d/);
@@ -82,6 +82,13 @@ test("the detail of the calculation can be changed, for everything and for one p
   const own = page.locator(".inspector").getByLabel("Segments");
   await expect(own).toHaveValue(""); await expect(own).toHaveAttribute("placeholder", "automatic");
   await own.fill("30"); await own.press("Enter");
+  await settled(page);
+  await expect(page.locator(".unstable")).toHaveCount(0);
+  await own.fill("1"); await own.press("Enter");
+  await expect(page.locator(".unstable")).toContainText("isn't stable"); await expect(page.locator(".unstable")).toContainText("may be too low");
+  await shot(page, "unstable");
+  await own.fill("30"); await own.press("Enter");
+  await expect(page.locator(".unstable")).toHaveCount(0);
   await settled(page);
   await page.getByRole("button", { name: "Detail", exact: true }).click();
   await expect.poll(said).toBe(30);

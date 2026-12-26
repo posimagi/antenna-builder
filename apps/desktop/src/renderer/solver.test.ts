@@ -59,7 +59,7 @@ describe("asking the solver", async () => {
     expect(last("main").q.quality).toBe("fine");
   });
   it("rates the answer once everything is done, and again if that was cut short", async () => {
-    const rating = { level: "good", reason: "" } as const, checks = () => sent.filter((m) => m.t === "confidence") as { id: number }[];
+    const rating = { stable: true, reason: "" }, checks = () => sent.filter((m) => m.t === "stability") as { id: number }[];
     finish(last("main")); finish(last("back")); expect(checks()).toHaveLength(0);
     finish(last("back")); expect(checks()).toHaveLength(1);
     beginGesture(true); endGesture(); say({ t: "reply", id: checks()[0].id, value: null }); // picked up and put down again
@@ -67,8 +67,8 @@ describe("asking the solver", async () => {
     while (!useApp.getState().fresh || useApp.getState().busy) finish(last("main"));
     expect(checks()).toHaveLength(2);
     say({ t: "reply", id: checks()[1].id, value: rating }); await Promise.resolve(); await Promise.resolve();
-    expect(useApp.getState().confidence).toEqual(rating);
-    edit((p) => updateBlock(p, "near", { height: "9 m" })); expect(useApp.getState().confidence).toBeNull();
+    expect(useApp.getState().stability).toEqual(rating);
+    edit((p) => updateBlock(p, "near", { height: "9 m" })); expect(useApp.getState().stability).toBeNull();
   });
   it("compares with a dipole on every band, and drops it if the engine changes on the way", async () => {
     const asks = () => sent.filter((m) => m.t === "answer") as { id: number; q: { band: string } }[], tick = () => new Promise((go) => setTimeout(go, 0));

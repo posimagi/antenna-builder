@@ -53,22 +53,22 @@ describe("feed circuit", () => {
   it("computes SWR", () => { expect(swrOf({ re: 100, im: 0 }, 50)).toBeCloseTo(2); expect(swrOf({ re: 0, im: 5 }, 50)).toBe(Infinity); });
 });
 
-describe("confidence", () => {
+describe("stability", () => {
   const outcome = (swr: number, gamma: number, gain: number, surplus = 0.7) => ({ swr, gamma: { re: gamma, im: 0 }, figures: { gain } as never, surplus });
-  it("is good when half the detail says the same", () => {
-    expect(judge(outcome(1.5, 0.2, 7), outcome(1.5, 0.2, 7))).toEqual({ level: "good", reason: "Calculating with half the detail gives the same answer." });
+  it("is there when half the detail says the same", () => {
+    expect(judge(outcome(1.5, 0.2, 7), outcome(1.5, 0.2, 7))).toEqual({ stable: true, reason: "Calculating with half the detail gives the same answer." });
     expect(judge(outcome(12, 0.85, 7), outcome(13, 0.86, 7.1)).reason).toBe("Calculating with half the detail gives the same SWR, and 0.1 dB more gain.");
   });
   it("doesn't call answers the same because both are off the scale", () => {
     const r = judge(outcome(Infinity, 1, 7), outcome(Infinity, -1, 7));
-    expect(r.level).toBe("poor"); expect(r.reason).not.toContain("the same answer");
+    expect(r.stable).toBe(false); expect(r.reason).not.toContain("the same answer");
   });
-  it("drops as the answers drift apart", () => {
-    expect(judge(outcome(1.5, 0.2, 7), outcome(1.8, 0.29, 7)).level).toBe("fair");
-    expect(judge(outcome(1.5, 0.2, 7), outcome(3, 0.5, 7)).level).toBe("poor");
-    expect(judge(outcome(1.5, 0.2, 7), outcome(1.5, 0.2, 8)).level).toBe("poor");
+  it("is gone when the answers drift apart", () => {
+    expect(judge(outcome(1.5, 0.2, 7), outcome(1.7, 0.27, 7)).stable).toBe(true);
+    expect(judge(outcome(1.5, 0.2, 7), outcome(1.9, 0.31, 7)).stable).toBe(false);
+    expect(judge(outcome(1.5, 0.2, 7), outcome(1.5, 0.2, 8)).stable).toBe(false);
   });
   it("doesn't believe in free power", () => {
-    expect(judge(outcome(1.5, 0.2, 7, 1.2), outcome(1.5, 0.2, 7, 1.2))).toMatchObject({ level: "poor", reason: expect.stringContaining("20% more power") });
+    expect(judge(outcome(1.5, 0.2, 7, 1.2), outcome(1.5, 0.2, 7, 1.2))).toMatchObject({ stable: false, reason: expect.stringContaining("20% more power") });
   });
 });

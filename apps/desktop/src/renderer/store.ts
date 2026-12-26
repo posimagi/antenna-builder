@@ -1,7 +1,7 @@
 // Everything the interface shows, in one place. Edits are pure functions on the project, so undo is a list of projects.
 
 import { create } from "zustand";
-import type { Answer, Confidence } from "@app/analysis";
+import type { Answer, Stability } from "@app/analysis";
 import { compile, type Compiled, emptyProject, parseProject, type Project, serializeProject, type UnitSystem } from "@app/core";
 import type { EngineInfo } from "@app/engines";
 import { designMHz, groundOf, settle } from "@app/parts";
@@ -36,7 +36,7 @@ export interface State {
   busy: boolean;
   engineIssues: PlainIssue[];
   /** How far to trust what is shown. Null until it has been worked out. */
-  confidence: Confidence | null;
+  stability: Stability | null;
   failure: { message: string; raw: string } | null;
   /** Undefined until the solver has looked for it. */
   engine: EngineInfo | null | undefined;
@@ -57,7 +57,7 @@ const first = emptyProject();
 
 export const useApp = create<State>(() => ({
   project: first, compiled: look(first, "metric"), past: [], future: [], saved: first, path: null, selected: null, line: null, band: "20m", focus: undefined,
-  answers: {}, fresh: false, busy: false, engineIssues: [], confidence: null, failure: null, engine: undefined,
+  answers: {}, fresh: false, busy: false, engineIssues: [], stability: null, failure: null, engine: undefined,
   settings: { units: "metric", theme: "system", started: true, autoUpdate: false }, pinned: null, gesture: null, dragging: false, dialog: null, message: null, opened: 0,
 }));
 
@@ -70,7 +70,7 @@ function show(p: Project, more: Partial<State> = {}) {
   const has = (id: string | null) => (id && p.blocks.some((b) => b.id === id) ? id : null);
   // Only the current band keeps its old answer, dimmed, until the new one arrives.
   set({
-    project: p, compiled: look(p, s.settings.units), selected: has(s.selected), line: null, band, confidence: null,
+    project: p, compiled: look(p, s.settings.units), selected: has(s.selected), line: null, band, stability: null,
     focus: band === s.band ? s.focus : undefined, fresh: false, answers: s.answers[band] ? { [band]: s.answers[band] } : {}, ...more,
   });
 }
@@ -116,8 +116,8 @@ export const selectLine = (line: number) => { finishTyping(); set({ selected: nu
 function finishTyping() { const el = document.activeElement; if (el instanceof HTMLInputElement) el.blur(); }
 export const openDialog = (dialog: Dialog) => set({ dialog });
 /** Answers from an older version of the project are cleared on every edit, except the one on screen, which `fresh` describes. */
-export const setBand = (band: string) => set((s) => (s.band === band ? {} : { band, focus: undefined, confidence: null, fresh: !!s.answers[band] && s.fresh, answers: s.fresh ? s.answers : {}, message: null }));
-export const setFocus = (f: number) => set({ focus: f, confidence: null });
+export const setBand = (band: string) => set((s) => (s.band === band ? {} : { band, focus: undefined, stability: null, fresh: !!s.answers[band] && s.fresh, answers: s.fresh ? s.answers : {}, message: null }));
+export const setFocus = (f: number) => set({ focus: f, stability: null });
 
 export async function changeSettings(patch: Partial<Settings>) {
   const settings = await window.app.saveSettings(patch);

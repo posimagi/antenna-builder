@@ -9,7 +9,7 @@ const cacheDir = process.argv[2] || undefined;
 let engine: Nec5Engine | null = null, sim: Simulator | null = null, info: EngineInfo | null = null;
 let ready: Promise<void> = Promise.resolve();
 const current: Partial<Record<Channel, AbortController>> = {};
-/** The confidence check is only worth finishing while nothing changes. */
+/** The stability check is only worth finishing while nothing changes. */
 let checking = new AbortController();
 
 async function useEngine(path?: string) {
@@ -24,13 +24,13 @@ async function useEngine(path?: string) {
 
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-function answerTo(m: Extract<ToSolver, { t: "deck" | "trim" | "answer" | "confidence" }>, sim: Simulator): unknown {
+function answerTo(m: Extract<ToSolver, { t: "deck" | "trim" | "answer" | "stability" }>, sim: Simulator): unknown {
   const never = new AbortController().signal;
   switch (m.t) {
     case "deck": return sim.deck(m.project, m.band, m.focus);
     case "trim": return sim.trim(m.project, m.block, m.prop, m.band, m.focus, never, m.units);
     case "answer": return sim.answer(m.q, never);
-    case "confidence": checking.abort(); checking = new AbortController(); return sim.confidence(m.project, m.band, m.focus, checking.signal);
+    case "stability": checking.abort(); checking = new AbortController(); return sim.stability(m.project, m.band, m.focus, checking.signal);
   }
 }
 

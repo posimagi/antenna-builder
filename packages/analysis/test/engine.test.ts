@@ -19,7 +19,8 @@ const never = new AbortController().signal;
 /** Equal segments everywhere, as in the runs that the reference values come from. The app's own rules are tested against much finer ones. */
 const EQUAL = { ...NEC5_RULES, density: 40, tips: 1, feeds: 1 };
 /** Impedance at the transmitter, at any frequency, with a mesh made for that frequency. */
-async function solve(p: Project, f: number, pattern = false, quality: "fine" | "coarse" = "fine", rules = EQUAL) {
+async function solve(p: Project, f: number, pattern = false, quality: "fine" | "coarse" = "fine", rules = EQUAL, site = p.site) {
+  p = { ...p, site };
   const ground = groundOf(p), c = compile(p, { ground, designMHz: f });
   expect(c.issues.filter((i) => i.level === "error")).toEqual([]);
   const m = mesh(c, ground, f, quality, rules);
@@ -281,7 +282,7 @@ describe.skipIf(!path)("with NEC-5", () => {
     for (const [name, p, f] of [["wire", dipole("free-space"), 14.15], ["rod", rod, 146], ["tube over ground", tube, 14.15], ["2 m Yagi", beam, 146], ["ground plane", raised, 14.175], ["end-fed", structuredClone(STARTERS.find((s) => s.id === "efhw")!.project), 7.15]] as const) {
       const best = await solve(p, f, false, "fine", { ...EQUAL, density: 320 }), ours = await solve(p, f, false, "fine", NEC5_RULES), before = await solve(p, f);
       const off = (s: typeof best) => { const a = reflection(s.z, 50), b = reflection(best.z, 50); return Math.hypot(a.re - b.re, a.im - b.im); };
-      expect(off(ours), name).toBeLessThan(0.02); // the app calls 0.06 good
+      expect(off(ours), name).toBeLessThan(0.02); // the app warns when half the detail changes it by 0.1
       expect(off(ours), `${name}, against equal segments`).toBeLessThan(off(before) / 2.5);
       expect(ours.m.segments).toBeLessThan(best.m.segments / 4);
     }
@@ -292,12 +293,24 @@ describe.skipIf(!path)("with NEC-5", () => {
     expect(usual).toBeGreaterThan(plain); expect(many).toBeGreaterThan(plain + 35); // 40 more on the wire, and the same few at the feedpoint
     expect(await count(updateBlock(p, "driven", { segments: "30" }))).toBe(30);
   });
-  it("isn't confident because one segment can't be halved", async () => {
+  it("doesn't call an answer stable because one segment can't be halved", async () => {
     // One or two segments give SWR 9.4 instead of 1.43 here, and half of that gives the same two segments.
-    const p = STARTERS[0].project, ask = async (segments: string) => (await sim.confidence(updateBlock(p, "driven", { segments }), "20m", undefined, never))!;
-    for (const n of ["1", "2"]) expect(await ask(n), n).toMatchObject({ level: "poor", reason: expect.stringMatching(/half the usual detail gives SWR 1\.4\d instead of 9.*may be too low/) });
-    expect((await ask("60")).level).toBe("good");
+    const p = STARTERS[0].project, ask = async (segments: string) => (await sim.stability(updateBlock(p, "driven", { segments }), "20m", undefined, never))!;
+    for (const n of ["1", "2"]) expect(await ask(n), n).toMatchObject({ stable: false, reason: expect.stringMatching(/half the usual detail gives SWR 1\.4\d instead of 9.*may be too low/) });
+    expect((await ask("60")).stable).toBe(true);
     expect((await ask("")).reason).toContain("with half the detail");
+  });
+
+  it("shows what was measured with a few radials on the ground: shorter ones work better", async () => {
+    // R. Severns, N6LF, QEX January/February 2009, table 2 and figure 1: four insulated #18 radials, 34 ft vertical of 1 inch tube, 7.2 MHz, measured soil.
+    // Shortening from 33 to 21 ft took the feedpoint from 135 + j28 to 60 + j22 ohms, and gained about 2.8 dB. Radials 1 cm up show none of that.
+    const at = (length: string) => solve(project([
+      { id: "v", type: "element", orientation: "upright", fed: true, length: "34 ft", diameter: "1 in", mount: { on: "ground" } },
+      { id: "r", type: "radials", count: "4", length, placement: "surface", diameter: "#18", insulation: "thin", mount: { on: "v", at: "base" } }, radio,
+    ], [["v.base", "radio.out.hot"], ["r.hub", "radio.out.return"]], "average", "40m"), 7.2, true, "fine", NEC5_RULES, { soil: "custom", sigma: 0.015, er: 30 });
+    const long = await at("33 ft"), short = await at("21 ft");
+    expect(long.z.re).toBeGreaterThan(80); expect(long.z.re).toBeLessThan(160); close(short.z, 60, 22, 35);
+    expect(short.figures!.gain - long.figures!.gain).toBeGreaterThan(1.2); expect(short.figures!.gain - long.figures!.gain).toBeLessThan(4);
   });
 
   it("settles for thick tubes", async () => { // 0.94 m of 25 mm tube: 70 - j8 when converged, see short_pieces in research/scripts/experiments.py

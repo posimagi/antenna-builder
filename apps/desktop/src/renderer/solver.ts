@@ -1,6 +1,6 @@
 // Keeps the solver working on what the user is looking at.
 
-import type { Answer, Confidence } from "@app/analysis";
+import type { Answer, Stability } from "@app/analysis";
 import { format, type Project } from "@app/core";
 import { referenceDipole } from "@app/parts";
 import type { Channel, FromSolver, ToSolver } from "../shared/protocol.ts";
@@ -45,12 +45,12 @@ function next() {
   // With everything else done, find out how far to trust it.
   if (checked?.project === s.project && checked.band === s.band && checked.focus === s.focus) return;
   const mine = (checked = { project: s.project, band: s.band, focus: s.focus });
-  ask<Confidence | null>((id) => ({ t: "confidence", id, ...mine })).then((confidence) => {
+  ask<Stability | null>((id) => ({ t: "stability", id, ...mine })).then((stability) => {
     if (checked !== mine) return;
-    if (!confidence) checked = null; // it was cancelled, so ask again once things are quiet
+    if (!stability) checked = null; // it was cancelled, so ask again once things are quiet
     const now = get();
-    if (now.project === mine.project && now.band === mine.band && now.focus === mine.focus) set({ confidence });
-  }, () => { if (checked === mine) set({ confidence: { level: "fair", reason: "The check with less detail couldn't be done." } }); });
+    if (now.project === mine.project && now.band === mine.band && now.focus === mine.focus) set({ stability });
+  }, () => { if (checked === mine) set({ stability: { stable: false, reason: "The check with less detail couldn't be done." } }); });
 }
 let checked: { project: Project; band: string; focus?: number } | null = null;
 

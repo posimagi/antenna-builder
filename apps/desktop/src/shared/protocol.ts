@@ -13,7 +13,7 @@ export type ToSolver =
   | { t: "stop"; ch: Channel }
   | { t: "trim"; id: number; project: Project; block: string; prop: string; band: string; focus?: number; units: UnitSystem }
   | { t: "answer"; id: number; q: SolveRequest }
-  | { t: "confidence"; id: number; project: Project; band: string; focus?: number }
+  | { t: "stability"; id: number; project: Project; band: string; focus?: number }
   | { t: "deck"; id: number; project: Project; band: string; focus?: number };
 
 export type PlainIssue = Omit<Issue, "fixes">;
