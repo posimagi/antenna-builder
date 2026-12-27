@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compile, type Compiled, parseProject, type Project, ProjectSchema, removeBlock, updateBlock } from "../src/index.ts";
+import { type Block, compile, type Compiled, parseProject, type Project, ProjectSchema, removeBlock, updateBlock } from "../src/index.ts";
 import { addPart, designMHz, groundOf, type PartId, settle, STARTERS } from "@app/parts";
 
 const run = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
@@ -29,6 +29,15 @@ describe("placing", () => {
     expect(run(p).names).toMatchObject({ reflector: "Reflector", driven: "Driven element", director: "Director" });
     p = updateBlock(p, "reflector", { mount: { on: "boom", at: "4 m" } });
     expect(run(p).names).toMatchObject({ reflector: "Director 1", director: "Director 2" });
+    // A beam that points to the start of its boom: elements get shorter that way.
+    const at = { a: ["0 m", "9 m"], b: ["1.5 m", "9.3 m"], driven: ["3 m", "10 m"], r: ["5 m", "10.5 m"] } as const, boom = starter("yagi");
+    const turned: Project = { ...boom, wires: [], blocks: [...boom.blocks.filter((b) => ["mast", "boom"].includes(b.id)), ...Object.entries(at).map(([id, [spot, length]]): Block => ({ id, type: "element", orientation: "across", length, mount: { on: "boom", at: spot }, ...(id === "driven" ? { fed: true } : {}) }))] };
+    expect(run(turned).names).toMatchObject({ a: "Director 2", b: "Director 1", driven: "Driven element", r: "Reflector" });
+  });
+
+  it("holds an upright element on a boom in its middle", () => {
+    const [q] = wires(run(updateBlock(starter("yagi"), "director", { orientation: "upright" })), "director");
+    near([q.a[2], q.b[2]], [12 - 9.37 / 2, 12 + 9.37 / 2]); expect(q.a[0]).toBeCloseTo(q.b[0], 9);
   });
 
   it("raises everything with the mast and changes nothing else", () => {

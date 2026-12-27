@@ -174,7 +174,7 @@ class Compiler {
       if (SPECS[b.type].family === "feed") continue;
       try { this.railOf(b.id); } catch (e) { if (!(e instanceof Left)) throw e; }
     }
-    this.names = blockNames(this.p, this.along);
+    this.names = blockNames(this.p, this.along, this.rails);
     this.connectLines();
     for (const b of this.p.blocks) if (conducts(b) && this.rails[b.id]) this.cuts.set(b.id, this.cutsOn(b, this.rails[b.id]));
     this.makeJoints();
@@ -377,7 +377,7 @@ class Compiler {
         this.places[b.id] = at;
         const turn = b.mount?.turn ? this.turn(b, b.mount.turn) : 0;
         if (isUpright(b)) {
-          const lift = on && b.attach === "center" ? n / 2 : 0;
+          const lift = on && (on.type === "boom" ? b.attach !== "base" : b.attach === "center") ? n / 2 : 0; // on a boom it is held in its middle
           const base = sub(at, [0, 0, lift]);
           return rail([base, add(base, [0, 0, n])], UP, { base: 0, top: n });
         }
@@ -1265,17 +1265,28 @@ export function slice(pieces: Piece[], from: number, to: number): Piece[] {
   return out;
 }
 
+/**
+ * Which way a beam points along its boom: 1 when its front is at the end of the boom, and -1 when it is at the start.
+ * Elements get shorter toward the front, because reflectors are longer than the driven element, and directors are shorter.
+ */
+export function frontOf(p: Project, boom: string, along: Record<string, number>, rails: Record<string, { length: number }>): 1 | -1 {
+  const on = p.blocks.flatMap((b) => (b.type === "element" && b.mount?.on === boom && rails[b.id] ? [{ d: along[b.id] ?? 0, n: rails[b.id].length }] : []));
+  const mean = (k: "d" | "n") => on.reduce((s, q) => s + q[k], 0) / (on.length || 1), d = mean("d"), n = mean("n");
+  return on.reduce((s, q) => s + (q.d - d) * (q.n - n), 0) > 1e-9 ? -1 : 1;
+}
+
 /** Names people would use. Elements are named by where they sit: a reflector is behind the driven element, directors ahead. */
-export function blockNames(p: Project, along: Record<string, number> = {}): Record<string, string> {
+export function blockNames(p: Project, along: Record<string, number> = {}, rails: Record<string, { length: number }> = {}): Record<string, string> {
   const names: Record<string, string> = {}, groups = new Map<string, Block[]>();
   const put = (label: string, b: Block) => groups.set(label, [...(groups.get(label) ?? []), b]);
-  const byPlace = (x: Block, y: Block) => (along[x.id] ?? 0) - (along[y.id] ?? 0);
+  /** How far an element is ahead of the driven one. Number 1 is next to it, on both sides. */
+  const ahead = (b: Block, driven = p.blocks.find((x) => x.type === "element" && x.mount?.on === b.mount?.on && isDriven(x, p))) => ((along[b.id] ?? 0) - (along[driven?.id ?? ""] ?? 0)) * frontOf(p, b.mount?.on ?? "", along, rails);
   for (const b of p.blocks) {
     if (b.type === "element") {
       const mates = p.blocks.filter((x) => x.type === "element" && x.mount?.on === b.mount?.on && isDriven(x, p));
       const boom = p.blocks.find((x) => x.id === b.mount?.on)?.type === "boom";
       if (isDriven(b, p)) put(isUpright(b) ? "Vertical" : boom ? "Driven element" : "Dipole", b);
-      else if (boom && mates.length === 1) put((along[b.id] ?? 0) < (along[mates[0].id] ?? 0) ? "Reflector" : "Director", b);
+      else if (boom && mates.length === 1) put(ahead(b, mates[0]) < 0 ? "Reflector" : "Director", b);
       else put("Parasitic element", b);
     } else if (b.type === "transformer") put(propText(b, "ratio") === "1:1" ? "Balun" : "Transformer", b);
     else if (b.type === "load") put({ coil: "Coil", trap: "Trap", capacitor: "Capacitor", resistor: "Resistor" }[propText(b, "kind")] ?? "Load", b);
@@ -1286,7 +1297,7 @@ export function blockNames(p: Project, along: Record<string, number> = {}): Reco
     else put(SPECS[b.type].label, b);
   }
   for (const [label, list] of groups) {
-    if (label === "Director" || label === "Reflector") list.sort(byPlace);
+    if (label === "Director" || label === "Reflector") list.sort((x, y) => Math.abs(ahead(x)) - Math.abs(ahead(y)));
     list.forEach((b, i) => { names[b.id] = b.name || (list.length > 1 ? `${label} ${i + 1}` : label); });
   }
   return names;

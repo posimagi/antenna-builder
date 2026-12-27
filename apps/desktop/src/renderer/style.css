@@ -95,6 +95,7 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 .bar{cursor:pointer;outline:none}.bar.slides,.chip{cursor:grab}
 .bar path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .bar.support .edge{stroke:var(--support)}.bar.support .core{stroke:var(--support-fill)}.bar.metal .edge{stroke:var(--metal)}
+.bar.metal path.edge.solid{fill:var(--metal);stroke:none}.bar path.core.solid{fill:var(--panel);stroke:none}.bar.metal:focus-visible path.edge.solid{stroke:var(--focus);stroke-width:2}
 .bar .tick{stroke:var(--muted)}.grip{fill:var(--metal-fill);stroke:var(--metal);stroke-width:1.5}
 .bar.sel .edge{stroke:var(--sel)}.bar.sel .grip{stroke:var(--sel);stroke-width:2.2}.bar.metal.sel .edge{stroke:var(--metal);filter:drop-shadow(0 0 1.5px var(--sel)) drop-shadow(0 0 1.5px var(--sel))}
 .bar:focus-visible .edge,.box:focus-visible rect{stroke:var(--focus);stroke-width:4}

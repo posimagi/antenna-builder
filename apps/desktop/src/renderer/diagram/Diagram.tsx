@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { cableAt, canConnect, connect, endIds, format, type Project, references, removeBlock, SPECS, toInput, updateBlock } from "@app/core";
 import { addPart, duplicatePart, mountOn, type PartId, partOf } from "@app/parts";
 import { beginGesture, edit, endGesture, select, selectLine, units, useApp } from "../store.ts";
-import { BOX, curve, type End, layout, project as nearest, type Pt, type Scene } from "./layout.ts";
+import { BOX, curve, type End, type Fronts, layout, project as nearest, type Pt, type Scene, tapered } from "./layout.ts";
 
 type Drag =
   | { t: "slide"; id: string; on: string; grab: number; from: Pt; moved: boolean }
@@ -49,7 +49,9 @@ export function Diagram() {
   const project = useApp((s) => s.project), compiled = useApp((s) => s.compiled), selected = useApp((s) => s.selected), line = useApp((s) => s.line);
   const system = useApp((s) => s.settings.units), fresh = useApp((s) => s.fresh), readings = useReadings();
   const [room, setRoom] = useState({ w: 660, h: 660 });
-  const scene = useMemo<Scene>(() => layout(project, compiled, { show: (v) => format(v, "length", system), readings, room }), [project, compiled, system, readings, room]);
+  const dragging = useApp((s) => s.dragging), fronts = useRef<Fronts>({});
+  const scene = useMemo<Scene>(() => layout(project, compiled, { show: (v) => format(v, "length", system), readings, room, ...(dragging ? { fronts: fronts.current } : {}) }), [project, compiled, system, readings, room, dragging]);
+  useEffect(() => { fronts.current = scene.fronts; }, [scene]);
   const svg = useRef<SVGSVGElement>(null), drag = useRef<Drag | null>(null);
   const [live, setLive] = useState<Drag | null>(null), [glow, setGlow] = useState<string[]>([]);
   const at = (e: { clientX: number; clientY: number }): Pt => {
@@ -141,7 +143,7 @@ export function Diagram() {
   const nudge = (e: React.KeyboardEvent, id: string, on?: string) => {
     if (e.key === "Enter" || e.key === " ") { select(id); e.preventDefault(); return; }
     const host = on && scene.bars.find((b) => b.block === on), upright = host && Math.abs(host.pts[0].x - host.pts[1].x) < 1;
-    const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    const right = host && host.pts[0].x > host.pts[1].x ? -1 : 1, way = { ArrowRight: right, ArrowUp: 1, ArrowLeft: -right, ArrowDown: -1 }[e.key];
     if (!way || !host || (upright ? !/Up|Down/.test(e.key) : !/Left|Right/.test(e.key)) || !canSlide(project, id)) return;
     e.preventDefault();
     const step = niceStep(host.length, units()) * (e.shiftKey ? 5 : 1), now = compiled.along[id] ?? 0;
@@ -177,8 +179,8 @@ export function Diagram() {
               else { e.stopPropagation(); select(b.block); }
             }}>
             <path className="hit" d={d} strokeWidth={Math.max(28, b.width)} />
-            <path className="edge" d={d} strokeWidth={b.width} />
-            {(b.kind === "support" || b.hollow) && <path className="core" d={d} strokeWidth={b.width - 4} />}
+            {b.near ? <path className="edge solid" d={tapered(b)} /> : <path className="edge" d={d} strokeWidth={b.width} />}
+            {b.near ? b.hollow && <path className="core solid" d={tapered(b, 5)} /> : (b.kind === "support" || b.hollow) && <path className="core" d={d} strokeWidth={b.width - 4} />}
             {b.ticks?.map((q, i) => <line key={i} className="tick" x1={q.x} x2={q.x} y1={q.y - 4} y2={q.y + 4} />)}
             {b.at && b.kind === "metal" && <rect className="grip" x={b.at.x - 12} y={b.at.y - 10} width={24} height={20} rx={5} />}
             {b.title && <text x={b.label.x} y={b.label.y} textAnchor={b.anchor}><tspan>{b.title}</tspan><tspan className="small" x={b.label.x} dy={15}>{b.sub}</tspan></text>}

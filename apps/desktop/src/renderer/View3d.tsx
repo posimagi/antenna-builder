@@ -7,7 +7,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { Focus } from "@app/analysis";
 import type { Compiled, Vec3 } from "@app/core";
-import { format } from "@app/core";
+import { format, frontOf } from "@app/core";
 import { logRadius } from "./charts/scale.ts";
 import { select, useApp } from "./store.ts";
 
@@ -76,7 +76,8 @@ function PatternSurface({ focus, size, color }: { focus: Focus; size: number; co
   );
 }
 
-function Rig({ center, radius, opened }: { center: Vec3; radius: number; opened: number }) {
+/** `front` is the way the antenna points, and goes to the right at first, as in the drawing. */
+function Rig({ center, radius, opened, front: [fx, fy] }: { center: Vec3; radius: number; opened: number; front: [number, number] }) {
   const { camera, gl, invalidate } = useThree(), controls = useRef<OrbitControls | null>(null), fitted = useRef(0), last = useRef(-1), aimed = useRef(new THREE.Vector3());
   useEffect(() => {
     const c = new OrbitControls(camera, gl.domElement);
@@ -91,7 +92,7 @@ function Rig({ center, radius, opened }: { center: Vec3; radius: number; opened:
     if (!c) return;
     // Refit only when the size really changed, so that the view stays put during small edits.
     if (last.current === opened && fitted.current && radius / fitted.current < 1.15 && radius / fitted.current > 0.6 && aimed.current.distanceTo(new THREE.Vector3(...center)) < radius * 0.3) return;
-    const from = last.current === opened && fitted.current ? camera.position.clone().sub(c.target).normalize() : new THREE.Vector3(-0.62, -0.62, 0.42).normalize();
+    const from = last.current === opened && fitted.current ? camera.position.clone().sub(c.target).normalize() : new THREE.Vector3(0.34 * fx + 0.82 * fy, 0.34 * fy - 0.82 * fx, 0.42).normalize();
     fitted.current = radius; last.current = opened; aimed.current.set(...center);
     c.target.set(...center);
     camera.position.copy(c.target).addScaledVector(from, radius * 3.1);
@@ -99,7 +100,7 @@ function Rig({ center, radius, opened }: { center: Vec3; radius: number; opened:
     camera.updateProjectionMatrix();
     c.update();
     invalidate();
-  }, [camera, radius, opened, center, invalidate]);
+  }, [camera, radius, opened, center, fx, fy, invalidate]);
   return null;
 }
 
@@ -120,7 +121,7 @@ class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
 }
 
 export function View3d() {
-  const c = useApp((s) => s.compiled), selected = useApp((s) => s.selected), focus = useApp((s) => s.answers[s.band]?.focus), fresh = useApp((s) => s.fresh);
+  const c = useApp((s) => s.compiled), project = useApp((s) => s.project), selected = useApp((s) => s.selected), focus = useApp((s) => s.answers[s.band]?.focus), fresh = useApp((s) => s.fresh);
   const system = useApp((s) => s.settings.units), opened = useApp((s) => s.opened), colors = useColors(), [surface, setSurface] = useState(false);
   const pieces = useMemo(() => expand(c), [c]);
 
@@ -131,6 +132,13 @@ export function View3d() {
     const mid = lo.map((l, i) => (l + hi[i]) / 2) as unknown as Vec3;
     return { center: mid, radius: Math.max(0.3, Math.hypot(...lo.map((l, i) => hi[i] - l)) / 2) };
   }, [pieces, c]);
+
+  const front = useMemo((): [number, number] => {
+    const boom = project.blocks.find((b) => b.type === "boom" && c.rails[b.id]), pts = boom && c.rails[boom.id].points, z = pts?.[pts.length - 1];
+    if (!boom || !pts || !z) return [1, 0]; // north
+    const way = frontOf(project, boom.id, c.along, c.rails), x = (z[0] - pts[0][0]) * way, y = (z[1] - pts[0][1]) * way, n = Math.hypot(x, y);
+    return n ? [x / n, y / n] : [1, 0];
+  }, [project, c]);
 
   const groups = useMemo(() => {
     const out = new Map<string, Group>(), current = fresh ? focus?.currents : null, most = current ? Math.max(...current.amps) || 1 : 1;
@@ -157,13 +165,13 @@ export function View3d() {
   return (
     <div className="view3d">
       <Guard>
-        <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: 38, up: [0, 0, 1], position: [-20, -20, 14] }} onPointerMissed={() => select(null)} aria-label="Antenna in three dimensions">
+        <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: 38, up: [0, 0, 1], position: [10, -24, 14] }} onPointerMissed={() => select(null)} aria-label="Antenna in three dimensions">
           <ambientLight intensity={1.6} /><directionalLight position={[-3, -4, 6]} intensity={1.7} />
           <primitive object={lines} />
           <North size={grid.size} color={colors.north} />
           {groups.map((g) => <Lines key={g.block} g={g} onPick={() => select(g.block)} />)}
           {surface && focus && <PatternSurface focus={focus} size={radius * 1.1} color={colors.now} />}
-          <Rig center={center} radius={radius} opened={opened} />
+          <Rig center={center} radius={radius} opened={opened} front={front} />
         </Canvas>
       </Guard>
       <div className="overlay"><span>Grid {format(grid.step, "length", system)}. Stronger color, more current.</span>

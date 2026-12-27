@@ -1,7 +1,7 @@
 // Adding a part the way a person would: it lands somewhere sensible, at a workable size, connected to the obvious thing.
 
 import {
-  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, evaluate, FormulaError, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, plugOf,
+  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, evaluate, FormulaError, frontOf, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, plugOf,
   type Project, propText, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock,
 } from "@app/core";
 import { bandOf, designMHz, groundOf, middleOf } from "./catalog.ts";
@@ -102,14 +102,14 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const driven = p.blocks.find((b) => b.type === "element" && b.fed === true && b.mount?.on === mount?.on);
       const lead = driven && c.values[`${driven.id}.length`];
       const diameter = thick(boom ? (small ? "6 mm" : "25 mm") : "#14");
-      const length = part === "driven" || !driven || !lead ? L(resonantLength(lam, evaluate(diameter, "length")) / lam) : toInput(lead * (spot < (c.along[driven.id] ?? 0) ? 1.05 : 0.94), "length", o.units);
+      const length = part === "driven" || !driven || !lead ? L(resonantLength(lam, evaluate(diameter, "length")) / lam) : toInput(lead * ((spot - (c.along[driven.id] ?? 0)) * (boom ? frontOf(p, boom.id, c.along, c.rails) : 1) < 0 ? 1.05 : 0.94), "length", o.units);
       return wired(put({
         type: "element", length, fed: part === "driven", orientation: "across", diameter,
         material: boom ? "aluminum" : "copper", ...(part === "driven" ? { id: p.blocks.some((b) => b.id === "driven") ? undefined : "driven" } : {}), ...(mount ? { mount } : {}),
       }));
     }
     case "vertical": return wired(put({
-      type: "element", length: L(0.24), fed: true, feed: "base", orientation: "upright", diameter: thick(small ? "3 mm" : "25 mm"), material: "aluminum",
+      type: "element", ...(targetBlock?.type === "boom" ? { length: L(0.47), feed: "center" } : { length: L(0.24), feed: "base" }), fed: true, orientation: "upright", diameter: thick(small ? "3 mm" : "25 mm"), material: "aluminum",
       mount: target && targetBlock?.type !== "wire" ? target : { on: "ground" },
     }));
     case "wire": {

@@ -75,6 +75,26 @@ describe("block diagram", () => {
     expect(mast.pts[0].x).toBeLessThan(boom.pts[1].x);
     expect(mast.pts[1].y).toBeCloseTo(boom.pts[0].y, 0);
   });
+  it("points every beam to the right, with its elements turned toward the viewer", () => {
+    const yagi = STARTERS.find((x) => x.id === "yagi")!.project, len = scene(yagi).bars.find((b) => b.block === "boom")!.length;
+    const turned = { ...yagi, blocks: yagi.blocks.map((b) => (b.type === "element" ? { ...b, mount: { ...b.mount!, at: `${len - compile(yagi, { ground: groundOf(yagi), designMHz: 14 }).along[b.id]} m` } } : b)) };
+    for (const p of [yagi, turned]) {
+      const s = scene(p), at = (id: string) => s.bars.find((b) => b.block === id)!;
+      expect(at("reflector").at!.x).toBeLessThan(at("driven").at!.x); expect(at("driven").at!.x).toBeLessThan(at("director").at!.x);
+      for (const id of ["reflector", "driven", "director"]) {
+        const [a, z] = at(id).near === "start" ? at(id).pts : [...at(id).pts].reverse();
+        expect(z.x).toBeGreaterThan(a.x); expect(z.y).toBeLessThan(a.y); // away from the viewer is up and to the right
+      }
+      const names = compile(p, { ground: groundOf(p), designMHz: 14 }).names;
+      expect([names.reflector, names.director]).toEqual(["Reflector", "Director"]);
+      sound(p, s);
+    }
+    // While something is dragged, the boom doesn't turn around.
+    const c = compile(turned, { ground: groundOf(turned), designMHz: 14 }), held = layout(turned, c, { show: String, fronts: { boom: 1 } });
+    expect(held.bars.find((b) => b.block === "reflector")!.at!.x).toBeGreaterThan(held.bars.find((b) => b.block === "director")!.at!.x);
+    const up = updateBlock(yagi, "director", { orientation: "upright" }), rod = scene(up).bars.find((b) => b.block === "director")!;
+    expect(rod.near).toBeUndefined(); expect(rod.pts[0].x).toBe(rod.pts[1].x);
+  });
   it("turns a place on screen into the same distance again", () => {
     const s = scene(STARTERS.find((x) => x.id === "yagi")!.project), boom = s.bars.find((b) => b.block === "boom")!;
     for (const t of [0, 0.2, 0.61, 1]) expect(nearest(boom, along(boom.pts, t)).metres).toBeCloseTo(t * boom.length, 6);
