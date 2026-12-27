@@ -21,8 +21,8 @@ const GOOD = { swr: 1.5, radiated: 60 };
 const ABOUT = {
   gain: "The strongest direction, compared with an antenna that radiates equally in all directions. All losses after the radio are counted, the coax included.",
   angle: "The angle above the horizon at which the gain is highest.",
-  dx: `Average of the gain in dBi at 2°, 4°, 6°, 8°, and 10° above the horizon, in the direction of the highest gain. Shown when the best angle is 45° or less.`,
-  nvis: `Average of the gain in dBi from 76° to 88° above the horizon, in steps of 2°, in the direction of the highest gain. Shown when the best angle is more than 45°.`,
+  dx: "Average gain at 2–10° above the horizon, in the direction of the highest gain, when the antenna's main lobe is at 45° or lower.",
+  nvis: "Average gain at 76–88° above the horizon, in the direction of the highest gain, when the antenna's main lobe is above 45°.",
   back: "The highest gain, compared with the gain in the opposite direction at the same angle above the horizon.",
   radiated: "The part of the radio's power that leaves as radio waves, added up over the whole sky.",
   part: "Lost in this part of the feed system, worked out from the voltage and current at its terminals.",

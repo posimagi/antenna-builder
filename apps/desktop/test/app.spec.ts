@@ -66,7 +66,7 @@ test("the power adds up, in the drawing as well, and explanations are only in to
   expect(Math.round(parts[0])).toBe(await number(page, "Radiated"));
   expect(await number(page, "Best angle")).toBeLessThanOrEqual(45);
   expect(await number(page, "DX gain")).toBeLessThan(await number(page, "Gain"));
-  await expect(tileOf(page, "DX gain")).toHaveAttribute("title", /2°, 4°, 6°, 8°, and 10°/);
+  await expect(tileOf(page, "DX gain")).toHaveAttribute("title", /^Average gain at 2–10° above the horizon/);
   await expect(page.locator(".results")).not.toContainText("Average");
   await page.getByRole("tab", { name: "Power" }).click();
   await expect(page.locator(".losses tr", { hasText: "Ground" })).toHaveAttribute("title", /warms the soil/);
