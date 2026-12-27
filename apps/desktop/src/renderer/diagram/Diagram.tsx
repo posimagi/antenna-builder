@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { Loss } from "@app/analysis";
 import { cableAt, canConnect, connect, endIds, format, type Project, references, removeBlock, SPECS, toInput, updateBlock } from "@app/core";
 import { addPart, duplicatePart, mountOn, type PartId, partOf } from "@app/parts";
 import { beginGesture, edit, endGesture, select, selectLine, units, useApp } from "../store.ts";
@@ -43,11 +44,14 @@ function useReadings() {
     return out;
   }, [answer, project]);
 }
+/** Power that goes somewhere other than into a block: `null` until there is an answer, or if it is next to nothing. */
+const useWatts = (kind: Loss["kind"]) => useApp((s) => { const f = s.answers[s.band]?.focus, l = f?.losses.find((x) => x.kind === kind); return f && l && l.watts > f.power * 1e-3 ? format(l.watts, "power", "metric") : null; });
 export const swrText = (s: number) => (s >= 100 || !Number.isFinite(s) ? "over 100" : s.toFixed(s < 10 ? 2 : 0));
 
 export function Diagram() {
   const project = useApp((s) => s.project), compiled = useApp((s) => s.compiled), selected = useApp((s) => s.selected), line = useApp((s) => s.line);
   const system = useApp((s) => s.settings.units), fresh = useApp((s) => s.fresh), readings = useReadings();
+  const soil = useWatts("ground"), wire = useWatts("wire"), sky = useWatts("radiated");
   const [room, setRoom] = useState({ w: 660, h: 660 });
   const dragging = useApp((s) => s.dragging), fronts = useRef<Fronts>({});
   const scene = useMemo<Scene>(() => layout(project, compiled, { show: (v) => format(v, "length", system), readings, room, ...(dragging ? { fronts: fronts.current } : {}) }), [project, compiled, system, readings, room, dragging]);
@@ -157,9 +161,10 @@ export function Diagram() {
     <svg ref={svg} className={`diagram ${fresh ? "" : "stale"}`} viewBox={`0 0 ${scene.width} ${scene.height}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Block diagram"
       onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onPointerDown={(e) => { if (e.button === 0) select(null); }}>
       {scene.zones.map((z, i) => (
-        <g key={z.id} className="zone">{i > 0 && <line x1={8} x2={scene.width - 8} y1={z.top} y2={z.top} />}<text x={14} y={z.top + 20}>{z.label}</text></g>
+        <g key={z.id} className="zone">{i > 0 && <line x1={8} x2={scene.width - 8} y1={z.top} y2={z.top} />}<text x={14} y={z.top + 20}>{z.label}{z.id === "antenna" && sky && <tspan className="reading" dx={12}>{sky} radiated{wire && `, ${wire} lost in wire and tubing`}</tspan>}</text></g>
       ))}
       <line className="soil" x1={8} x2={scene.width - 8} y1={scene.ground} y2={scene.ground} />
+      {soil && <text className="reading" x={scene.soil.x} y={scene.soil.y} textAnchor={scene.soil.anchor}>{soil} lost in the ground</text>}
       {project.blocks.length === 0 && <text className="hint" x={scene.width / 2} y={scene.ground - 70} textAnchor="middle">Drag a part here, or press / and type its name.</text>}
       {scene.fans.map((f) => (
         <g key={f.block} className={`fan ${on(f.block) ? "sel" : ""}`} data-block={f.block} tabIndex={0} role="button" aria-label={`${f.title}, ${f.sub}`} onKeyDown={(e) => nudge(e, f.block)} onPointerDown={(e) => { e.stopPropagation(); select(f.block); }}>

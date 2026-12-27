@@ -17,7 +17,8 @@ const settled = async (page: Page) => {
   await expect(page.locator(".results")).toHaveAttribute("aria-busy", "false");
   await expect(page.locator(".results")).not.toHaveClass(/stale/);
 };
-const tile = (page: Page, label: string) => page.locator(".tile", { hasText: label }).locator("b");
+const tileOf = (page: Page, label: string) => page.locator(".tile", { has: page.locator("span").getByText(label, { exact: true }) });
+const tile = (page: Page, label: string) => tileOf(page, label).locator("b");
 const number = async (page: Page, label: string) => parseFloat((await tile(page, label).innerText()).replace("−", "-"));
 const block = (page: Page, id: string) => page.locator(`[data-block="${id}"]`);
 const middle = async (l: ReturnType<Page["locator"]>) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
@@ -48,13 +49,37 @@ test("every starter opens and gives results", async ({ page }) => {
   await shot(page, "yagi-power");
 });
 
+test("the power adds up, in the drawing as well, and explanations are only in tooltips", async ({ page }) => {
+  await open(page, "Dipole");
+  await settled(page);
+  const watts = async (text: RegExp) => parseFloat(text.exec((await page.locator("svg.diagram .reading").allTextContents()).join(" | "))![1]);
+  const parts = [await watts(/([\d.]+) W radiated/), await watts(/([\d.]+) W lost in wire/), await watts(/([\d.]+) W lost in the ground/), await watts(/([\d.]+) W lost(?: \||$)/)];
+  expect(parts.reduce((t, w) => t + w, 0)).toBeCloseTo(100, 0);
+  expect(Math.round(parts[0])).toBe(await number(page, "Radiated"));
+  expect(await number(page, "Best angle")).toBeLessThanOrEqual(45);
+  expect(await number(page, "DX gain")).toBeLessThan(await number(page, "Gain"));
+  await expect(tileOf(page, "DX gain")).toHaveAttribute("title", /2°, 4°, 6°, 8°, and 10°/);
+  await expect(page.locator(".results")).not.toContainText("Average");
+  await page.getByRole("tab", { name: "Power" }).click();
+  await expect(page.locator(".losses tr", { hasText: "Ground" })).toHaveAttribute("title", /warms the soil/);
+  await expect(page.locator(".losses tr", { hasText: "Wire and tubing" })).toBeVisible();
+  await shot(page, "power");
+  await open(page, "Inverted V");
+  await settled(page);
+  expect(await number(page, "Best angle")).toBeGreaterThan(45);
+  await expect(tileOf(page, "NVIS gain")).toBeVisible(); await expect(tileOf(page, "DX gain")).toHaveCount(0);
+  await shot(page, "nvis");
+});
+
 test("results are compared with a dipole, rated, and listed for all bands", async ({ page }) => {
   await open(page, "End-fed half-wave");
   await settled(page);
   await expect(page.locator(".unstable")).toHaveCount(0); // only problems are mentioned
   await page.getByRole("button", { name: "Compare with a dipole" }).click();
   await expect(page.locator(".legend")).toContainText("Dipole at 8.00 m");
-  await expect(page.locator(".tile", { hasText: "Gain" })).toContainText(/dipole \d/);
+  await expect(tileOf(page, "Gain")).toContainText(/dipole \d/);
+  const tiles = await page.locator(".tiles").evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, rows: new Set([...e.children].map((x) => (x as HTMLElement).offsetTop)).size }));
+  expect(tiles).toEqual({ over: 0, rows: 1 }); // all in one row, so that the chart keeps its height
   await shot(page, "compare-dipole");
   await page.getByRole("tab", { name: "All bands" }).click();
   await expect(page.locator(".all-bands tbody tr")).toHaveCount(3);

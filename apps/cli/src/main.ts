@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { Simulator, type Update } from "@app/analysis";
+import { REACH, reach, Simulator, type Update } from "@app/analysis";
 import { format, parseProject, ProjectFileError, serializeProject } from "@app/core";
 import { EngineError, findNec5, isNec2, openEngine } from "@app/engines";
 import { bandOf, BANDS, settle, STARTERS } from "@app/parts";
@@ -47,6 +47,8 @@ try {
         const x = a.focus;
         if (x) {
           console.log(`  At ${x.f} MHz: ${x.figures.gain.toFixed(2)} dBi at ${x.figures.elevation}° up, bearing ${x.figures.bearing}°, front-to-back ${x.figures.frontToBack.toFixed(1)} dB`);
+          const far = reach(x.figures), r = REACH[far];
+          console.log(`  ${r.label}: ${x.figures[far].toFixed(2)} dBi, averaged from ${r.from}° to ${r.to}° up`);
           for (const l of x.losses) console.log(`    ${l.label.padEnd(18)} ${format(l.watts, "power")}`);
         }
         const sure = o.quick ? null : await sim.stability(project, band, focus, new AbortController().signal);

@@ -1,7 +1,7 @@
 // Project in, answers out. Keeps what the engine already worked out, so that only changes to conductors cost a run.
 
-import { compile, type Compiled, type Issue, mesh, type Mesh, type Project, type Quality, toInput, type UnitSystem, updateBlock, type Vec3, withDetail } from "@app/core";
-import { Cancelled, type Engine, type FrequencyResult } from "@app/engines";
+import { compile, type Compiled, dist, type Issue, mesh, type Mesh, type Project, type Quality, toInput, type UnitSystem, updateBlock, type Vec3, withDetail } from "@app/core";
+import { Cancelled, type Engine, type FrequencyResult, ohmsPerMeter } from "@app/engines";
 import { bandOf, designMHz, groundOf, middleOf, sweepOf } from "@app/parts";
 import { type FeedSolution, type PartReading, reflection, solveFeed } from "./circuit.ts";
 import type { Cx } from "./complex.ts";
@@ -20,7 +20,8 @@ export interface SolveRequest {
 
 /** `untuned` is the SWR in front of the tuner, if there is one. */
 export interface SweepPoint { f: number; z: Cx; swr: number; untuned?: number }
-export interface Loss { block: string | null; label: string; watts: number }
+/** `wire` is the resistance of the antenna's own conductors. `error` is power that nothing in the model can have taken. */
+export interface Loss { kind: "radiated" | "part" | "wire" | "ground" | "error"; block: string | null; label: string; watts: number }
 export interface Focus {
   f: number;
   z: Cx;
@@ -241,49 +242,54 @@ function assemble(c: Compiled, m: Mesh, known: Known, wanted: number[], focus: n
     points.push({ f, z: s.z, swr: s.swr, ...(s.untuned === undefined ? {} : { untuned: s.untuned }) });
     if (f === focus) at = { s, r };
   }
-  const pattern = at && combine(at.r, at.s.ports, at.s.powerIn);
+  const pattern = at && combine(at.r, at.s.ports, at.s.powerIn), currents = at && currentsOf(m, at.r, at.s.ports, focus);
   return {
     band: q.band, quality: q.quality, points, expected: wanted.length, z0: source?.z0 ?? 50, segments: m.segments, engineSeconds,
     focus: at && pattern ? {
       f: focus, z: at.s.z, swr: at.s.swr, pattern, parts: at.s.parts, power: at.s.powerIn,
-      ...(() => { const fig = figures(pattern); return { figures: fig, losses: breakdown(c, at.s, fig.radiated) }; })(),
-      currents: currentsOf(m, at.r, at.s.ports),
+      ...powerOf(c, at.s, figures(pattern), currents?.lost ?? null, m.ground.kind === "real"),
+      currents: currents && { ends: currents.ends, amps: currents.amps, blocks: currents.blocks },
     } : null,
   };
 }
 
-/** Where the power goes. Over real ground, what isn't radiated or lost in the feed system heats the soil and the wire. */
-function breakdown(c: Compiled, s: FeedSolution, radiated: number): Loss[] {
-  const out: Loss[] = [];
-  for (const [block, r] of Object.entries(s.parts)) if (r.lost > s.powerIn * 5e-4) out.push({ block, label: c.names[block] ?? block, watts: r.lost });
-  const sky = Math.min(radiated * s.powerIn, s.powerAntenna);
-  const rest = s.powerIn - sky - out.reduce((t, l) => t + l.watts, 0);
-  out.sort((a, b) => b.watts - a.watts);
-  if (rest > s.powerIn * 5e-3) out.push({ block: null, label: "Ground and wire", watts: rest });
-  out.unshift({ block: null, label: "Radiated", watts: sky });
-  return out;
+/**
+ * Where the power goes. The parts of the feed system and the conductors are worked out one by one. Over real ground, everything that is left warms the soil.
+ * The rows always add up to the power from the radio.
+ */
+function powerOf(c: Compiled, s: FeedSolution, f: PatternFigures, wire: number | null, soil: boolean): { figures: PatternFigures; losses: Loss[] } {
+  const parts = Object.entries(s.parts).filter(([, r]) => r.lost > 0).map(([block, r]): Loss => ({ kind: "part", block, label: c.names[block] ?? block, watts: r.lost }));
+  const sky = Math.max(0, Math.min(f.radiated * s.powerIn, s.powerAntenna - (wire ?? 0))), rest = s.powerIn - sky - (wire ?? 0) - parts.reduce((t, l) => t + l.watts, 0);
+  const losses: Loss[] = [
+    ...parts.sort((a, b) => b.watts - a.watts),
+    { kind: "wire", block: null, label: "Wire and tubing", watts: wire ?? 0 },
+    { kind: soil ? "ground" : "error", block: null, label: soil ? (wire === null ? "Ground and wire" : "Ground") : "Not accounted for", watts: rest },
+  ];
+  return { figures: { ...f, radiated: sky / s.powerIn }, losses: [{ kind: "radiated", block: null, label: "Radiated", watts: sky }, ...losses.filter((l) => l.watts > s.powerIn * 5e-4)] };
 }
 
-function currentsOf(m: Mesh, r: FrequencyResult, volts: Cx[]): Focus["currents"] {
+/** The current in each segment, and the power lost in the resistance of all of them. */
+function currentsOf(m: Mesh, r: FrequencyResult, volts: Cx[], f: number) {
   if (!r.currents) return null;
-  const n = m.segments, ends = new Float32Array(n * 6), amps = new Float32Array(n), blocks: string[] = Array.from({ length: n }, () => "");
+  const n = m.segments, ends = new Float32Array(n * 6), amps = new Float32Array(n), ohms = new Float64Array(n), blocks: string[] = Array.from({ length: n }, () => "");
   let k = 0;
   const put = (w: Mesh["wires"][number], turn: number) => {
     const cos = Math.cos(turn), sin = Math.sin(turn);
     const back = (v: Vec3): Vec3 => [v[0] * cos - v[1] * sin - m.shift[0], v[0] * sin + v[1] * cos - m.shift[1], v[2]];
-    const a = back(w.a), b = back(w.b);
+    const a = back(w.a), b = back(w.b), each = w.conductivity ? (ohmsPerMeter(w.radius, w.conductivity, f) * dist(w.a, w.b)) / w.segments : 0;
     for (let s = 0; s < w.segments; s++, k++) {
       for (let j = 0; j < 3; j++) {
         ends[k * 6 + j] = a[j] + ((b[j] - a[j]) * s) / w.segments;
         ends[k * 6 + 3 + j] = a[j] + ((b[j] - a[j]) * (s + 1)) / w.segments;
       }
-      blocks[k] = w.block;
+      blocks[k] = w.block; ohms[k] = each;
     }
   };
   // Same order as the engine: every copy of the ring in turn, then the rest.
   const sector = m.symmetry?.sector ?? 0;
   for (let c = 0; c < (m.symmetry?.copies ?? 0); c++) for (let i = 0; i < sector; i++) put(m.wires[i], (2 * Math.PI * c) / m.symmetry!.copies);
   for (let i = sector; i < m.wires.length; i++) put(m.wires[i], 0);
+  let lost = 0;
   for (let s = 0; s < n; s++) {
     let re = 0, im = 0;
     for (let p = 0; p < r.ports; p++) {
@@ -292,6 +298,7 @@ function currentsOf(m: Mesh, r: FrequencyResult, volts: Cx[]): Focus["currents"]
       im += volts[p].re * r.currents[j + 1] + volts[p].im * r.currents[j];
     }
     amps[s] = Math.hypot(re, im) / Math.SQRT2;
+    lost += amps[s] ** 2 * ohms[s];
   }
-  return { ends, amps, blocks };
+  return { ends, amps, blocks, lost };
 }

@@ -1,7 +1,7 @@
 // Writes NEC-5 input. Only conductors and driven terminal pairs go in: lines, transformers, and loads are solved in our code.
 
-import type { Ground, Mesh, MeshPort } from "@app/core";
-import { gridFor, insulated, n } from "../cards.ts";
+import { dist, type Ground, type Mesh, type MeshPort, type Vec3 } from "@app/core";
+import { gridFor, insulated, n, ohmsPerMeter } from "../cards.ts";
 
 /** Wires of different strands or sizes get their own tag. Copies made by symmetry share their original's tag. */
 const tagOf = (wire: number) => wire + 1;
@@ -18,17 +18,33 @@ export const groundCard = (g: Ground, table?: string) =>
 
 export interface DeckPoint { f: number; pattern: false | "rough" | "full"; table?: string }
 
+/** The most resistance, in ohms, that conductors outside a ring of radials may have for the ring to be kept. */
+export const RING = { most: 0.2 };
+
+/**
+ * NEC-5 is several times faster when a ring of radials is written as one radial and a number of copies. But then it ignores the resistance and the
+ * insulation of every wire outside the ring, without a word. See research/scripts/ring_resistance.ts. So a ring is kept only if there is nothing to lose.
+ */
+function keepsRing(m: Mesh, f: number): boolean {
+  const others = m.wires.slice(m.symmetry!.sector);
+  return !others.some((w) => w.insulation) && others.reduce((t, w) => t + (w.conductivity ? ohmsPerMeter(w.radius, w.conductivity, f) * dist(w.a, w.b) : 0), 0) <= RING.most;
+}
+
 export function writeDeck(m: Mesh, points: DeckPoint[]): string {
-  const out = ["CE antenna-builder"];
-  m.wires.forEach((w, i) => {
-    if (m.symmetry && i === m.symmetry.sector) out.push(`GR 0 ${m.symmetry.copies}`);
-    out.push(`GW ${tagOf(i)} ${w.segments} ${[...w.a, ...w.b].map(n).join(" ")} ${n(insulated(w).radius)}`);
-  });
-  if (m.symmetry && m.wires.length === m.symmetry.sector) out.push(`GR 0 ${m.symmetry.copies}`);
+  const out = ["CE antenna-builder"], sector = m.symmetry?.sector ?? 0, copies = m.symmetry?.copies ?? 0;
+  const put = (i: number, turn = 0) => {
+    const w = m.wires[i], cos = Math.cos(turn), sin = Math.sin(turn), at = ([x, y, z]: Vec3) => (turn ? [x * cos - y * sin, x * sin + y * cos, z] : [x, y, z]);
+    out.push(`GW ${tagOf(i)} ${w.segments} ${[...at(w.a), ...at(w.b)].map(n).join(" ")} ${n(insulated(w).radius)}`);
+  };
+  const ring = sector > 0 && keepsRing(m, Math.max(...points.map((p) => p.f)));
+  // Written out or not, the copies have the same tags and come in the same order, so nothing else depends on it.
+  for (let k = 0; k < (ring ? 1 : copies); k++) for (let i = 0; i < sector; i++) put(i, (2 * Math.PI * k) / copies);
+  if (ring) out.push(`GR 0 ${copies}`);
+  for (let i = sector; i < m.wires.length; i++) put(i);
   out.push(`GE ${m.ground.kind === "free" ? 0 : m.touchesSoil ? -1 : 1}`);
   m.wires.forEach((w, i) => {
-    if (w.conductivity) out.push(`LD 5 ${tagOf(i)} 0 0 ${w.conductivity.toExponential(3)}`);
-    const l = insulated(w).henriesPerMetre;
+    const { conductivity, henriesPerMetre: l } = insulated(w);
+    if (conductivity) out.push(`LD 5 ${tagOf(i)} 0 0 ${conductivity.toExponential(3)}`);
     if (l) out.push(`LD 2 ${tagOf(i)} 0 0 0 ${l.toExponential(5)} 0`);
   });
   for (const p of points) {

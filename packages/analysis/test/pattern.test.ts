@@ -1,0 +1,28 @@
+import { describe, expect, it } from "vitest";
+import { figures, type Pattern, REACH, reach } from "../src/index.ts";
+
+/** A pattern over ground with this gain for each elevation and compass bearing. */
+const pattern = (gain: (up: number, bearing: number) => number, dTheta = 2, dPhi = 5): Pattern => {
+  const grid = { thetas: 90 / dTheta + 1, phis: 360 / dPhi + 1, dTheta, dPhi }, out = new Float32Array(grid.thetas * grid.phis);
+  for (let p = 0; p < grid.phis; p++) for (let t = 0; t < grid.thetas; t++) out[p * grid.thetas + t] = gain(90 - t * dTheta, (360 - p * dPhi) % 360);
+  return { grid, gain: out };
+};
+/** Toward 90 degrees, 3 dB less behind, and a peak at `best` up. */
+const beam = (best: number) => (up: number, bearing: number) => 10 - Math.abs(up - best) / 10 - (bearing === 90 ? 0 : 3);
+
+describe("gain at the angles that matter", () => {
+  it("is the plain average of the dBi, in the direction of the peak", () => {
+    const f = figures(pattern(beam(20)));
+    expect(f.bearing).toBe(90); expect(f.elevation).toBe(20);
+    expect(f.dx).toBeCloseTo((8.2 + 8.4 + 8.6 + 8.8 + 9) / 5, 4); // 2, 4, 6, 8, and 10 degrees
+    expect(f.nvis).toBeCloseTo([76, 78, 80, 82, 84, 86, 88].reduce((t, up) => t + 10 - (up - 20) / 10, 0) / 7, 4);
+  });
+  it("is for long distances up to a best angle of 45 degrees, and for the region above that", () => {
+    const of = (best: number, step: number) => REACH[reach(figures(pattern(beam(best), step)))].label;
+    expect(of(44, 2)).toBe("DX gain"); expect(of(45, 3)).toBe("DX gain"); expect(of(46, 2)).toBe("NVIS gain"); expect(of(90, 2)).toBe("NVIS gain");
+  });
+  it("is nearly the same from the rough pattern while something is dragged", () => {
+    const low = (up: number) => 20 * Math.log10(Math.sin((up * Math.PI) / 60) + 1e-5); // nothing at the horizon, and most at 30 degrees
+    expect(figures(pattern(low, 3)).dx).toBeCloseTo(figures(pattern(low)).dx, 1);
+  });
+});

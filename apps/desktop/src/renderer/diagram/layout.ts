@@ -48,7 +48,7 @@ export interface Plug extends End { ref: string; block: string; left: number; to
 export interface Line { index: number; a: End; b: End; look: "wire" | "coax" | "ladder"; metal: boolean }
 export interface Fan { block: string; at: Pt; spread: Pt[]; title: string; sub: string; label: Pt; anchor: "start" | "end" }
 export interface Zone { id: Area; label: string; top: number; bottom: number }
-export interface Scene { width: number; height: number; ground: number; zones: Zone[]; bars: Bar[]; boxes: Box[]; pins: Pin[]; plugs: Plug[]; lines: Line[]; fans: Fan[]; tray: number | null; fronts: Fronts }
+export interface Scene { width: number; height: number; ground: number; zones: Zone[]; bars: Bar[]; boxes: Box[]; pins: Pin[]; plugs: Plug[]; lines: Line[]; fans: Fan[]; tray: number | null; fronts: Fronts; /** Where the loss in the ground is written, just below the line. */ soil: { x: number; y: number; anchor: "start" | "end" } }
 
 /** For each boom, whether its front is where distances along it grow (1) or shrink (-1). */
 export type Fronts = Record<string, 1 | -1>;
@@ -195,7 +195,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const fanned = (b: Block) => inner.filter((q) => isAcross(q) && q.mount?.on === b.mount?.on && Math.abs((c.along[q.id] ?? 0) - (c.along[b.id] ?? 0)) < 0.3)
     .sort((q, z) => c.rails[z.id].length - c.rails[q.id].length);
   const heights = inner.filter((b) => !["radials", "counterpoise"].includes(b.type)).flatMap((b) => c.rails[b.id].points.map((q) => q[2]));
-  const highest = Math.max(1e-6, ...heights), pad = booms.length ? 138 : 74 + 30 * (Math.max(1, ...inner.filter(isAcross).map((b) => fanned(b).length)) - 1), least = booms.length ? 320 : 270;
+  const highest = Math.max(1e-6, ...heights), pad = booms.length ? 162 : 74 + 30 * (Math.max(1, ...inner.filter(isAcross).map((b) => fanned(b).length)) - 1), least = booms.length ? 320 : 270;
   const isLoose = (b: Block) => areas.get(b.id) === "antenna" && !placed(b) && !(SPECS[b.type].family === "feed" && c.places[b.id]);
   const loose = p.blocks.filter(isLoose), perRow = Math.max(1, Math.floor((width - 40) / 184)), trayHeight = loose.length ? 30 + Math.ceil(loose.length / perRow) * 64 : 0;
   const under = 48, feedArea = feedHeight ? AIR.above + feedHeight + AIR.below : 60, shackArea = shackHeight ? AIR.above + shackHeight + 18 : 60;
@@ -493,7 +493,12 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const right = Math.max(width, ...boxes.map((b) => b.x + b.w + 16), ...bars.flatMap((b) => b.pts.map((q) => q.x + 20)));
   const low = Math.max(bottom, ...boxes.map((b) => b.y + b.h + 18)), height = Math.max(low, room.h * (right / room.w));
   zones[2].bottom = height;
-  return { scene: { width: right, height, ground, zones, bars, boxes, pins, plugs, lines, fans, tray, fronts }, lean };
+  // The ground's loss goes to the left, or to the right if radials or lines are in the way there.
+  const wide = 172, blocked = (from: number, to: number) => fans.some((f) => f.at.y > ground - 12 && f.at.x - 80 < to && f.label.x + 7 * Math.max(f.title.length, f.sub.length) > from)
+    || lines.some((l) => Math.min(l.a.y, l.b.y) < ground + 24 && Math.max(l.a.y, l.b.y) > ground && Math.min(l.a.x, l.b.x) - 8 < to && Math.max(l.a.x, l.b.x) + 8 > from)
+    || boxes.some((b) => b.y < ground + 24 && b.y + b.h > ground && b.x < to && b.x + b.w > from);
+  const soil: Scene["soil"] = blocked(14, 14 + wide) && !blocked(right - 14 - wide, right - 14) ? { x: right - 14, y: ground + 18, anchor: "end" } : { x: 14, y: ground + 18, anchor: "start" };
+  return { scene: { width: right, height, ground, zones, bars, boxes, pins, plugs, lines, fans, tray, fronts, soil }, lean };
 }
 
 /** The outline of a conductor at a slant: thick at the near end, and thin at the far one. */

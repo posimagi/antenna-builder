@@ -182,9 +182,33 @@ describe.skipIf(!path)("with NEC-5", () => {
       expect(a.points).toHaveLength(21);
       expect(Math.min(...a.points.map((p) => p.swr)), s.id).toBeLessThan(2); // usable without a tuner somewhere in its first band
       expect(a.focus!.currents!.amps.length).toBe(a.segments);
-      const total = a.focus!.losses.reduce((t, l) => t + l.watts, 0);
-      expect(total / a.focus!.power, s.id).toBeCloseTo(1, 2);
+      const { losses, power, figures: f } = a.focus!, watts = (kind: string) => losses.filter((l) => l.kind === kind).reduce((t, l) => t + l.watts, 0);
+      expect(losses.reduce((t, l) => t + l.watts, 0) / power, s.id).toBeCloseTo(1, 2);
+      expect(watts("radiated") / power, s.id).toBeCloseTo(f.radiated, 6); // one number for it, everywhere
+      expect(watts("wire"), s.id).toBeGreaterThan(0); expect(watts("ground"), s.id).toBeGreaterThan(watts("wire")); expect(watts("error"), s.id).toBe(0);
     }
+  });
+  it("puts every watt somewhere: into the wire in free space, and into the soil only where there is some", async () => {
+    const answer = async (p: Project) => { let last: Update | null = null; await sim.solve({ project: p, band: "40m", quality: "fine" }, (u) => { last = u; }, never); return (last as Update | null)!.answer!.focus!; };
+    const start = STARTERS.find((s) => s.id === "inverted-v")!.project, share = (f: Awaited<ReturnType<typeof answer>>, kind: string) => (f.losses.find((l) => l.kind === kind)?.watts ?? 0) / f.power;
+    for (const material of ["copper", "stainless"]) for (const soil of ["free-space", "perfect"]) {
+      const f = await answer({ ...updateBlock(start, start.blocks.find((b) => b.type === "element")!.id, { material }), site: { soil } });
+      expect(share(f, "ground")).toBe(0); expect(share(f, "error"), `${material}, ${soil}`).toBeLessThan(0.01); // with nothing else to blame, the wire explains the rest
+      expect(share(f, "wire")).toBeGreaterThan(material === "copper" ? 0.015 : 0.1);
+    }
+  });
+  it("counts the wire outside a ring of radials, which NEC-5 would leave out", async () => {
+    const start = STARTERS.find((s) => s.id === "remote-tuner")!.project, wire = start.blocks.find((b) => b.type === "wire")!.id;
+    const run = async (props: Record<string, unknown>) => {
+      const p = updateBlock(start, wire, props), ground = groundOf(p), c = compile(p, { ground, designMHz: 14.175 }), m = mesh(c, ground, 14.35, "fine", engine.rules);
+      let r: FrequencyResult | undefined;
+      await engine.run({ mesh: m, frequencies: [14.175], patterns: [] }, (x) => { r = x; }, never);
+      return { deck: engine.describe({ mesh: m, frequencies: [14.175], patterns: [] }), x: -r!.y[1] / (r!.y[0] ** 2 + r!.y[1] ** 2), m };
+    };
+    const bare = await run({ material: "perfect" }), pvc = await run({ material: "perfect", insulation: "pvc" });
+    expect(bare.deck).toMatch(/^GR 0 4/m); expect(pvc.deck).not.toMatch(/^GR/m); // nothing to lose, and something to lose
+    expect(pvc.deck.match(/^GW/gm)!.length).toBe(bare.deck.match(/^GW/gm)!.length + 3 * bare.m.symmetry!.sector);
+    expect(pvc.x - bare.x).toBeGreaterThan(60); // the insulation makes the wire longer electrically
   });
   it("handles a dipole made from parts on every band, from 136 kHz to 250 GHz", async () => {
     for (const b of BANDS) {

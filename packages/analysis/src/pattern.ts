@@ -17,7 +17,14 @@ export interface PatternFigures {
   beamwidth: number | null;
   /** Share of the transmitter's power that leaves as radio waves. */
   radiated: number;
+  /** Average gain in the direction of the peak, over the angles in `REACH`. */
+  dx: number; nvis: number;
 }
+
+/** Angles above the horizon that matter for long distances, and for the region around the station. */
+export const REACH = { dx: { label: "DX gain", from: 2, to: 10 }, nvis: { label: "NVIS gain", from: 76, to: 88 } } as const;
+/** Which of the two an antenna is made for, going by its best angle. */
+export const reach = (f: PatternFigures): keyof typeof REACH => (f.elevation <= 45 ? "dx" : "nvis");
 
 export function combine(r: FrequencyResult, volts: Cx[], powerIn: number): Pattern | null {
   if (!r.fields || !r.grid) return null;
@@ -62,10 +69,20 @@ export function figures(p: Pattern): PatternFigures {
     return null;
   };
   const l = edge(-1), r = edge(1);
+  /** Plain average of the dBi at every second degree, as in a full pattern. A rough one has other steps, so there the field strength is interpolated. */
+  const average = ({ from, to }: { from: number; to: number }) => {
+    let total = 0;
+    for (let up = from; up <= to; up += 2) {
+      const t = (90 - up) / grid.dTheta, lo = Math.floor(t), a = 10 ** (at(p, lo, bp) / 20), b = 10 ** (at(p, Math.ceil(t), bp) / 20);
+      total += 20 * Math.log10(a + (b - a) * (t - lo));
+    }
+    return total / ((to - from) / 2 + 1);
+  };
   return {
     gain: best, elevation: 90 - bt * grid.dTheta, bearing: degrees(bp, grid),
     frontToBack: best - at(p, bt, bp + n / 2), frontToRear: best - rear,
     beamwidth: l !== null && r !== null ? l + r : null, radiated: (sum * step) / (4 * Math.PI),
+    dx: average(REACH.dx), nvis: average(REACH.nvis),
   };
 }
 

@@ -82,6 +82,19 @@ describe("block diagram", () => {
       for (const l of split) expect(Math.abs(l.a.x - l.b.x), id).toBeLessThan(1);
     }
   });
+  it("keeps names clear of the line of results at the top, also where elements are close together", () => {
+    const beam = STARTERS.find((s) => s.id === "yagi")!.project, tight = { ...beam, blocks: beam.blocks.map((b) => (b.id === "driven" ? { ...b, mount: { ...b.mount!, at: "4.9 m" } } : b)) };
+    const names = scene(tight, { w: 660, h: 660 }).bars.filter((b) => b.title).map((b) => b.label.y);
+    expect(new Set(names.map(Math.round)).size).toBeGreaterThan(2); // one of them has moved up
+    for (const p of [tight, ...STARTERS.map((s) => s.project)]) for (const b of scene(p, { w: 660, h: 660 }).bars) if (b.title) expect(b.label.y, `${p.name}, ${b.title}`).toBeGreaterThanOrEqual(33);
+  });
+  it("has a free place for the loss in the ground", () => {
+    for (const { id, project: p } of STARTERS) {
+      const s = scene(p, { w: 900, h: 660 }), left = s.soil.anchor === "start" ? s.soil.x : s.soil.x - 160, right = left + 160, y = s.soil.y;
+      for (const f of s.fans.filter((x) => x.at.y > s.ground - 12)) for (const q of f.spread) expect(q.x < left || q.x > right, `${id}, radials`).toBe(true);
+      for (const l of s.lines) if (Math.min(l.a.y, l.b.y) < y && Math.max(l.a.y, l.b.y) > y) expect(Math.max(l.a.x, l.b.x) < left || Math.min(l.a.x, l.b.x) > right, `${id}, lines`).toBe(true);
+    }
+  });
   it("shows what isn't mounted in the tray", () => {
     const yagi = STARTERS.find((s) => s.id === "yagi")!.project, p = removeBlock(yagi, "boom"), s = scene(p);
     expect(s.tray).not.toBeNull();

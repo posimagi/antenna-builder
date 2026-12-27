@@ -45,8 +45,8 @@ export function writeNec2(m: Mesh, p: Plan, points: Nec2Point[]): string {
   if (m.symmetry && p.wires.length === m.symmetry.sector) out.push(`GR 0 ${m.symmetry.copies}`);
   out.push(`GE ${g.kind === "free" ? 0 : 1}`);
   p.wires.forEach((w, i) => {
-    if (w.conductivity) out.push(`LD 5 ${i + 1} 0 0 ${w.conductivity.toExponential(3)}`);
-    const l = insulated(w).henriesPerMetre;
+    const { conductivity, henriesPerMetre: l } = insulated(w);
+    if (conductivity) out.push(`LD 5 ${i + 1} 0 0 ${conductivity.toExponential(3)}`);
     if (l) out.push(`LD 2 ${i + 1} 0 0 0 ${l.toExponential(5)} 0`);
   });
   for (const { f, pattern } of points) {
