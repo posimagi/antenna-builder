@@ -19,7 +19,7 @@ export function NumberInput({ label, value, min, max, put }: { label: string; va
 
 export function BandOptions({ leaveOut }: { leaveOut?: string[] }) {
   const region = useApp((s) => s.settings.region);
-  return <>{bandMenu(region, [], leaveOut).map((g) => <optgroup key={g.label} label={g.label}>{g.bands.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</optgroup>)}</>;
+  return <>{bandMenu(region, leaveOut).map((b) => <option key={b.id} value={b.id} className={b.popular ? "popular" : undefined}>{b.label}</option>)}</>;
 }
 
 export function Header() {

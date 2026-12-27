@@ -27,7 +27,7 @@ button.link{border:0;background:none;padding:0 4px;color:var(--elec);font-size:1
 button.link:hover{text-decoration:underline;background:none}
 button.x{border:0;background:none;padding:0 6px;color:var(--muted)}
 input,select{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:4px 7px}
-input[type=radio]{margin:0 6px 0 0}
+input[type=radio]{margin:0 6px 0 0}option{font-weight:400}option.popular{font-weight:700}
 :focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 kbd{font:12px/1 "Cascadia Mono",Consolas,monospace;border:1px solid var(--line);border-radius:4px;padding:1px 5px;background:var(--bg)}
 .grow{flex:1}.muted,.help,.note,small{color:var(--muted)}.wrong{color:var(--bad)}

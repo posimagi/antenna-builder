@@ -75,12 +75,11 @@ export type Region = "us" | "global";
 /** The bands to choose from. One that a project already uses stays in the list, wherever it comes from. */
 export const bandsFor = (region: Region, used: readonly string[] = []) => BANDS.filter((b) => region === "global" || !b.elsewhere || used.includes(b.id));
 
-const RANGES: [string, number][] = [["Below 3 MHz", 3], ["Shortwave", 30], ["VHF and UHF", 1000], ["Microwaves", Infinity]];
-/** The same bands, in groups for a menu. Bands that aren't available everywhere say where they are. */
-export const bandMenu = (region: Region, used: readonly string[] = [], leaveOut: readonly string[] = []) => {
-  const list = bandsFor(region, used).filter((b) => !leaveOut.includes(b.id));
-  return RANGES.map(([label, to], i) => ({ label, bands: list.filter((b) => b.from < to && b.from >= (i ? RANGES[i - 1][1] : 0)).map((b) => ({ id: b.id, label: region === "global" && b.where ? `${b.label} (${b.where})` : b.label })) })).filter((g) => g.bands.length);
-};
+/** Bands that most people look for: those of the big contests on shortwave, 2 m, and 70 cm. */
+const POPULAR = ["160m", "80m", "40m", "20m", "15m", "10m", "2m", "70cm"];
+/** The same bands for a menu. Those that aren't available everywhere say where they are. */
+export const bandMenu = (region: Region, leaveOut: readonly string[] = []) =>
+  bandsFor(region).filter((b) => !leaveOut.includes(b.id)).map((b) => ({ id: b.id, label: region === "global" && b.where ? `${b.label} (${b.where})` : b.label, popular: POPULAR.includes(b.id) }));
 
 export const bandOf = (id: string) => BANDS.find((b) => b.id === id) ?? BANDS.find((b) => b.id === "20m")!;
 export const middleOf = (b: { from: number; to: number }) => (b.from + b.to) / 2;

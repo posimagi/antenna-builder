@@ -521,6 +521,9 @@ test("bands from other countries come with the global band plan", async ({ page 
   await open(page, "Dipole");
   const add = page.getByLabel("Add a band"), listed = () => add.locator("option").allInnerTexts();
   expect(await listed()).toEqual(expect.arrayContaining(["2200 m", "1.25 m", "1 mm"])); expect((await listed()).join()).not.toContain("4 m (");
+  const bold = await add.locator("option").evaluateAll((all) => all.filter((o) => +getComputedStyle(o).fontWeight >= 600).map((o) => o.textContent));
+  expect(bold).toEqual(["160 m", "80 m", "40 m", "15 m", "10 m", "2 m", "70 cm"]); // and 20 m, which is in use already
+  await expect(add.locator("optgroup")).toHaveCount(0);
   await pick(page, "Config", "Global");
   expect((await listed()).join()).toContain("4 m (parts of Region 1)");
   await add.selectOption("4m");
