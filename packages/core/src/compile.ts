@@ -3,14 +3,14 @@
 
 import { highest } from "./coax.ts";
 import { coilInductance } from "./coil.ts";
-import { addCounterpoiseFix, addRadialsFix, bondFix, connectFix, type Fix, includeShieldFix, plugFix, setPropFix, setPropsFix } from "./fixes.ts";
+import { addCounterpoiseFix, addMastFix, addRadialsFix, bondFix, connectFix, type Fix, includeShieldFix, plugFix, setPropFix, setPropsFix } from "./fixes.ts";
 import { evaluate, FormulaError, type Quantity } from "./formula.ts";
 import { gaps } from "./gaps.ts";
 import { INSULATION } from "./materials.ts";
 import { removeBlock, removeLine, turnAround } from "./edits.ts";
 import type { Block, Mount, Project } from "./project.ts";
-import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isDriven, isFolded, isLoop, isPost, isUpright, plugOf, propSpec, propText, setByOf, SPECS, type Terminal, terminalsOf, wireInputs } from "./specs.ts";
-import { DIMS, format, type Kind, LIGHT, type UnitSystem } from "./units.ts";
+import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isDriven, isFolded, isLoop, isMatched, isPost, isUpright, plugOf, propSpec, propText, setByOf, shareOf, SPECS, type Terminal, terminalsOf, wireInputs } from "./specs.ts";
+import { DIMS, FEET, format, type Kind, LIGHT, toInput, type UnitSystem } from "./units.ts";
 import { add, approach, clean, cross, dist, dot, fromBearing, lerp, norm, reach, rotate, scale, sub, toBearing, UP, type Vec3 } from "./vec.ts";
 import { Groups, leadsTo, onlyRadials, outward, sharesReturn, sideOf, terminalsAt, TWO_SIDED } from "./wiring.ts";
 
@@ -302,11 +302,12 @@ class Compiler {
   private placeOn(text: string, r: Rail, b: Block, prop: string): number {
     const t = text.trim().toLowerCase();
     if (Object.hasOwn(r.named, t)) return r.named[t];
-    const pct = /^(-?\d+(?:\.\d+)?)\s*%$/.exec(t);
-    if (pct) return (+pct[1] / 100) * r.length;
+    const share = shareOf(t);
+    if (share !== null) return share * r.length;
     try { return this.text(text, "length"); } catch (e) {
       if (!(e instanceof FormulaError)) throw e;
-      this.issue("error", "bad-value", `${this.name(b.id)}, position: ${e.message}`, { block: b.id, prop });
+      const what = /^[a-z][a-z ]*$/.test(t) ? `“${text.trim()}” isn't a place there. Enter one such as center, a distance such as 3 m, or a percentage such as 33%.` : e.message;
+      this.issue("error", "bad-value", `${this.name(b.id)}, ${propSpec(b, prop)?.label.toLowerCase() ?? "position"}: ${what}`, { block: b.id, prop });
       return r.named.center;
     }
   }
@@ -339,9 +340,10 @@ class Compiler {
     }) as unknown as Vec3;
   }
 
-  /** A button for each support that carries nothing yet, for something that has none. */
+  /** A button for each support that carries nothing yet, for something that has none. Without any support, a button for a mast. */
   private homes(b: Block, prop: string): Fix[] {
     if (!["element", "boom", "wire"].includes(b.type) || (prop !== "mount" && prop !== "from")) return [];
+    if (!this.p.blocks.some((s) => s !== b && SPECS[s.type].family === "support")) return [addMastFix(b.id, prop, this.o.units)];
     const used = new Set(this.p.blocks.flatMap((x) => [x.mount, x.from, x.to, ...(x.via ?? [])].flatMap((m) => m?.on ?? [])));
     return this.p.blocks.filter((s) => s !== b && SPECS[s.type].family === "support" && SPECS[b.type].mountsOn.includes(s.type) && s.mount?.on && !used.has(s.id)).slice(0, 2)
       .map((s) => setPropsFix(`${b.type === "wire" ? "Tie" : "Mount"} it ${b.type === "wire" ? "to" : "on"} ${this.name(s.id)}`, b.id, { [prop]: { on: s.id, at: s.type === "boom" ? "center" : "top" } }));
@@ -360,7 +362,7 @@ class Compiler {
     if (!on || (prop === "mount" && !SPECS[b.type].mountsOn.includes(on.type))) {
       this.left.add(b.id);
       this.issue("warn", "unmounted", on ? `${this.name(b.id)} can't be mounted on ${this.name(on.id)}, so ${this.itIs(b.id)} left out.`
-        : `What ${this.name(b.id)} ${this.many(b.id) ? "were" : "was"} mounted on is gone, so ${this.itIs(b.id)} left out.`, { block: b.id, prop });
+        : `${this.name(b.id)} ${this.many(b.id) ? "are" : "is"} ${b.type === "wire" ? "tied to" : "on"} “${m.on}”, which doesn't exist, so ${this.itIs(b.id)} left out.`, { block: b.id, prop });
       throw new Left();
     }
     let r: Rail;
@@ -1324,6 +1326,14 @@ class Compiler {
     return holds(a, b) || holds(b, a);
   }
 
+  /** For a wire that only its slope takes into the ground: its far end at a height where nobody walks into it. */
+  private higherEnd(id: string): Fix[] {
+    const b = this.byId.get(id)!, points = this.rails[id]?.points ?? [], before = points.slice(0, -1).map((q) => q[2]);
+    if (b.type !== "wire" || b.to || setByOf(b) !== "length+slope" || Math.min(...before) < this.same) return [];
+    const up = Math.min(this.o.units === "feet" ? 6 * FEET : 2, before[before.length - 1] / 2);
+    return [setPropsFix(`Raise its far end to ${this.show(up)}`, id, { setBy: "length+height", endHeight: toInput(up, "length", this.o.units) })];
+  }
+
   private checkGeometry() {
     const real = this.o.ground.kind !== "free";
     for (const id of new Set(this.strands.map((s) => s.block))) {
@@ -1334,7 +1344,7 @@ class Compiler {
     }
     for (const id of real ? new Set(this.strands.filter((s) => !s.copies).map((s) => s.block)) : []) {
       const own = this.strands.filter((s) => s.block === id && !s.copies).flatMap((s) => s.pieces), low = Math.min(...own.flatMap((q) => [q.a[2], q.b[2]])), many = this.many(id);
-      if (low < -1e-6) this.issue("error", "below-ground", many ? `${this.name(id)} go ${this.show(-low)} below ground. Raise them or make them shorter.` : `${this.name(id)} goes ${this.show(-low)} below ground. Raise it or make it shorter.`, { block: id });
+      if (low < -1e-6) this.issue("error", "below-ground", many ? `${this.name(id)} go ${this.show(-low)} below ground. Raise them or make them shorter.` : `${this.name(id)} goes ${this.show(-low)} below ground. Raise it or make it shorter.`, { block: id, fixes: this.higherEnd(id) });
       else if (own.some((q) => Math.max(q.a[2], q.b[2]) < this.touch)) {
         this.issue("error", "at-surface", `${this.name(id)} ${many ? "lie" : "lies"} exactly at ground level, which can't be calculated. Raise ${many ? "them" : "it"}.`, { block: id });
       }
@@ -1466,7 +1476,7 @@ export function blockNames(p: Project, along: Record<string, number> = {}, rails
     if (b.type === "element") {
       const mates = p.blocks.filter((x) => x.type === "element" && x.mount?.on === b.mount?.on && isDriven(x, p));
       const boom = p.blocks.find((x) => x.id === b.mount?.on)?.type === "boom";
-      if (isDriven(b, p)) put(isUpright(b) ? "Vertical" : boom ? "Driven element" : isFolded(b, p) ? "Folded dipole" : "Dipole", b);
+      if (isDriven(b, p)) put(boom ? "Driven element" : isUpright(b) ? (fedEnd(b, p) || isMatched(b, p) ? "Vertical" : "Vertical dipole") : isFolded(b, p) ? "Folded dipole" : "Dipole", b);
       else if (boom && mates.length === 1 && b.id in along) put(ahead(b, mates[0]) < 0 ? "Reflector" : "Director", b);
       else put("Parasitic element", b);
     } else if (b.type === "transformer") put(propText(b, "ratio") === "1:1" ? "Balun" : "Transformer", b);

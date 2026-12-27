@@ -20,7 +20,7 @@ const read = (path: string) => { const bytes = readFileSync(path); return bytes.
 const file = positionals[0] ?? fail(`Give an antenna file, or a starter: ${STARTERS.map((s) => s.id).join(", ")}`);
 
 try {
-  const starter = STARTERS.find((s) => s.id === file)?.project, { project, notes } = starter ? { project: starter, notes: [] } : settle(parseProject(read(file)));
+  const starter = STARTERS.find((s) => s.id === file)?.project, { project, notes } = starter ? { project: starter, notes: [] } : settle(parseProject(read(file), (note) => console.error(note)));
   for (const n of notes) console.error(n);
   if (o.yaml) { console.log(serializeProject(project)); process.exit(0); }
   const nec2 = join(import.meta.dirname, "..", "..", "..", "node_modules", "nec2c-wasm", "prebuilts", "nec2c.wasm");

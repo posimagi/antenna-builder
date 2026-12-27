@@ -147,8 +147,10 @@ export const showDrawing = () => { if (get().choosing) set({ choosing: false });
 /** Makes the drawing larger or smaller by a factor. With 0, all of it is shown. */
 export const zoomDrawing = (by: number) => set((s) => ({ view: by ? { ...s.view, ...(s.view.zoom > 1 ? {} : { y: s.middle }), zoom: Math.min(s.most, Math.max(1, s.view.zoom * by)) } : WHOLE }));
 export const openDialog = (dialog: Dialog) => set({ dialog });
-/** Answers from an older version of the project are cleared on every edit, except the one on screen, which `fresh` describes. */
-/** Results without those of one band. Only the band on screen can have some from before a change, and those have to go before another one is on screen. */
+/**
+ * Results without those of one band. An edit clears all of them except for the band on screen, and `fresh` says whether those are from before the
+ * change. They have to go before another band is on screen.
+ */
 export const without = (answers: Record<string, Answer>, band: string) => Object.fromEntries(Object.entries(answers).filter(([b]) => b !== band));
 export const setBand = (band: string) => set((s) => (s.band === band ? {} : { band, focus: undefined, stability: null, fresh: !!s.answers[band], answers: s.fresh ? s.answers : without(s.answers, s.band), message: null }));
 export const setFocus = (f: number) => set({ focus: f, stability: null });
@@ -188,9 +190,9 @@ export async function openProject() {
   if (!f) return;
   if ("problem" in f) { set({ message: f.problem }); return; }
   try {
-    const file = parseProject(f.text), { project, notes } = settle(file);
+    const said: string[] = [], file = parseProject(f.text, (note) => said.push(note)), { project, notes } = settle(file);
     load(project, f.path, file);
-    if (notes.length) set({ message: { check: notes.join(" ") } });
+    if (said.length + notes.length) set({ message: { check: [...said, ...notes].join(" ") } });
   } catch (e) { set({ message: e instanceof Error ? e.message : String(e) }); }
 }
 export async function saveProject(as = false): Promise<boolean> {

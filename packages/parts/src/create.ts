@@ -1,8 +1,8 @@
 // Adding a part the way a person would: it lands somewhere sensible, at a workable size, connected to the obvious thing.
 
 import {
-  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, dist, evaluate, fedEnd, FEET, FormulaError, frontOf, INCH, isLoop, isPost, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, onlyRadials, plugOf, pointAt,
-  type Project, propText, removeBlock, setByOf, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock, usualCoax, type Vec3,
+  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, dist, evaluate, fedEnd, FEET, FormulaError, frontOf, INCH, isLoop, isPost, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, newHeight, onlyRadials, plugOf, pointAt,
+  type Project, propText, removeBlock, setByOf, shareOf, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock, usualCoax, type Vec3,
 } from "@app/core";
 import { bandOf, designMHz, groundOf, middleOf } from "./catalog.ts";
 
@@ -62,10 +62,10 @@ function onGround(p: Project, c: ReturnType<typeof compile>, lam: number, units?
   const far = Math.max(...there), near = Math.min(...there);
   return there.length ? [at(far + lam / 2), at(near - lam / 2), at(far, lam / 2), at(far, -lam / 2)] : [{ on: "ground" }, at(lam / 2)];
 }
-/** Where a wire from this place can run: down to a safe height, and to any side. A dipole on the same mast runs toward 90° and 270°. */
+/** Where a wire from this place can run: down to a safe height, and to any side. A dipole on the same mast runs toward 90° and 270°. Without a place yet, it gets one on a new mast. */
 function sloping(p: Project, c: ReturnType<typeof compile>, from: Mount | undefined, length: number): Partial<NewBlock>[] {
-  const r = from && c.rails[from.on], start = r && pointAt(r, r.named[from.at ?? ""] ?? parseAt(from.at, r.length)), high = start?.[2] ?? 0;
-  const most = !start || groundOf(p).kind === "free" ? 30 : (Math.asin(Math.max(0, Math.min(0.5, (high - Math.min(2, high / 2)) / length))) * 180) / Math.PI, slope = `${most < 5 ? Math.floor(most * 10) / 10 : Math.floor(most + 1e-6)} deg`;
+  const r = from && c.rails[from.on], start = r && pointAt(r, r.named[from.at ?? ""] ?? parseAt(from.at, r.length)), high = start?.[2] ?? evaluate(newHeight(), "length");
+  const most = groundOf(p).kind === "free" ? 30 : (Math.asin(Math.max(0, Math.min(0.5, (high - Math.min(2, high / 2)) / length))) * 180) / Math.PI, slope = `${most < 5 ? Math.floor(most * 10) / 10 : Math.floor(most + 1e-6)} deg`;
   return [0, 180, 45, 225, 135, 315, 90, 270].map((h) => ({ setBy: "length+slope", slope, ...(h ? { heading: `${h} deg` } : {}) }));
 }
 /** Adds a part at the first of these places where it doesn't run into anything, or where it runs into the least. */
@@ -78,10 +78,14 @@ function addClear(p: Project, choices: NewBlock[]): { project: Project; id: stri
   return best;
 }
 
-/** Distances along a boom that are taken, and the middle of the biggest gap. */
-function freeSpot(p: Project, boom: Block, length: number, along: Record<string, number>): number {
-  const at = p.blocks.filter((b) => b.mount?.on === boom.id).map((b) => along[b.id] ?? 0).sort((a, b) => a - b);
-  if (!at.length) return length * 0.45;
+/**
+ * Where a new element goes on a boom: into the biggest gap. The first one goes near the middle if it is driven, and to the back as a reflector if it
+ * isn't. The driven element then still gets its place near the middle.
+ */
+function freeSpot(p: Project, boom: Block, length: number, along: Record<string, number>, driven = false): number {
+  const at = p.blocks.filter((b) => b.mount?.on === boom.id).map((b) => along[b.id] ?? 0).sort((a, b) => a - b), usual = length * 0.45;
+  if (driven && at.every((x) => Math.abs(x - usual) > length / 5)) return usual;
+  if (!at.length) return 0;
   const gaps: [number, number][] = at.slice(1).map((x, i) => [x - at[i], (x + at[i]) / 2]);
   gaps.push([(at[0] - 0) * 1.9, 0], [(length - at[at.length - 1]) * 1.9, length]); // the ends count for more: a gap there is wasted boom
   return gaps.reduce((best, g) => (g[0] > best[0] ? g : best))[1];
@@ -104,6 +108,12 @@ const IN_INCHES: Record<string, string> = { "50 mm": '2"', "25 mm": '1"', "10 mm
  * that depends on its thickness: 48.7% of a wavelength for a 20 m wire dipole, and 48% for one of 25 mm tubing.
  */
 export const resonantLength = (lam: number, diameter: number) => lam * (0.5 - 42.5 / (Math.PI * 120 * (Math.log(lam / diameter) - 1)));
+/**
+ * The same for a loop half a wavelength or more above the ground. It gets longer with thicker wire: from 1.06 wavelengths on 20 m to 1.13 on 70 cm.
+ * Fitted to delta loops in NEC-5 on ten bands, within 0.6% (research/scripts/loops.ts). Conductors above 1/200 of a wavelength are never quite
+ * resonant, and have their lowest SWR at 1.15.
+ */
+export const resonantLoop = (lam: number, diameter: number) => lam * Math.min(1.15, 1 + 0.832 / (2 * Math.log((2 * lam) / diameter) - 7.06));
 
 /** The band of a project that a conductor is cut for, going by its length. None if that fits no band, or more than one. */
 function cutFor(p: Project, b: Block, length: number): string | undefined {
@@ -140,7 +150,7 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
 
   switch (part) {
     case "mast": case "tree": case "building": case "anchor": {
-      return put({ type: part, height: part === "mast" || part === "tree" ? (feet ? "33 ft" : "10 m") : feet ? "20 ft" : "6 m", mount: onGround(p, c, lam, o.units)[0] });
+      return put({ type: part, height: part === "mast" || part === "tree" ? newHeight(o.units) : feet ? "20 ft" : "6 m", mount: onGround(p, c, lam, o.units)[0] });
     }
     case "boom": {
       const free = supports(p).find((b) => !p.blocks.some((x) => x.mount?.on === b.id));
@@ -151,7 +161,7 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const boom = targetBlock ? (targetBlock.type === "boom" ? targetBlock : undefined) : p.blocks.find((b) => b.type === "boom" && c.rails[b.id]);
       let mount = target, spot = 0;
       if (!mount && boom) {
-        spot = freeSpot(p, boom, c.values[`${boom.id}.length`], c.along);
+        spot = freeSpot(p, boom, c.values[`${boom.id}.length`], c.along, part === "driven");
         const length = c.values[`${boom.id}.length`];
         mount = { on: boom.id, at: spot >= length ? "end" : spot <= 0 ? "start" : size(spot, o.units, length) };
       }
@@ -159,7 +169,10 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const driven = p.blocks.find((b) => b.type === "element" && b.fed === true && b.mount?.on === mount?.on);
       const lead = driven && c.values[`${driven.id}.length`];
       const diameter = thick(boom ? (small ? "6 mm" : "25 mm") : "#14");
-      const length = part === "driven" || !driven || !lead ? L(resonantLength(lam, evaluate(diameter, "length")) / lam) : size(lead * ((spot - (c.along[driven.id] ?? 0)) * (boom ? frontOf(p, boom.id, c.along, c.rails) : 1) < 0 ? 1.05 : 0.94), o.units);
+      // Without a driven element, a parasitic one goes by its place on the boom, and by the band.
+      const front = boom ? frontOf(p, boom.id, c.along, c.rails) : 1, from = driven ? (c.along[driven.id] ?? 0) : (c.values[`${boom?.id}.length`] ?? 0) * 0.45;
+      const share = part === "driven" || !(driven ? lead : boom) ? 1 : (spot - from) * front < 0 ? 1.05 : 0.94, own = resonantLength(lam, evaluate(diameter, "length"));
+      const length = size((part === "parasitic" && lead ? lead : own) * share, o.units);
       const it: NewBlock = {
         type: "element", length, fed: part === "driven", orientation: "across", diameter,
         material: boom ? "aluminum" : "copper", ...(part === "driven" ? { id: p.blocks.some((b) => b.id === "driven") ? undefined : "driven" } : {}),
@@ -348,7 +361,8 @@ const largestGap = (taken: number[], length: number) => {
 const parseAt = (at: string | undefined, length: number) => {
   if (at === "start" || at === "near") return 0;
   if (at === "end" || at === "far") return length;
-  if (at?.trim().endsWith("%")) return (parseFloat(at) / 100) * length;
+  const share = shareOf(at ?? "");
+  if (share !== null) return share * length;
   try { return evaluate(at ?? "", "length", { lookup: () => { throw new FormulaError(""); }, wavelength: 0 }); } catch { return length / 2; }
 };
 

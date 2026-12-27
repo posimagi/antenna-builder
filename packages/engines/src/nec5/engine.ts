@@ -76,9 +76,10 @@ export class Nec5Engine implements Engine {
 
   review(_c: Compiled, m: Mesh, _g: Ground): Issue[] {
     const out: Issue[] = [];
-    // The limit on segments belongs to a band, so it is checked where bands are known. 5,934 segments took 16 s for each frequency.
-    if (m.segments > 2500 && m.segments <= this.capabilities.maxSegments) {
-      out.push({ level: "info", code: "engine-slow", message: `This is a big model (${m.segments.toLocaleString("en-US")} segments), so results ${m.segments > 4000 ? "can take several minutes" : "take longer"}.`, fixes: [] });
+    // The limit on segments belongs to a band, so it is checked where bands are known. With 1,000, the first result takes 4 seconds, and with 3,000 a
+    // whole band takes almost two minutes (research/results/big-models-2026-12-27.txt).
+    if (m.segments > 1000 && m.segments <= this.capabilities.maxSegments) {
+      out.push({ level: "info", code: "engine-slow", message: `This is a big model (${m.segments.toLocaleString("en-US")} segments), so results ${m.segments > 3000 ? "can take several minutes" : "take longer"}.`, fixes: [] });
     }
     return out;
   }

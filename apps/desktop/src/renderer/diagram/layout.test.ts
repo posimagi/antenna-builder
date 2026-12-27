@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areasOf, canConnect, compile, connect, emptyProject, format, parseProject, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
+import { areasOf, canConnect, compile, connect, emptyProject, followFeed, format, parseProject, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
 import { addPart, design, DESIGNS, designMHz, groundOf, PARTS, removePart, STARTERS } from "@app/parts";
 import { along, curve, layout, PAIR, project as nearest, type Scene, sideways, trace } from "./layout.ts";
 
@@ -207,6 +207,11 @@ describe("block diagram", () => {
         expect(n.bottom <= soil || n.top >= soil, `${st.id}, ${w}: ${n.ref} on the soil`).toBe(true);
         for (const m of names) if (m !== n) expect(n.right < m.left || n.left > m.right || n.bottom < m.top || n.top > m.bottom, `${st.id}, ${w}: ${n.ref} on ${m.ref}`).toBe(true);
       }
+    }
+  });
+  it("keeps the names of terminals inside the drawing wherever an element is fed", () => {
+    for (const st of STARTERS) for (const b of st.project.blocks) if (b.type === "element" && b.fed && b.orientation !== "upright") {
+      for (const feed of ["0%", "2%", "10%", "30%", "70%", "90%", "98%", "100%"]) for (const w of [380, 560, 850]) { const p = followFeed(st.project, updateBlock(st.project, b.id, { feed })); sound(p, scene(p, { w, h: 700 })); }
     }
   });
   it("shows an element past the end of its boom, names a feedpoint beside a mast, and keeps the name of a tiny element off the boom", () => {

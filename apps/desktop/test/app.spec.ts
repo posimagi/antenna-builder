@@ -849,6 +849,9 @@ test("a coax plugs into a radio as a whole, or splits to the two sides of an ant
   await at.fill("End 1"); await at.press("Enter"); await expect(page.locator(".check.error")).toContainText("The shield of Coax is open at the antenna.");
   await at.fill("40%"); await at.press("Enter"); await expect(page.locator(".wire")).toHaveCount(3); await settled(page);
   await at.fill("center"); await at.press("Enter"); await settled(page);
+  // A dipole that is turned stays a dipole.
+  await page.getByLabel("Direction", { exact: true }).selectOption({ label: "Vertical" }); await expect(at).toHaveValue("Center"); await expect(page.locator(".diagram")).toContainText("Vertical dipole"); await settled(page);
+  await page.getByLabel("Direction", { exact: true }).selectOption({ label: "Horizontal" }); await expect(page.locator(".diagram")).not.toContainText("Vertical dipole"); await expect(page.locator(".wire")).toHaveCount(3); await settled(page);
   await page.locator(".wire.coax .hit").click({ force: true }); await page.keyboard.press("Delete");
   await expect(page.locator(".wire")).toHaveCount(2); // both sides of the cable are gone
   const plug = (ref: string) => page.locator(`[data-plug="${ref}"]`);

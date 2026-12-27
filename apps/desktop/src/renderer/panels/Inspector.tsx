@@ -109,9 +109,9 @@ function Prop({ b, s }: { b: Block; s: PropSpec }) {
     if (s.key === "cable") return <Choice label={s.label} value={propText(b, s.key)} options={CABLES.map((c) => [c.id, c.label])} onPick={(v) => edit((p) => updateBlock(p, b.id, { cable: v, ...(cableOf(v).coax || b.type !== "feedline" ? {} : { outside: "ignore" }) }))} />;
     if (s.key === "outside" && !cableOf(propText(b, "cable")).coax) return null;
     const value = s.key === "orientation" ? (isUpright(b) ? "upright" : "across") : propText(b, s.key);
-    // An upright element is fed at its base, unless a boom holds it in the middle.
-    const middle = s.key === "orientation" && b.fed === true && !b.feed, onBoom = (p: Project) => p.blocks.find((x) => x.id === b.mount?.on)?.type === "boom";
-    return <Choice label={s.label} value={value} options={s.choices ?? []} onPick={(v) => edit((p) => updateBlock(p, b.id, { [s.key]: v, ...(middle && v === "upright" && onBoom(p) ? { feed: "center" } : {}) }))} help={s.help} />;
+    // The usual feedpoint is the center, and the base of an upright element. A dipole that is turned stays a dipole.
+    const middle = s.key === "orientation" && b.fed === true && !b.feed;
+    return <Choice label={s.label} value={value} options={s.choices ?? []} onPick={(v) => edit((p) => updateBlock(p, b.id, { [s.key]: v, ...(middle && v === "upright" ? { feed: "center" } : {}) }))} help={s.help} />;
   }
   const v = values[`${b.id}.${s.key}`];
   if (b.type === "wire" && ["length", "spacing", "endHeight", "slope"].includes(s.key) && !wireInputs(b).includes(s.key)) {

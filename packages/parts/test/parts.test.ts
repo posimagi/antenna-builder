@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Block, cableAt, compile, conducts, dist, evaluate, followFeed, LIGHT, mesh, parseProject, ProjectSchema, type Project, removeBlock, removeLine, serializeProject, updateBlock, type Vec3 } from "@app/core";
+import { type Block, cableAt, compile, conducts, dist, emptyProject, evaluate, followFeed, LIGHT, mesh, parseProject, ProjectSchema, type Project, removeBlock, removeLine, serializeProject, updateBlock, type Vec3 } from "@app/core";
 import { addPart, bandFor, bandOf, BANDS, design, designMHz, DESIGNS, duplicatePart, freeEnd, frequencyIn, groundOf, inFeet, middleOf, PARTS, removePart, sectionsOf, settle, STARTERS } from "../src/index.ts";
 
 const starter = (id: string) => structuredClone(STARTERS.find((s) => s.id === id)!.project);
@@ -51,6 +51,21 @@ describe("files from elsewhere", () => {
     expect(notes).toHaveLength(4);
     expect(notes.join(" ")).toContain("aluminum-6061");
     for (const key of ["material", "insulation", "droop", "fed"]) expect(project.blocks[0][key]).toBeUndefined();
+  });
+  it("knows cables, soils, and bands in other spellings", () => {
+    const cable = (cable: string) => { const { project, notes } = settle(ProjectSchema.parse({ blocks: [{ id: "c", type: "feedline", cable }] })); return notes[0] ?? project.blocks[0].cable; };
+    for (const [typed, id] of [["RG58", "RG-58"], ["rg 213/U", "RG-213"], ["window line", "Window line"], ["Open wire", "Open-wire line"], ["tv ribbon", "TV ribbon line"], ["LMR400", "LMR-400"]]) expect(cable(typed)).toBe(id);
+    expect(cable("H155")).toBe("This file uses a cable called “H155”, which isn't known here. RG-213 is used instead.");
+    const site = (soil: string, bands = ["20m"]) => { const { project, notes } = settle(ProjectSchema.parse({ blocks: [], site: { soil }, bands })); return [project.site.soil, ...project.bands, ...notes]; };
+    expect(site("average-soil", ["20 M", "40", "70 cm", "15meters", "20m"])).toEqual(["average", "20m", "40m", "70cm", "15m"]); expect(site("Salt water")).toEqual(["salt-water", "20m"]);
+    expect(site("sea-water")).toEqual(["average", "20m", "This file uses a soil called “sea water”, which isn't known here. Average soil is used instead."]);
+  });
+  it("has nothing to say about files of the app itself", () => {
+    const everything = PARTS.reduce((p, part) => addPart(p, part.id).project, emptyProject());
+    for (const p of [everything, ...DESIGNS.flatMap((d) => [["20m"], ["40m", "15m"], ["70cm"]].flatMap((bands) => { const p = design(d, bands); return [p, inFeet(p)]; }))]) {
+      const said: string[] = [], back = settle(parseProject(serializeProject(p), (note) => said.push(note)));
+      expect([...said, ...back.notes], p.name).toEqual([]); expect(serializeProject(back.project), p.name).toBe(serializeProject(p));
+    }
   });
   it("leaves good files alone", () => {
     for (const s of STARTERS) expect(settle(s.project)).toEqual({ project: s.project, notes: [] });
@@ -141,6 +156,11 @@ describe("duplicating", () => {
 
 describe("adding", () => {
   const add = (ids: Parameters<typeof addPart>[1][]) => { let p = ProjectSchema.parse({ bands: ["20m"], blocks: [] }); for (const id of ids) p = addPart(p, id).project; return { p, issues: compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues }; };
+  it.each([["driven", "parasitic", "parasitic"], ["parasitic", "driven", "parasitic"], ["parasitic", "parasitic", "driven"]] as const)("makes a Yagi from elements in any order: %s, %s, %s", (...order) => {
+    const { p, issues } = add(["mast", "boom", ...order]), c = compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), long = (name: string) => c.values[`${Object.keys(c.names).find((id) => c.names[id] === name)}.length`];
+    expect(issues.filter((i) => i.level === "error").map((i) => i.message)).toEqual(["There is no radio yet, so there is nothing to feed the antenna."]);
+    expect(long("Reflector") / long("Driven element")).toBeCloseTo(1.05, 2); expect(long("Director") / long("Driven element")).toBeCloseTo(0.94, 2);
+  });
   it("connects radials that were there before the vertical, and nothing that is somewhere else", () => {
     const { p, issues } = add(["feedline", "radio", "radials", "vertical"]);
     expect(issues.filter((i) => i.level === "error").map((i) => i.message)).toEqual([]);
@@ -208,11 +228,29 @@ describe("adding", () => {
       expect(errors(r.project), `${d.id} on ${band}`).toEqual([]); expect(r.project.blocks.find((b) => b.id === r.id)!.mount!.on, d.id).toBe(host.id);
     }
   });
+  it("leads from any conductor that is added first to a working antenna, with the first button of each check", () => {
+    for (const units of ["metric", "feet"] as const) for (const band of ["160m", "80m", "20m", "2m", "70cm"]) for (const part of ["driven", "parasitic", "vertical", "wire"] as const) {
+      const start: Project = { ...emptyProject(), bands: [band] }, run = (q: Project) => compile(q, { ground: groundOf(q), designMHz: designMHz(q), units });
+      let p = addPart(start, part, { units }).project, c = run(p); const pressed: string[] = [];
+      for (let k = 0; k < 6; k++) { const fix = c.issues.find((i) => i.level !== "info" && i.fixes.length)?.fixes[0]; if (!fix) break; pressed.push(fix.label); p = followFeed(p, fix.apply(p)); c = run(p); }
+      expect(c.issues.filter((i) => i.level !== "info").map((i) => i.message), `${part} on ${band} in ${units}: ${pressed.join(", ")}`).toEqual([]); expect(c.ok && c.ports.length).toBe(1);
+    }
+  });
+
+  it("offers to raise the far end of a wire that slopes into the ground", () => {
+    const run = (p: Project, units: "metric" | "feet") => compile(p, { ground: groundOf(p), designMHz: designMHz(p), units }), low = (p: Project, units: "metric" | "feet") => run(p, units).issues.find((x) => x.code === "below-ground");
+    for (const [units, label, height] of [["metric", "Raise its far end to 2.00 m", 2], ["feet", "Raise its far end to 6'", 1.8288]] as const) {
+      const p = updateBlock(addPart(addPart({ ...emptyProject(), bands: ["80m"] }, "mast", { units }).project, "wire", { units }).project, "wire", { slope: "30 deg" }), fixes = low(p, units)!.fixes;
+      expect(fixes.map((f) => f.label)).toEqual([label]);
+      const q = fixes[0].apply(p), at = run(q, units).strands.find((x) => x.block === "wire")!.pieces.at(-1)!.b; expect(low(q, units)).toBeUndefined(); expect(at[2]).toBeCloseTo(height);
+    }
+  });
+
   it("offers a support that carries nothing to what has none, and only takes one radio", () => {
     const says = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues, yagi = STARTERS.find((s) => s.id === "yagi")!.project;
     const lost = addPart(removeBlock(yagi, "mast"), "tree").project, [issue, ...more] = says(lost).filter((i) => i.code === "unmounted");
     expect(more).toEqual([]); expect(issue.fixes.map((f) => f.label)).toEqual(["Mount it on Tree"]); expect(says(issue.fixes[0].apply(lost)).filter((i) => i.level !== "info")).toEqual([]);
-    expect(says(removeBlock(yagi, "mast")).find((i) => i.code === "unmounted")!.fixes).toEqual([]); // there is nothing to put it on
+    const bare = removeBlock(yagi, "mast"), mast = says(bare).find((i) => i.code === "unmounted")!.fixes; expect(mast.map((f) => f.label)).toEqual(["Add a mast"]); expect(says(mast[0].apply(bare)).filter((i) => i.level !== "info")).toEqual([]); // there is nothing to put it on
     const two = says(addPart(yagi, "radio").project).find((i) => i.code === "two-radios")!; expect(two.fixes.map((f) => f.label)).toEqual(["Remove Radio 2"]); expect(says(two.fixes[0].apply(addPart(yagi, "radio").project))).toEqual(says(yagi));
   });
   it("keeps the shape of wires when a support goes away, or when their far end is untied", () => {

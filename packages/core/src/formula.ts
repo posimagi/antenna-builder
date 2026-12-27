@@ -1,6 +1,6 @@
 // Field values: numbers with units (`33' 6"`, `#14`, `1/2 in`) and formulas (`0.95 * Driven.length`).
 
-import { awg, bareUnit, DIMS, type Dim, FEET as FEET_LONG, findUnit, INCH, type Kind, sameDim, type UnitSystem } from "./units.ts";
+import { awg, bareUnit, DIMS, type Dim, FEET as FEET_LONG, findUnit, INCH, type Kind, sameDim, swg, type UnitSystem, wireOf } from "./units.ts";
 
 export interface Quantity { value: number; dim: Dim }
 
@@ -19,23 +19,38 @@ export interface FormulaContext {
 }
 
 export class FormulaError extends Error {}
+class UndefinedError extends FormulaError {
+  word: string;
+  constructor(word: string) { super(`“${word}” isn't defined. Enter a value, such as 10.2 m, or a formula, such as 0.95 * Driven.length.`); this.word = word; }
+}
 
-/** The same things in other letters: quotes and dashes from a word processor, fractions such as ½, and two ' for inches. */
+/** The same things in other letters: quotes and dashes from a word processor, fractions such as ½, two ' for inches, and a quarter wave or a 1/4-wave. */
 const plain = (text: string) => text.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]|''/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/\u00f7/g, "/")
-  .replace(/[\u00bc-\u00be\u2150-\u215e]/g, (c) => ` ${c.normalize("NFKD")}`).replace(/\u2044/g, "/").trim();
+  .replace(/[\u00bc-\u00be\u2150-\u215e]/g, (c) => ` ${c.normalize("NFKD")}`).replace(/\u2044/g, "/")
+  .replace(/\b(half|quarter)(?:\s+an?\s+|[\s-]+)(?=wave)/gi, (_, w: string) => (/^h/i.test(w) ? "1/2 " : "1/4 ")).replace(/(\d)-(?=wave)/gi, "$1 ").trim();
 const NUM = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?/;
+/** 1,234.5 and 1.234,5 can only be meant one way: the last mark is the decimal point. */
+const BOTH = /^[1-9]\d{0,2}(?:(?:,\d{3})+\.|(?:\.\d{3})+,)\d+(?![\d.,])/;
+const single = (s: string) => { const at = Math.max(s.lastIndexOf(","), s.lastIndexOf(".")); return `${s.slice(0, at).replace(/[.,]/g, "")}.${s.slice(at + 1)}`; };
 /** 1,000 ft, 1,500 W, and 14,250 kHz are thousands. In meters, a comma stands for the decimal point. */
 const THOUSANDS = /^[1-9]\d{0,2}(?:,\d{3})+(?=\s*(?:'|′|(?:ft|foot|feet|W|watts?|ohms?|kHz)\b|[\u03a9\u2126]))/i;
 const WORD = /^[A-Za-z_\u00b5\u03bc\u03a9\u2126\u03bb][\w\u00b5\u03bc\u03a9\u2126]*/;
 /** 1/2 in, 1 1/2 in, and 1-1/2 in, which can't be a subtraction. */
-const FRACTION_UNIT = /^(?:(\d+)(?:\s+|-))?(\d+)\s*\/\s*(\d+)\s*("|″|'|′|\u03bb|in\b|inch\b|inches\b|ft\b|mm\b|cm\b|m\b|wavelengths?\b|wl\b|lambda\b)(?:\.(?!\w))?/i;
-const FEET = /^\s*(?:'|′|(?:ft|foot|feet)\b\.?)/;
-const INCHES = /^\s*(?:"|″|(?:in|inch|inches)\b\.?)/;
+const FRACTION_UNIT = /^(?:(\d+)(?:\s+|-))?(\d+)\s*\/\s*(\d+)\s*("|″|'|′|\u03bb|in\b|inch\b|inches\b|ft\b|mm\b|cm\b|m\b|waves?\b|wavelengths?\b|wl\b|lambda\b)(?:\.(?!\w))?/i;
+const FEET = /^\s*(?:'|′|(?:ft|foot|feet)(?![a-z_])\.?)/i;
+const INCHES = /^\s*(?:"|″|(?:in|inch|inches)\b\.?)/i;
+const SQUARE = /^(?:mm(?:\s*²|\s*\^\s*2|2)|sq\.?\s*mm|square\s+mm)(?![\w.])/i;
 const FUNCTIONS: Record<string, (...x: number[]) => number> = {
   sqrt: Math.sqrt, abs: Math.abs, min: Math.min, max: Math.max, sin: Math.sin, cos: Math.cos, tan: Math.tan,
 };
-const isWave = (w: string) => /^(wavelengths?|wl|lambda|\u03bb)$/i.test(w);
+const isWave = (w: string) => /^(waves?|wavelengths?|wl|lambda|\u03bb)$/i.test(w);
 const isPlain = (n: Node): boolean => (n.t === "num" ? !Object.keys(n.dim).length : n.t === "neg" ? isPlain(n.x) : n.t === "bin" ? isPlain(n.a) && isPlain(n.b) : n.t === "fn" && n.args.every(isPlain));
+
+const british = (gauge: number): Node => {
+  const value = swg(gauge);
+  if (value === undefined) throw new FormulaError("SWG sizes go from 1 to 30.");
+  return { t: "num", value, dim: DIMS.length };
+};
 
 class Parser {
   private s: string;
@@ -94,7 +109,9 @@ class Parser {
       return this.withUnit(n);
     }
     const gauge = this.match(/^(?:#|AWG\s*#?)\s*(\d+)(?![\w.])/i);
-    if (gauge) return { t: "num", value: awg(+gauge[1]), dim: DIMS.length };
+    if (gauge) return this.match(/^SWG\b/i) ? british(+gauge[1]) : { t: "num", value: awg(+gauge[1]), dim: DIMS.length };
+    const other = this.match(/^SWG\s*#?\s*(\d+)(?![\w.])/i);
+    if (other) return british(+other[1]);
     const fraction = divisor ? null : this.match(FRACTION_UNIT); // the 14/2 in 468/14/2 ft isn't one
     if (fraction) {
       const amount = +(fraction[1] ?? 0) + +fraction[2] / +fraction[3];
@@ -104,6 +121,8 @@ class Parser {
     }
     const mixed = divisor ? null : this.match(/^(\d+)\s+(\d+)\s*\/\s*(\d+)/); // 33 1/2
     if (mixed) return { t: "num", value: +mixed[1] + +mixed[2] / +mixed[3], dim: {} };
+    const both = this.inside ? null : this.match(BOTH);
+    if (both) return this.number(+single(both[0]));
     const thousands = this.inside ? null : this.match(THOUSANDS);
     if (thousands) return this.number(+thousands[0].replaceAll(",", ""));
     const comma = this.inside ? null : this.match(/^(\d+),(\d+)(?![\d.,])/); // 10,5 m
@@ -116,6 +135,8 @@ class Parser {
   }
   private number(value: number): Node {
     if (this.match(/^(?:AWG|ga|gauge)\b/i)) return { t: "num", value: awg(value), dim: DIMS.length };
+    if (this.match(/^SWG\b/i)) return british(value);
+    if (this.match(SQUARE)) return { t: "num", value: wireOf(value), dim: DIMS.length };
     if (this.match(FEET)) {
       // 33' 6", 33 ft 6 in, 33' 6 1/2", 33'-6-1/2" as in drawings (a minus has spaces around it), and 33'6
       const f = /^(?:\s*|-)(?:(\d+)(?:\s+|-))?(\d+)\s*\/\s*(\d+)/.exec(this.s);
@@ -160,7 +181,7 @@ class Parser {
       if (!this.take(")")) throw new FormulaError("A bracket isn't closed.");
       return { t: "fn", name: name.toLowerCase(), args };
     }
-    throw new FormulaError(`“${name}” isn't defined. Enter a value, such as 10.2 m, or a formula, such as 0.95 * Driven.length.`);
+    throw new UndefinedError(name);
   }
 }
 
@@ -212,9 +233,16 @@ export function evaluateNode(n: Node, ctx: FormulaContext): Quantity {
   }
 }
 
+/** What a value looks like, where it isn't a length. */
+const EXAMPLES: Partial<Record<Kind, string>> = { angle: "45°", number: "16", resistance: "50 Ω", power: "100 W", loss: "0.2 dB", inductance: "2.2 µH", capacitance: "100 pF", frequency: "14.2 MHz" };
+
 /** Evaluate a field. A plain number takes the field's usual unit (metres for a length). */
 export function evaluate(text: string, kind: Kind, ctx: FormulaContext = {}): number {
-  const q = evaluateNode(parseFormula(text), ctx);
+  let q: Quantity;
+  try { q = evaluateNode(parseFormula(text), ctx); } catch (e) {
+    if (!(e instanceof UndefinedError) || !EXAMPLES[kind]) throw e;
+    throw new FormulaError(`“${e.word}” isn't defined. Enter a value, such as ${EXAMPLES[kind]}.`);
+  }
   if (!Number.isFinite(q.value)) throw new FormulaError("The result is NaN.");
   if (sameDim(q.dim, DIMS[kind])) return q.value;
   if (sameDim(q.dim, {})) return q.value * bareUnit(kind, "metric").value;
@@ -227,7 +255,7 @@ export function evaluate(text: string, kind: Kind, ctx: FormulaContext = {}): nu
  * 468 / 14.2, so that a file never depends on a setting.
  */
 export function withUnit(text: string, kind: Kind, system: UnitSystem): string {
-  let t = text.trim();
+  let t = text.trim().replace(BOTH, single);
   // 1,500 W and 1,000 ft are thousands. In meters and most other units, a comma stands for the decimal point.
   const thousands = kind === "power" || kind === "resistance" || (kind === "length" && system === "feet");
   if (thousands && !/[a-z]\s*\(/i.test(t)) t = t.replace(/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])/g, (x) => x.replaceAll(",", ""));

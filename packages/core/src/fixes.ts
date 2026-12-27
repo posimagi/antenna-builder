@@ -98,6 +98,15 @@ export const radioFix = (label: string, plug: string): Fix => ({
   },
 });
 
+/** How high a new mast or tree is. */
+export const newHeight = (units?: UnitSystem) => (units === "feet" ? "33 ft" : "10 m");
+
+/** For a part that has nothing to hang from, in a project without any support. */
+export const addMastFix = (id: string, prop: string, units?: UnitSystem): Fix => ({
+  label: "Add a mast",
+  apply: (p) => { const r = addBlock(p, { type: "mast", height: newHeight(units), mount: { on: "ground" } }); return updateBlock(r.project, id, { [prop]: { on: r.id, at: "top" } }); },
+});
+
 /** One that slopes down by 30°, unless that would take it into the ground. */
 export const addCounterpoiseFix = (on: string, at: string, terminal: string, bearing: number, height: number, wavelength: number, units?: UnitSystem): Fix => ({
   label: "Add a counterpoise",

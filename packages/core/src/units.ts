@@ -44,6 +44,11 @@ export const findUnit = (name: string) => UNITS[name] ?? LOWER.get(name.toLowerC
 
 /** American Wire Gauge to diameter in metres. */
 export const awg = (gauge: number) => 0.000127 * 92 ** ((36 - gauge) / 39);
+/** The British Standard Wire Gauge from 1 to 30, in thousandths of an inch. */
+const SWG = [300, 276, 252, 232, 212, 192, 176, 160, 144, 128, 116, 104, 92, 80, 72, 64, 56, 48, 40, 36, 32, 28, 24, 22, 20, 18, 16.4, 14.8, 13.6, 12.4];
+export const swg = (gauge: number): number | undefined => (SWG[gauge - 1] ? SWG[gauge - 1] * 0.001 * INCH : undefined);
+/** Wire that is sold by its cross-section, such as 1.5 mm²: the diameter of a solid one. */
+export const wireOf = (mm2: number) => 0.002 * Math.sqrt(mm2 / Math.PI);
 
 export const sameDim = (a: Dim, b: Dim) => {
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if ((a[k] ?? 0) !== (b[k] ?? 0)) return false;

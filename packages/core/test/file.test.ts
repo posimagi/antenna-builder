@@ -61,12 +61,29 @@ describe("antenna files", () => {
     ["{", /damaged/], ["[]", /no list of parts/], ["just words", /no list of parts/], ["format: 2", /no list of parts/], ['{"format":1,"blocks":[]}', /early version/], ["format: 3\nparts: {}", /newer version/],
     ["parts: {a: {type: rocket}}", /parts\.a.*rocket/], ["parts: {a: {height: 3 m}}", /no type/], ["parts:\n  a:\n    type: wire\n    diameter: #14", /parts\.a\.diameter.*empty.*14 AWG/], ["parts: {ground: {type: mast}}", /parts\.ground\.id/], ["parts: {a b: {type: mast}}", /letters, digits/],
     ["parts: {constructor: {type: mast}}", /can't be used/], ["parts: {__proto__: {type: mast}}", /can't be used|no type|early|letters/], ["parts: [1]", /by name/], ["parts: {a: {type: mast}}\nconnections: [a - b]", /a - b/], ["parts: {a: {type: mast}}\nconnections: yes", /list/],
-    ["parts:\n  a: {type: mast}\n  a: {type: mast}", /damaged/], ["parts: {a: {type: mast}}\nground: {dielectric: wet, conductivity: 1}", /number/],
+    ["parts:\n  a: {type: mast}\n  a: {type: mast}", /damaged/], ["parts: {a: {type: mast, height: 10,5 m}}", /“parts\.a” has “5 m” without a name.*decimals need a point/], ["parts:\n  a:\n\t\ttype: mast", /^Line 3 is indented with a tab\. Use spaces\.$/], ["parts: {a: {type: mast}}\nground: {dielectric: wet, conductivity: 1}", /number/],
     ["parts: {a: {type: mast}}\nground: {dielectric: 1, conductivity: 0}", /“ground\.conductivity” should be a number from 0\.00001 to 10\./], ["parts: {a: {type: mast}}\nground: {dielectric: 13}", /ground\.conductivity/],
   ])("explain what is wrong: %s", (text, why) => {
     expect(() => parseProject(text)).toThrow(ProjectFileError);
     expect(() => parseProject(text)).toThrow(why);
   });
+  const read = (parts: string, lines = "", top = "") => { const said: string[] = [], p = parseProject(`${top}parts:\n  Mast: {type: mast, on: ground, height: 10 m}\n  dipole: {type: element, on: Mast at top, fed: center}\n  coax: {type: feedline}\n${parts}\nconnections:\n${lines || "  - coax.antenna to dipole.feedpoint"}`, (note) => said.push(note)); return { p, said, last: p.blocks.at(-1)! }; };
+  it("understand other spellings that can only mean one thing", () => {
+    const { p, said } = read("  a: {Type: Coil, ON: DIPOLE at 25 %, Set By: Turns and size}\n  b: {type: element, on: mast at the middle, Bend_Length: 1 m, bend: Bent down, orientation: Horizontal, material: aluminium, insulation: House wire, folded: Yes, fed: no, note: borrowed}\n  c: {type: wire, from: mast at bottom, set by: Length and height, fed: centre}\n  d: {type: transformer, ratio: 4}", "  - Coax.antenna to dipole\n  - dipole.feedpoint to coax.antenna");
+    expect(said).toEqual([]); expect(p.wires).toEqual([["coax.antenna.pin", "dipole.arm1"], ["coax.antenna.shield", "dipole.arm2"]]);
+    expect(p.blocks.slice(3)).toMatchObject([{ type: "load", setBy: "size", mount: { on: "dipole", at: "25 %" } }, { mount: { on: "Mast", at: "center" }, bendLength: "1 m", bend: "down", orientation: "across", material: "aluminum", insulation: "pvc", folded: true, fed: false, note: "borrowed" }, { from: { on: "Mast", at: "base" }, setBy: "length+height", fed: true, feed: "center" }, { ratio: "4:1" }]);
+    expect(read("  a: {type: gamma-match, on: dipole}", "  - coax.antenna to a").last).toMatchObject({ type: "gamma" });
+    expect(parseProject("bands: 20 m, 40 meters\nparts: {}").bands).toEqual(["20m", "40meters"]); expect(parseProject("Bands: 40\nParts: {}").bands).toEqual(["40"]);
+  });
+  it.each([
+    ["  a: {type: mast, hight: 12 m}", "", "", "This file sets “hight” of a, which isn't known here. It has no effect."], ["", "", "band: 40m\n", "This file has an entry called “band”, which isn't known here. It has no effect."],
+    ["  a: {type: wire, set by: guesswork}", "", "", "This file sets “set by” of a to “guesswork”, which isn't known here. “Length and slope” is used instead."],
+    ["", "  - coax.antenna to dipol.feedpoint", "", "The connection “coax.antenna to dipol.feedpoint” is left out. There is no part called “dipol” in this file."],
+    ["", "  - coax.antenna.pin to dipole.arm3", "", "The connection “coax.antenna.pin to dipole.arm3” is left out. “dipole” has the terminals arm1, arm2, end1, and end2."],
+    ["", "  - coax.antenna to dipole.end1", "", "The connection “coax.antenna to dipole.end1” is left out. “coax.antenna” has two terminals, and “dipole.end1” is one."],
+    ["", "  - coax to dipole", "", "The connection “coax to dipole” is left out. “coax” has the terminals antenna.pin, antenna.shield, radio.pin, and radio.shield."],
+    ["", "  - Mast.top to dipole.arm1", "", "The connection “Mast.top to dipole.arm1” is left out. “Mast” has no terminals."],
+  ])("say what has no effect: %s%s%s", (parts, lines, top, note) => expect(read(parts, lines, top).said).toEqual([note]));
   it("don't blow up on YAML that refers to itself", () => {
     const bomb = `a: &a [x,x,x,x,x,x,x,x,x]\n${"bcdefghi".split("").map((c, i) => `${c}: &${c} [${Array(9).fill(`*${"abcdefghi"[i]}`).join(",")}]`).join("\n")}\nparts: {m: {type: mast, height: *i}}`;
     expect(() => parseProject(bomb)).toThrow();

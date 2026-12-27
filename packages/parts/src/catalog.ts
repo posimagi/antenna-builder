@@ -1,7 +1,7 @@
 // Data tables. Cable and soil figures are typical published values, rounded: good for planning, not for a lab. Cable makers publish losses
 // up to a few GHz, so on the highest bands the loss is extrapolated.
 
-import { type Ground, type Project, SPECS } from "@app/core";
+import { type Ground, meantBy, type Project, spaced, SPECS } from "@app/core";
 
 export interface Cable {
   id: string; label: string;
@@ -129,7 +129,7 @@ export function settle(p: Project): { project: Project; notes: string[] } {
   const patch = (id: string, key: string, value: unknown) => { next = { ...next, blocks: next.blocks.map((x) => (x.id === id ? { ...x, [key]: value } : x)) }; };
   for (const b of p.blocks) {
     for (const s of SPECS[b.type].props) {
-      const v = b[s.key], label = s.label.toLowerCase(), who = b.name ?? b.id;
+      const v = b[s.key], label = spaced(s.key), who = b.name ?? b.id;
       if (v === undefined || v === "" || (s.key === "cable" && typeof v === "string")) continue; // cables follow below
       const fits = s.kind === "flag" ? typeof v === "boolean" : typeof v === "string" || (typeof v === "number" && s.kind !== "choice" && s.kind !== "text");
       if (fits && (s.kind !== "choice" || !s.choices || s.choices.some(([id]) => id === v))) continue;
@@ -138,16 +138,21 @@ export function settle(p: Project): { project: Project; notes: string[] } {
       patch(b.id, s.key, undefined);
     }
     if (!["feedline", "stub"].includes(b.type) || typeof b.cable !== "string" || CABLES.some((c) => c.id === b.cable)) continue;
-    notes.push(`This file uses a cable called “${b.cable}”, which isn't known here. ${cableOf("").label} is used instead.`);
-    patch(b.id, "cable", cableOf("").id);
+    const cable = meantBy(b.cable, CABLES.map((c) => [c.id, c.label]));
+    if (!cable) notes.push(`This file uses a cable called “${b.cable}”, which isn't known here. ${cableOf("").label} is used instead.`);
+    patch(b.id, "cable", cable ?? cableOf("").id);
   }
   if (p.site.soil !== "custom" && !SOILS.some((x) => x.id === p.site.soil)) {
-    notes.push(`This file uses a soil called “${p.site.soil}”, which isn't known here. Average soil is used instead.`);
-    next = { ...next, site: { soil: "average" } };
+    const soil = meantBy(p.site.soil, SOILS.map((x) => [x.id, x.label]));
+    if (!soil) notes.push(`This file uses a soil called “${p.site.soil.replaceAll("-", " ")}”, which isn't known here. Average soil is used instead.`);
+    next = { ...next, site: { soil: soil ?? "average" } };
   }
-  const bands = p.bands.filter((id) => BANDS.some((b) => b.id === id));
-  if (bands.length < p.bands.length || !bands.length) {
-    const lost = p.bands.filter((id) => !bands.includes(id));
+  // 20 m, 20M, 20 meters, and a plain 20 are all the band 20m.
+  const bandId = (text: string) => { const t = text.toLowerCase().replace(/\s+/g, "").replace(/met(?:er|re)s?$/, "m"); return [text, t, `${t}m`].find((x) => BANDS.some((b) => b.id === x)); };
+  const bands = [...new Set(p.bands.flatMap((x) => bandId(x) ?? []))];
+  if (bands.some((x, i) => x !== p.bands[i])) next = { ...next, bands };
+  if (!bands.length || p.bands.some((x) => !bandId(x))) {
+    const lost = p.bands.filter((x) => !bandId(x));
     const all = lost.map((x) => `“${x}”`).join(", "), one = lost.length === 1;
     notes.push(`${lost.length ? `This file uses ${one ? "a band" : "bands"} called ${all}, which ${one ? "isn't" : "aren't"} known here.` : "This file names no band."} ${bands.length ? `${one ? "It is" : "They are"} left out.` : `20 m is used${lost.length ? " instead" : ""}.`}`);
     next = { ...next, bands: bands.length ? bands : ["20m"] };

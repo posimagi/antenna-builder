@@ -67,13 +67,16 @@ Every part has a `type`. Everything else can be left out and then has its usual 
 
 ### Sizes and other values
 
-- With a unit: `10.2 m`, `35 mm`, `33 ft 6 in`, `33' 6"`, `1/2 in`, `14 AWG`, `45 deg`, `5 uH`, `100 pF`, `450 ohm`, `1.5 kW`.
+- With a unit: `10.2 m`, `35 mm`, `33 ft 6 in`, `33' 6"`, `1/2 in`, `45 deg`, `5 uH`, `100 pF`, `450 ohm`, `1.5 kW`.
+- Wire by its gauge, `14 AWG` or `16 SWG`, or by its cross-section, `1.5 mm²`, which stands for the diameter of solid wire of that size.
+- As a part of the wavelength on the first band: `0.48 * wavelength`, `1/4 wave`, or `half wave`.
 - Without a unit, a number is in meters, degrees, ohms, watts, microhenries, or picofarads, whichever fits the setting. A calculation such as `143 / 14.2` is too.
   A unit behind it counts for all of it: `468 / 14.2 ft`.
 - A comma is a decimal point: `10,5 m` is 10.5 m, and `1,250 m` is 1.25 m. Only before `ft`, `W`, `ohm`, and `kHz` does a comma with three digits after it
-  mean thousands: `1,500 W` is 1500 W.
+  mean thousands: `1,500 W` is 1500 W. With both marks, as in `1,234.5 m`, the last one is the decimal point. Between braces, YAML takes a comma for the end of
+  a setting, so decimals need a point there.
 - Feet and inches as in drawings, `33'-6"`, are 33 feet and 6 inches. With spaces around it, the `-` is a minus: `33' - 6"` is 32.5 feet.
-- As a formula: `0.48 * wavelength`, `1.05 * driven.length`, or `min(5 m, 0.5 * mast.height)`. In a formula, a setting of two words is written as one, with a
+- As a formula: `0.95 * 1/4 wave`, `1.05 * driven.length`, or `min(5 m, 0.5 * mast.height)`. In a formula, a setting of two words is written as one, with a
   capital letter: `driven.bendLength`.
 - A `#` starts a comment in YAML, so wire gauges are written `14 AWG` and not `#14`.
 
@@ -191,9 +194,13 @@ writes braces only where a value has parts of its own, such as an end of a wire 
 
 ## What happens to things the app doesn't know
 
-- An unknown setting is kept, and written back when the file is saved.
-- An unknown cable, soil, band, or material is replaced by a usual one, and the app says so.
-- An unknown type of part, a value of the wrong kind, or a connection it can't read stops the file from opening, with a message that names the place.
-- **Comments are lost when the app saves the file.** Text that should stay belongs in a setting of its own, such as `note: borrowed from the club`.
+- Other spellings are understood where they can only mean one thing: `RG58` for `RG-58`, `aluminium`, `centre`, `yes`, `Coax.radio` for `coax.radio`, `20 m` for the
+  band `20m`, and the words that the app shows, such as `horizontal` for `across`.
+- An unknown setting has no effect, and the app says so. It is kept, and written back when the file is saved.
+- An unknown cable, soil, band, material, or other choice is replaced by the usual one, and the app says so.
+- A connection to a part or a terminal that doesn't exist is left out, and the app says so.
+- An unknown type of part, a value of the wrong kind, or a line under `connections` that it can't read stops the file from opening, with a message that names the
+  place.
+- **Comments are lost when the app saves the file.** Text that should stay belongs in a setting of its own, `note: borrowed from the club`.
 
 Files from versions before 0.0.5, which ended in `.antenna`, can't be opened. The format was never released.

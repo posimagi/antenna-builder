@@ -71,6 +71,15 @@ export function endIds(b: Block): [string, string] {
   }
 }
 
+/** A word in the one spelling that others are compared with: RG58 is RG-58, “window line” is Window line, and aluminium is aluminum. */
+export const plainWord = (s: string) => s.toLowerCase().replaceAll("aluminium", "aluminum").replace(/,.*$/s, "").replace(/\/u\s*$/, "").replace(/[\s_-]+/g, "");
+/** The choice that a file means, by its name there or by what the app calls it. */
+export function meantBy(text: string, choices: readonly (readonly [value: string, label: string])[]): string | undefined {
+  if (choices.some(([v]) => v === text)) return text;
+  const words = [text, ...(/^\d+$/.test(text) ? [`${text}:1`] : [])].map(plainWord), hits = choices.filter(([v, label]) => words.some((w) => w === plainWord(v) || w === plainWord(label)));
+  return hits.length === 1 ? hits[0][0] : undefined;
+}
+
 /** What people call the named places along something. */
 const PLACE_NAMES: Record<string, string> = { start: "Start", center: "Center", end: "End", base: "Base", top: "Top", near: "Near end", far: "Far end", end1: "End 1", end2: "End 2" };
 /** “Near end” for `near`, and nothing for a distance or a percentage. */
@@ -80,9 +89,12 @@ export function placeName(place: string): string | undefined {
 }
 /** The other way around, for what was typed. Anything else stays as it is. */
 export function placeFrom(text: string): string {
-  const t = text.trim().toLowerCase();
+  const t = text.trim().toLowerCase().replace(/^the\s+/, "").replace(/^(?:centre|middle)$/, "center").replace(/^bottom$/, "base");
   return Object.keys(PLACE_NAMES).find((k) => PLACE_NAMES[k].toLowerCase() === t) ?? (placeName(t) ? t : text);
 }
+
+/** How much of a length “33%” is, also with a decimal comma. */
+export const shareOf = (text: string): number | null => { const m = /^\s*(-?\d+(?:[.,]\d+)?)\s*%\s*$/.exec(text); return m && +m[1].replace(",", ".") / 100; };
 
 export const feedPlace = (b: Block): string => {
   const f = b.feed;

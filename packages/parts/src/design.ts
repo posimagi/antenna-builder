@@ -3,9 +3,9 @@
 // Tubes, spacings, coils, and capacitors change in proportion, so that a beam or a match keeps working. Wire keeps its gauge, and its length makes up
 // for that. Supports get no lower on the higher bands, and on the lower ones no taller than what most people can put up, unless the antenna needs it.
 
-import { type Block, compile, evaluate, FEET, isPost, LIGHT, type Mount, type Project, SPECS, toInput, usualCoax } from "@app/core";
+import { type Block, compile, evaluate, FEET, isLoop, isPost, LIGHT, type Mount, type Project, SPECS, toInput, usualCoax } from "@app/core";
 import { bandOf, BANDS, CABLES, designMHz, groundOf, middleOf } from "./catalog.ts";
-import { resonantLength } from "./create.ts";
+import { resonantLength, resonantLoop } from "./create.ts";
 import { type Starter, STARTERS } from "./starters.ts";
 
 /** The starters to choose from. Those for one part of the spectrum stand in for another one there. */
@@ -32,7 +32,16 @@ export function design(starter: Starter, picked: readonly string[]): Project {
   const near = (s: Starter) => Math.abs(Math.log(designOf(s.project) / f)), from = [starter, ...STARTERS.filter((s) => s.like === starter.id)].reduce((a, b) => (near(b) < near(a) ? b : a)).project;
   const named = from.name.replace(/^\d+m( and \d+m)? /, "");
   const name = named === from.name ? named : starter.id !== "fan" ? `${said(bands[0])} ${named}` : bands.length > 3 ? "Fan dipole" : `${list(bands.map(said))} ${named}`;
-  return coax({ ...raise(from, starter.id === "fan" ? fan(from, bands) : resize(from, designOf(from), f), designOf(from) / f), name, bands });
+  const grow = loopSize(from, f);
+  return coax({ ...raise(from, starter.id === "fan" ? fan(from, bands) : resize(from, designOf(from), f, grow), (designOf(from) / f) * grow), name, bands });
+}
+/** How much larger a loop has to be than in proportion, because its wire is thicker for the wavelength, or because it isn't as near the ground. */
+function loopSize(p: Project, to: number): number {
+  const loop = p.blocks.find(isLoop), from = designOf(p);
+  if (!loop || from === to) return 1;
+  const thick = evaluate(String(loop.diameter), "length"), share = (f: number) => resonantLoop(1, Math.min(thick, LIGHT / f < 1 ? LIGHT / f / 150 : Infinity) * (f / LIGHT));
+  const now = compile(p, { ground: groundOf(p), designMHz: from }).values[`${loop.id}.length`] * (from / LIGHT);
+  return share(to) / (to > from ? now : share(from));
 }
 /** Above shortwave, the coax of a starter would lose too much. The highest band decides. */
 function coax(p: Project): Project {
@@ -49,12 +58,12 @@ const designOf = (p: Project) => middle(byFrequency(p.bands)[0]);
 const list = (x: string[]) => (x.length < 3 ? x.join(" and ") : `${x.slice(0, -1).join(", ")}, and ${x.at(-1)}`);
 
 const FIXED = new Set(["height"]); // `raise` takes care of it
-function resize(p: Project, from: number, to: number): Project {
+function resize(p: Project, from: number, to: number, grow: number): Project {
   const tower = p.blocks.find((b) => b.type === "mast" && b.metal === true), wide = tower ? (evaluate(String(tower.diameter), "length") * from) / to : Infinity;
-  return { ...p, blocks: p.blocks.map((b) => resizeBlock(b, from, to, wide / 10)) };
+  return { ...p, blocks: p.blocks.map((b) => resizeBlock(b, from, to, wide / 10, grow)) };
 }
-/** `most` is how thick wire can be on the highest bands. */
-function resizeBlock(b: Block, from: number, to: number, most = Infinity): Block {
+/** `most` is how thick wire can be on the highest bands, and `grow` how much farther apart supports stand. */
+function resizeBlock(b: Block, from: number, to: number, most = Infinity, grow = 1): Block {
   const k = from / to;
   if (k === 1 || (b.type === "feedline" && isCoax(b))) return b; // coax is as long as the way to the shack
   if (b.type === "tuner") return b;
@@ -74,7 +83,7 @@ function resizeBlock(b: Block, from: number, to: number, most = Infinity): Block
   const at = (m: Mount): Mount => ({
     ...m,
     ...(m.at && /^[\d.]+ ?(m|cm|mm)$/.test(m.at) && length(m.at) ? { at: neat(length(m.at) * k) } : {}),
-    ...(m.offset ? { offset: m.offset.map((v, i) => (i < 2 && length(v) ? toInput(length(v) * k, "length") : v)) as Mount["offset"] } : {}),
+    ...(m.offset ? { offset: m.offset.map((v, i) => (i < 2 && length(v) ? toInput(length(v) * k * grow, "length") : v)) as Mount["offset"] } : {}),
   });
   for (const key of ["mount", "from", "to"] as const) if (out[key]) out[key] = at(out[key]);
   if (out.via) out.via = out.via.map(at);

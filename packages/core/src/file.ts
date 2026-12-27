@@ -4,7 +4,7 @@
 import { Document, isMap, isScalar, parseDocument, YAMLMap, type YAMLSeq } from "yaml";
 import { cableAt, plugAt } from "./edits.ts";
 import { type Block, type BlockType, type Mount, type Project, ProjectFileError, ProjectSchema, SOIL_LIMITS } from "./project.ts";
-import { feedPlace, parseTerminal, propSpec, SPECS, terminalsOf } from "./specs.ts";
+import { feedPlace, meantBy, parseTerminal, placeFrom, plainWord, propSpec, SPECS, type Terminal, terminalsOf, wireSetBy } from "./specs.ts";
 
 export const FILE_FORMAT = 2;
 
@@ -27,14 +27,26 @@ export const spaced = (key: string) => key.replace(/[A-Z]/g, (c) => ` ${c.toLowe
 const joined = (key: string) => key.trim().replace(/[ _-]+([A-Za-z])/g, (_, c: string) => c.toUpperCase());
 
 const SIDES: [first: string[], second: string[]] = [["pin", "hot", "wire1", "side1", "rod", "rod1"], ["shield", "return", "wire2", "side2", "element", "rod2"]];
-/** The terminal that a file means. Any usual name for the first or second side of a plug will do. */
-function toRef(p: Project, text: string): string {
-  const t = parseTerminal(text.trim()), b = t && p.blocks.find((x) => x.id === t.block);
-  if (!t || !b) return text.trim();
-  const all = terminalsOf(b, p), exact = all.find((x) => x.spec.id === t.terminal || x.spec.name === t.terminal);
-  if (exact) return exact.ref;
-  const [plug, side] = t.terminal.split("."), at = SIDES.findIndex((names) => names.includes(side)), mine = all.filter((x) => x.spec.plug?.id === plug);
-  return at >= 0 && mine.length === 2 ? mine[at].ref : text.trim();
+const list = (all: string[]) => (all.length < 3 ? all.join(" and ") : `${all.slice(0, -1).join(", ")}, and ${all.at(-1)}`);
+/** The name of a part as the file has it, also where it is written in capitals somewhere else. */
+const idIn = (blocks: readonly { id: string }[], name: string): string => {
+  if (blocks.some((b) => b.id === name)) return name;
+  const same = blocks.filter((b) => b.id.toLowerCase() === name.toLowerCase());
+  return same.length === 1 ? same[0].id : /^ground$/i.test(name) ? "ground" : name;
+};
+/**
+ * The terminal that a file means, or both of a plug, or why there is none. Any usual name for the first or second side of a plug will do, and so does
+ * the name of a part that has only one plug.
+ */
+function toTerminals(p: Project, text: string): Terminal[] | string {
+  const t = parseTerminal(text.trim()), named = t?.block ?? text.trim(), b = p.blocks.find((x) => x.id === idIn(p.blocks, named));
+  if (!b) return `There is no part called “${named}” in this file`;
+  const all = terminalsOf(b, p), plugs = [...new Set(all.flatMap((x) => x.spec.plug?.id ?? []))], want = t?.terminal.toLowerCase() ?? (plugs.length === 1 ? plugs[0].toLowerCase() : "");
+  const exact = all.find((x) => x.spec.id.toLowerCase() === want || x.spec.name?.toLowerCase() === want);
+  if (exact) return [exact];
+  const [plug, side] = want.split("."), at = SIDES.findIndex((names) => names.includes(side)), mine = all.filter((x) => x.spec.plug?.id.toLowerCase() === plug);
+  if (mine.length === 2 && (at >= 0 || side === undefined)) return side === undefined ? mine : [mine[at]];
+  return `“${b.id}” has ${all.length ? `the terminals ${list(all.map((x) => x.spec.name ?? x.spec.id))}` : "no terminals"}`;
 }
 const nameOf = (p: Project, ref: string) => {
   const b = p.blocks.find((x) => ref.startsWith(`${x.id}.`)), t = b && terminalsOf(b, p).find((x) => x.ref === ref);
@@ -53,26 +65,44 @@ function readMount(v: unknown, where: string): Mount {
   const o = isRecord(v) ? v : { on: v }, m = /^\s*([^\s,]+)(?:\s+at\s+(.+?))?(\s*,\s*bonded)?\s*$/.exec(asText(o.on, `${where}.on`)) ?? fail(`“${where}” should be a part and a place on it, such as mast at top.`);
   const away = ["north", "west", "up"].map((k) => (o[k] === undefined ? null : asText(o[k], `${where}.${k}`)));
   return {
-    on: m[1], ...(m[2] ?? o.at ? { at: m[2] ?? asText(o.at, `${where}.at`) } : {}),
+    on: m[1], ...(m[2] ?? o.at ? { at: placeFrom(m[2] ?? asText(o.at, `${where}.at`)) } : {}),
     ...(away.some((x) => x !== null) ? { offset: away.map((x) => x ?? "0 m") as [string, string, string] } : {}),
-    ...(o.turn === undefined ? {} : { turn: asText(o.turn, `${where}.turn`) }), ...(m[3] || o.bonded === true ? { bonded: true } : {}),
+    ...(o.turn === undefined ? {} : { turn: asText(o.turn, `${where}.turn`) }), ...(m[3] || yes(o.bonded) === true ? { bonded: true } : {}),
   };
 }
 const PLACING = ["on", "at", "north", "west", "up", "turn", "bonded"];
+/** For people. The app only keeps it. */
+const REMARKS = ["note", "notes", "comment", "comments", "remark", "remarks"];
+/** “yes” is a word in YAML 1.2, but meant as true. */
+const yes = (v: unknown): unknown => (typeof v !== "string" ? v : /^\s*(yes|true|on)\s*$/i.test(v) ? true : /^\s*(no|false|off)\s*$/i.test(v) ? false : v);
 
-function readPart(id: string, v: unknown): Block {
-  const where = `parts.${id}`, o = isRecord(v) ? v : fail(`“${where}” should list the settings of a part, starting with its type.`);
-  const wanted = String(o.type ?? "").replace(/^\s*tie point\s*$/i, "anchor point"), known = FILE_TYPES.find(([name]) => name.toLowerCase() === wanted.trim().toLowerCase()) ?? fail(`“${where}” has ${wanted ? `the type “${wanted}”, which isn't known here` : "no type"}. Types are ${FILE_TYPES.map(([n]) => n).join(", ")}.`);
+/** What a file says that has no effect, in words. */
+type Say = (note: string) => void;
+
+function readPart(id: string, v: unknown, say: Say): Block {
+  const where = `parts.${id}`, given = isRecord(v) ? v : fail(`“${where}” should list the settings of a part, starting with its type.`);
+  const o = Object.fromEntries(Object.entries(given).map(([k, x]) => [["type", "name", "from", "to", "via", "fed", ...PLACING].find((w) => w === k.trim().toLowerCase()) ?? k, x]));
+  const wanted = String(o.type ?? "").replace(/^\s*tie point\s*$/i, "anchor point"), known = FILE_TYPES.find(([name]) => plainWord(name) === plainWord(wanted)) ?? fail(`“${where}” has ${wanted ? `the type “${wanted}”, which isn't known here` : "no type"}. Types are ${FILE_TYPES.map(([n]) => n).join(", ")}.`);
   const [, type, kind] = known, b: Record<string, unknown> = { id, type, ...(kind !== undefined && kind !== kindDefault(type) ? { kind } : {}) };
   if (type !== "wire" && o.on !== undefined) b.mount = readMount({ ...Object.fromEntries(PLACING.filter((k) => k in o).map((k) => [k, o[k]])), ...(isRecord(o.on) ? o.on : {}) }, where);
   for (const [key, x] of Object.entries(o)) {
-    const k = joined(key);
+    const k = SPECS[type].props.find((s) => plainWord(s.key) === plainWord(key))?.key ?? joined(key);
+    if (x === null && /^\d/.test(key)) fail(`“${where}” has “${key}” without a name. Between braces, a comma separates settings, so decimals need a point there.`);
     if (x === null) fail(`“${where}.${key}” is empty. Give it a value, or leave the line out. A # starts a comment here, so wire gauges are written like 14 AWG.`);
     if (key === "type" || (type !== "wire" && PLACING.includes(key))) continue;
     if (type === "wire" && (k === "from" || k === "to")) b[k] = readMount(x, `${where}.${k}`);
     else if (type === "wire" && k === "via") b.via = (Array.isArray(x) ? x : [x]).map((m, i) => readMount(m, `${where}.via ${i + 1}`));
-    else if (k === "fed" && propSpec(b as Block, "fed")) Object.assign(b, typeof x === "boolean" ? { fed: x } : { fed: true, feed: asText(x, `${where}.fed`) });
-    else if (k !== "id") b[k] = value(x);
+    else if (k === "fed" && propSpec(b as Block, "fed")) { const fed = yes(x); Object.assign(b, typeof fed === "boolean" ? { fed } : { fed: true, feed: placeFrom(asText(x, `${where}.fed`)) }); }
+    else if (k !== "id") {
+      const s = propSpec(b as Block, k), typed = value(x), set = typeof typed === "string" ? typed : "";
+      if (!s && k !== "name" && !REMARKS.includes(k)) say(`This file sets “${key.trim()}” of ${id}, which isn't known here. It has no effect.`);
+      b[k] = s?.kind === "flag" ? (typeof yes(x) === "boolean" ? yes(x) : x) : s?.kind === "place" && set ? placeFrom(set) : (s?.choices && set && meantBy(set, s.choices)) || typed;
+    }
+  }
+  if (type === "wire" && typeof b.setBy === "string") {
+    const free = { ...b, to: undefined } as unknown as Block, now = wireSetBy(b as Block), meant = meantBy(b.setBy, now) ?? meantBy(b.setBy, [...wireSetBy(free), ...wireSetBy({ ...free, to: { on: "" } })]);
+    if (!meant) say(`This file sets “set by” of ${id} to “${b.setBy}”, which isn't known here. “${now[0][1]}” is used instead.`);
+    b.setBy = meant ?? now[0][0];
   }
   return b as Block;
 }
@@ -84,37 +114,48 @@ function readGround(v: unknown): Project["site"] {
   return { soil: "custom", er: n("dielectric", SOIL_LIMITS.er), sigma: n("conductivity", SOIL_LIMITS.sigma) };
 }
 
-function readLines(p: Project, v: unknown): [string, string][] {
+function readLines(p: Project, v: unknown, say: Say): [string, string][] {
   const out: [string, string][] = [];
   for (const line of Array.isArray(v) ? v : v ? fail("“connections” should be a list, with lines such as - coax.radio to radio.antenna.") : []) {
     const ends = typeof line === "string" ? line.split(/\s+to\s+/) : Array.isArray(line) ? line.map(String) : [];
     if (ends.length !== 2) fail(`Can't read the connection “${typeof line === "string" ? line : JSON.stringify(line)}”. It should look like coax.antenna.pin to driven.arm1.`);
-    const [a, b] = ends.map((x) => toRef(p, x)), both = [a, b].map((ref) => { const t = parseTerminal(ref), q = p.blocks.find((x) => x.id === t?.block); return q ? terminalsOf(q, p).filter((x) => x.spec.plug?.id === t!.terminal).map((x) => x.ref) : []; });
-    if (both.every((x) => x.length === 2)) out.push([both[0][0], both[1][0]], [both[0][1], both[1][1]]);
-    else out.push([a, b]);
+    const [a, b] = ends.map((x) => toTerminals(p, x)), wrong = [a, b].find((x) => typeof x === "string"), left = `The connection “${ends.join(" to ")}” is left out.`;
+    if (wrong) say(`${left} ${wrong}.`);
+    else if (a.length !== b.length) say(`${left} “${ends[a.length > b.length ? 0 : 1].trim()}” has two terminals, and “${ends[a.length > b.length ? 1 : 0].trim()}” is one.`);
+    else (a as Terminal[]).forEach((x, i) => { const y = (b as Terminal[])[i].ref; if (!out.some((l) => l.includes(x.ref) && l.includes(y))) out.push([x.ref, y]); });
   }
   return out;
 }
 
-export function parseProject(text: string): Project {
+/** What a file has at the top. */
+const TOP = ["format", "name", "bands", "ground", "parts", "connections", "detail", "layout"];
+
+/** `say` gets a sentence for everything that has no effect, because it is misspelled, or from a newer version. */
+export function parseProject(text: string, say: Say = () => {}): Project {
   const doc = parseDocument(text, { prettyErrors: true });
-  if (doc.errors.length) fail(`This isn't an antenna file, or it is damaged.${doc.errors[0].linePos ? ` Line ${doc.errors[0].linePos[0].line} can't be read.` : ""}`);
-  const v: unknown = doc.toJS();
+  const [wrong] = doc.errors, line = wrong?.linePos?.[0].line;
+  if (wrong?.code === "TAB_AS_INDENT") fail(`Line ${line} is indented with a tab. Use spaces.`); // nobody can see that by looking at it
+  if (wrong) fail(`This isn't an antenna file, or it is damaged.${line ? ` Line ${line} can't be read.` : ""}`);
+  const all: unknown = doc.toJS(), v = isRecord(all) ? Object.fromEntries(Object.entries(all).map(([k, x]) => [TOP.find((t) => t === k.trim().toLowerCase()) ?? k, x])) : all;
   if (!isRecord(v) || (!("parts" in v) && !("blocks" in v))) return fail("This isn't an antenna file: it has no list of parts.");
   if ("blocks" in v) return fail("This file was made by an early version of the app, before the file format was settled. It can't be opened anymore.");
   if (Number(v.format) > FILE_FORMAT) return fail("This file was made by a newer version of the app.");
   if (v.parts !== null && !isRecord(v.parts)) return fail("“parts” should list parts by name.");
-  const list = (x: unknown) => (Array.isArray(x) ? x.map(String) : typeof x === "string" ? x.split(/[,\s]+/).filter(Boolean) : undefined);
+  for (const k of Object.keys(v)) if (!TOP.includes(k)) say(`This file has an entry called “${k}”, which isn't known here. It has no effect.`);
+  // Also `20 m, 40 m` and `40`
+  const names = (x: unknown) => (Array.isArray(x) ? x.map((y) => String(y).trim()) : typeof x === "string" ? x.replace(/(\d)\s+(?=(?:[cm]?m|met(?:er|re)s?)\b)/gi, "$1").split(/[,\s]+/).filter(Boolean) : typeof x === "number" ? [String(x)] : undefined);
   const draft = {
-    ...(String(v.name ?? "").trim() ? { name: String(v.name) } : {}), blocks: Object.entries(v.parts ?? {}).map(([id, x]) => readPart(id, x)), wires: [], site: readGround(v.ground),
-    ...(list(v.bands) ? { bands: list(v.bands) } : {}), ...(isRecord(v.detail) ? { detail: v.detail } : {}), ...(isRecord(v.layout) ? { canvas: v.layout } : {}),
+    ...(String(v.name ?? "").trim() ? { name: String(v.name) } : {}), blocks: Object.entries(v.parts ?? {}).map(([id, x]) => readPart(id, x, say)), wires: [], site: readGround(v.ground),
+    ...(names(v.bands) ? { bands: names(v.bands) } : {}), ...(isRecord(v.detail) ? { detail: v.detail } : {}), ...(isRecord(v.layout) ? { canvas: v.layout } : {}),
   };
   const r = ProjectSchema.safeParse(draft);
   if (!r.success) {
     const { path, message } = r.error.issues[0], [a, b, ...rest] = path, id = a === "blocks" && typeof b === "number" ? draft.blocks[b]?.id : undefined;
     return fail(`This file has a problem at “${(id ? ["parts", id, ...rest] : path).join(".") || "the top level"}”: ${message}`);
   }
-  return { ...r.data, wires: readLines(r.data, v.connections) };
+  const on = <M extends Mount | undefined>(m: M): M => (m ? { ...m, on: idIn(r.data.blocks, m.on) } : m);
+  const p = { ...r.data, blocks: r.data.blocks.map((b): Block => ({ ...b, ...(b.mount ? { mount: on(b.mount) } : {}), ...(b.from ? { from: on(b.from) } : {}), ...(b.via ? { via: b.via.map(on) } : {}), ...(b.to ? { to: on(b.to) } : {}) })) };
+  return { ...p, wires: readLines(p, v.connections, say) };
 }
 
 // ---------- writing ----------

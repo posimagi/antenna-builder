@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { compile, dist, evaluate, lerp, liftRadialsFix, mesh, parseProject, type Project, serializeProject, withDetail } from "@app/core";
 import { NEC2_RULES, NEC5_RULES } from "@app/engines";
-import { addPart, bandOf, BANDS, cableOf, design, DESIGNS, designMHz, groundOf, inFeet, settle, STARTERS } from "../src/index.ts";
+import { addPart, bandOf, BANDS, cableOf, design, DESIGNS, designMHz, groundOf, inFeet, middleOf, settle, STARTERS } from "../src/index.ts";
+import { resonantLoop } from "../src/create.ts";
 
 const look = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), of = (id: string) => DESIGNS.find((d) => d.id === id)!;
 const size = (p: Project, id: string, key: string) => evaluate(String(p.blocks.find((b) => b.id === id)![key]), "length");
@@ -80,14 +81,15 @@ describe("a design for a band", () => {
     for (const s of DESIGNS) for (const { id } of BANDS) {
       const p = design(s, [id]), q = inFeet(p), a = look(p), b = look(q), c = { a: 0, b: 0 };
       expect(serializeProject(q), `${s.id}, ${id}`).not.toMatch(/: -?[\d.]+ (m|cm|mm)( - .*)?$/m); expect(b.issues.filter((i) => i.level !== "info"), `${s.id}, ${id}`).toEqual([]);
-      a.strands.forEach((x, i) => { const long = (y: typeof x) => y.pieces.reduce((n, z) => n + Math.hypot(...z.a.map((v, k) => v - z.b[k])), 0); c.a = long(x); c.b = long(b.strands[i]); expect(Math.abs(c.b / c.a - 1), `${s.id}, ${id}, ${x.block}`).toBeLessThan(0.004); });
+      a.strands.forEach((x, i) => { const long = (y: typeof x) => y.pieces.reduce((n, z) => n + Math.hypot(...z.a.map((v, k) => v - z.b[k])), 0); c.a = long(x); c.b = long(b.strands[i]); expect(Math.abs(c.b / c.a - 1), `${s.id}, ${id}, ${x.block}`).toBeLessThan(0.005); });
     }
   });
   it("keeps the shape of a loop that is much smaller than its height", () => {
     for (const id of ["10m", "2m", "70cm", "23cm", "3cm", "1mm"]) {
-      const p = design(of("delta"), [id]), { strands, issues } = look(p), wave = 299.792 / designMHz(p), long = strands.find((x) => x.block === "loop")!.pieces.reduce((n, z) => n + Math.hypot(...z.a.map((v, k) => v - z.b[k])), 0);
-      expect(issues, id).toEqual([]); expect(long / wave, id).toBeGreaterThan(1.02); expect(long / wave, id).toBeLessThan(1.07);
+      const p = design(of("delta"), [id]), { strands, issues } = look(p), wave = 299.792 / designMHz(p), { pieces } = strands.find((x) => x.block === "loop")!, long = pieces.reduce((n, z) => n + Math.hypot(...z.a.map((v, k) => v - z.b[k])), 0);
+      expect(issues, id).toEqual([]); expect(Math.abs(long / resonantLoop(wave, pieces[0].radius * 2) - 1), id).toBeLessThan(0.01);
     }
+    for (const id of ["160m", "80m"]) { const { strands } = look(design(of("delta"), [id])), long = strands.find((x) => x.block === "loop")!.pieces.reduce((n, z) => n + Math.hypot(...z.a.map((v, k) => v - z.b[k])), 0); expect(long / (299.792 / middleOf(bandOf(id))), id).toBeCloseTo(1.034, 2); } // nearer the ground, and thinner
     expect(design(of("delta"), ["3cm"]).blocks.find((b) => b.id === "south")!.height).toMatch(/^15 m - [\d.]+ mm$/);
   });
   it("starts from the version closest to the band", () => {

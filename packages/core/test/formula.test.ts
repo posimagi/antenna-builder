@@ -33,15 +33,20 @@ describe("field values", () => {
     // A unit after a quotient belongs to all of it.
     ["468/14.2 ft", (468 / 14.2) * ft], ["468 / 14.2 / 2 ft", 234 / 14.2 * ft], ["468/14/2 ft", 234 / 14 * ft], ["0.95 * 468/14.2 ft", 0.95 * 468 / 14.2 * ft], ["468/14.2' - 2 in", (468 / 14.2) * ft - 2 * inch], ["143 / 7.1 m", 143 / 7.1], ["468 ft / 14.2", 468 / 14.2 * ft], ["10 m * 6 ft / 3 ft", 20],
     // Commas before three digits.
-    ["1,000 ft", 1000 * ft], ["1,000'", 1000 * ft], ["1,250 m", 1.25], ["1,000 mm", 0.001],
+    ["1,000 ft", 1000 * ft], ["1,000'", 1000 * ft], ["1,250 m", 1.25], ["1,000 mm", 0.001], ["1,234.5 m", 1234.5], ["1.234,5 m", 1234.5], ["1,234.5 ft", 1234.5 * ft], ["max(1,234.5) * 1 m", 234.5], ["2 * 1,234.5 m", 2469],
     ["14 ga", awg(14)], ["14 gauge", awg(14)], ["AWG 14", awg(14)], ["AWG #14", awg(14)], ["12 millimeters", 0.012], ["2 yards", 1.8288],
+    ["33ft6in", 33.5 * ft], ["33 FT 6 IN", 33.5 * ft], ["33ft6", 33.5 * ft],
+    // Wire by the British gauge, and by its cross-section.
+    ["14 SWG", 0.08 * inch], ["SWG 16", 0.064 * inch], ["#14 SWG", 0.08 * inch], ["1.5 mm²", 0.001381977], ["2,5mm2", 0.001784124], ["4 sq mm", 0.002256758], ["2.5 mm^2", 0.001784124],
   ])("reads %s as well", (text, metres) => expect(len(text)).toBeCloseTo(metres, 9));
   it("reads λ, and takes nothing else for a unit or a gauge", () => {
-    for (const t of ["λ/2", "0,5λ", "0.5 * λ", "1/2 λ", "λ * 1/2"]) expect(len(t, { wavelength: 20 }), t).toBeCloseTo(10);
+    for (const t of ["λ/2", "0,5λ", "0.5 * λ", "1/2 λ", "λ * 1/2", "1/2 wave", "half wave", "Half-wavelength", "half a wavelength", "1/2-wave", "2 * quarter wave", "wave / 2"]) expect(len(t, { wavelength: 20 }), t).toBeCloseTo(10);
+    expect(len("5/8 wave", { wavelength: 20 })).toBeCloseTo(12.5); expect(len("0.95 * 1/4 wave - 5 cm", { wavelength: 20 })).toBeCloseTo(4.7);
     const lookup = (b: string, p: string) => { expect(p).toBe("length"); return { value: b === "AWG14" ? 3 : 4, dim: { m: 1 } }; };
     expect(len("AWG14.length", { lookup })).toBe(3); expect(len("100 / 50 * m2.length", { lookup })).toBe(8);
     expect(evaluate("10 m / 4 m", "number")).toBe(2.5); expect(evaluate("45º", "angle")).toBeCloseTo(Math.PI / 4); expect(evaluate("90/2 degrees", "angle")).toBeCloseTo(Math.PI / 4); expect(evaluate("1,500 watts", "power")).toBe(1500);
-    for (const t of ["1/(2 m)", "3 m 4", "33' 6' ", "1/2/3\" 4"]) expect(() => len(t), t).toThrow(FormulaError);
+    for (const t of ["1/(2 m)", "3 m 4", "33' 6' ", "1/2/3\" 4", "5 mm 2", "40 SWG", "14.5 SWG"]) expect(() => len(t), t).toThrow(FormulaError);
+    expect(() => len("eight")).toThrow(/such as 10\.2 m, or a formula/); expect(() => evaluate("eight", "number")).toThrow("“eight” isn't defined. Enter a value, such as 16."); expect(() => evaluate("a lot", "power")).toThrow(/such as 100 W\.$/);
   });
 
   it("knows #14 is 1.628 mm", () => expect(awg(14) * 1000).toBeCloseTo(1.628, 3));
@@ -84,7 +89,7 @@ describe("field values", () => {
     for (const t of ["33' 6\"", "10.2 m", "#14", "wavelength / 4", "0.95 * Driven.length", "50%", "center", "abc", "", "2 m + 3"]) { expect(feet(t)).toBe(t); expect(meters(t)).toBe(t); }
     // A comma before three digits: thousands of watts, ohms, and feet, but a decimal one in meters and megahertz.
     expect(withUnit("1,500", "power", "metric")).toBe("1500 W"); expect(withUnit("1,500 W", "power", "metric")).toBe("1500 W"); expect(withUnit("0,500", "power", "metric")).toBe("0,500 W"); expect(withUnit("2,450", "resistance", "feet")).toBe("2450 ohm");
-    expect(feet("1,000 ft")).toBe("1000 ft"); expect(feet("1,000,000")).toBe("1000000 ft"); expect(feet("1,5")).toBe("1,5 ft"); expect(meters("1,250")).toBe("1,250 m"); expect(len(meters("1,250"))).toBe(1.25); expect(withUnit("14,200", "frequency", "feet")).toBe("14,200 MHz");
+    expect(feet("1,000 ft")).toBe("1000 ft"); expect(feet("1,000,000")).toBe("1000000 ft"); expect(feet("1,5")).toBe("1,5 ft"); expect(meters("1,250")).toBe("1,250 m"); expect(len(meters("1,250"))).toBe(1.25); expect(meters("1,234.5")).toBe("1234.5 m"); expect(feet("1.234,5")).toBe("1234.5 ft"); expect(withUnit("14,200", "frequency", "feet")).toBe("14,200 MHz");
     expect(withUnit("5", "number", "feet")).toBe("5"); expect(withUnit("90 / 2", "angle", "feet")).toBe("(90 / 2) deg");
   });
   it("writes values that read back the same", () => {
