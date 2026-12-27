@@ -146,7 +146,7 @@ const writeLines = (p: Project): string[] => p.wires.flatMap(([a, b], i) => {
   return both.length < 2 ? [`${nameOf(p, a)} to ${nameOf(p, b)}`] : both[0] === i ? [`${plugAt(p, a)!.ref} to ${plugAt(p, b)!.ref}`] : [];
 });
 
-const ABOUT = " An antenna for K9EO Antenna Builder. Sizes take units: 10.2 m, 33 ft 6 in, 14 AWG, 5 uH.\n A connection joins two terminals. Naming a whole plug, such as coax.radio, joins its pin and its shield.";
+const ABOUT = " Made with Antenna Builder. Sizes take units: 10.2 m, 33 ft 6 in, 14 AWG, 5 uH.\n A connection joins two terminals. Naming a whole plug, such as coax.radio, joins its pin and its shield.";
 
 export function serializeProject(p: Project): string {
   const custom = p.site.soil === "custom";

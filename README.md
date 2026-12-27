@@ -1,4 +1,4 @@
-# K9EO Antenna Builder
+# Antenna Builder
 
 A desktop app for modeling amateur radio antennas. You put an antenna together from parts, such as elements, masts, booms, radials, baluns, and coax, and
 the app shows its SWR, pattern, and losses. The calculation is done by NEC-2 or NEC-5.

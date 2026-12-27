@@ -164,7 +164,7 @@ test("the detail of the calculation can be changed, for everything and for one p
 
 test("the About window has the license, the disclaimer, and the update settings", async ({ app, page }) => {
   await open(page, "Dipole");
-  expect(await app.evaluate(({ app: a, BrowserWindow }) => [a.getName(), BrowserWindow.getAllWindows()[0].getTitle()])).toEqual(["K9EO Antenna Builder", expect.stringMatching(/ – K9EO Antenna Builder$/)]);
+  expect(await app.evaluate(({ app: a, BrowserWindow }) => [a.getName(), BrowserWindow.getAllWindows()[0].getTitle()])).toEqual(["Antenna Builder", expect.stringMatching(/ – Antenna Builder$/)]);
   await pick(page, "Help", "About");
   const box = page.locator("dialog"), auto = box.getByLabel("Check for updates automatically");
   await expect(box).toContainText(/Version \d+\.\d+\.\d+/);

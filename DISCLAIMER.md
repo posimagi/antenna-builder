@@ -1,6 +1,6 @@
 # Disclaimer of warranty and limitation of liability
 
-This disclaimer covers K9EO Antenna Builder ("the program"), including its documentation, its built-in data, and every result it produces. It adds to sections 15, 16, and 17 of the GNU General Public License, version 3, as section 7(a) of that license allows. You accept it by using, copying, changing, or sharing the program.
+This disclaimer covers Antenna Builder ("the program"), including its documentation, its built-in data, and every result it produces. It adds to sections 15, 16, and 17 of the GNU General Public License, version 3, as section 7(a) of that license allows. You accept it by using, copying, changing, or sharing the program.
 
 ## 1. No warranty
 
