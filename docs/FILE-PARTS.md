@@ -13,8 +13,8 @@ Can be on: `ground`.
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
 | `height` | Height | length | `10 m` |
-| `metal` | Made of | `false`: wood or fiberglass (invisible to radio)<br>`true`: metal (included) | `false` |
-| `diameter` | Diameter | length | `50 mm` |
+| `metal` | Made of. Metal is calculated as part of the antenna. Wood and fiberglass are invisible to radio. | `false`: wood or fiberglass<br>`true`: metal | `false` |
+| `diameter` | Diameter. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `50 mm` |
 
 No terminals.
 
@@ -32,17 +32,17 @@ No terminals.
 
 ## boom
 
-Sets the spacing of the elements on it. Drag them along it.
+Sets the spacing of the elements on it.
 
 Can be on: a mast, an anchor point.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
 | `length` | Length | length | `5.4 m` |
-| `heading` | Points toward | angle | `0 deg` |
-| `attach` | Held at | place | `center` |
-| `metal` | Made of | `false`: wood or fiberglass (invisible to radio)<br>`true`: metal (included) | `false` |
-| `diameter` | Diameter | length | `50 mm` |
+| `heading` | Points toward. Compass bearing: 0° is north, 90° is east. | angle | `0 deg` |
+| `attach` | Held at. The point of the boom that sits on the mast. | place | `center` |
+| `metal` | Made of. Metal is calculated as part of the antenna. Wood and fiberglass are invisible to radio. | `false`: wood or fiberglass<br>`true`: metal | `false` |
+| `diameter` | Diameter. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `50 mm` |
 
 No terminals.
 
@@ -55,19 +55,19 @@ Can be on: a boom, a mast, `ground`, an anchor point.
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
 | `length` | Length | length | `0.48 * wavelength` |
-| `fed` | Role | `true`, or the place of the feedpoint | not fed |
+| `fed` | Role. A driven element is connected to the feedline. A parasitic one is a reflector or a director. | `true`, or the place of the feedpoint | not fed |
 | `orientation` | Direction | `across`: horizontal<br>`upright`: vertical | `upright` on the ground, otherwise `across` |
-| `droop` | Arms droop by | angle | `0 deg` |
-| `bend` | Ends | `none`: straight<br>`down`: bent down<br>`up`: bent up<br>`forward`: bent forward<br>`back`: bent back | `none` |
-| `bend length` | Length of each bent end | length | `0.07 * wavelength` |
-| `folded` | Conductors | `false`: one<br>`true`: two (folded dipole) | `false` |
-| `fold spacing` | Distance between the two | length | `50 mm` |
-| `fold diameter` | Diameter of the second one | length | the same |
-| `diameter` | Diameter | length | `25 mm` |
+| `droop` | Arms droop by. 0° is straight. 45° makes an inverted V. | angle | `0 deg` |
+| `bend` | Ends. Bent ends make an element shorter from side to side, as in a Moxon. | `none`: straight<br>`down`: bent down<br>`up`: bent up<br>`forward`: bent forward<br>`back`: bent back | `none` |
+| `bend length` | Bent length. Of each bent end. It is part of the length above, not extra. | length | `0.07 * wavelength` |
+| `folded` | Conductors. Two make a folded dipole, with about four times the impedance. | `false`: one<br>`true`: two (folded) | `false` |
+| `fold spacing` | Spacing. Between the centers of the two conductors, in air. The plastic of ribbon line makes a difference that isn't included. | length | `50 mm` |
+| `fold diameter` | Second diameter. A thicker second conductor raises the impedance, a thinner one lowers it. | length | the same |
+| `diameter` | Diameter. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `25 mm` |
 | `material` | Material | `copper`<br>`aluminum`<br>`steel`: galvanized steel<br>`stainless`: stainless steel<br>`perfect`: lossless | `copper` |
-| `insulation` | Insulation | `none`: bare<br>`thin`: thin (0.4 mm)<br>`pvc`: house wire (0.8 mm) | `none` |
-| `taper` | Tube sections | text | none |
-| `segments` | Segments | number | automatic |
+| `insulation` | Insulation. Makes a wire act a few percent longer. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate. | `none`: bare<br>`thin`<br>`pvc`: house wire | `none` |
+| `taper` | Tube sections. From the center outward: diameter x length, such as 25 mm x 1.8 m, 19 mm x 1.7 m, 12 mm. The last one runs to the tip. | text | one diameter |
+| `segments` | Segments. How many equal pieces the engine divides it into. While this is empty, the app chooses. More are slower: with 2000, a band can take a minute. | number | automatic |
 
 Terminals:
 
@@ -84,17 +84,17 @@ Its ends are given by `from` and `to`, and bends between them by `via`. See FILE
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
-| `set by` | Set by | With `to`: `supports`: where its supports are<br>`length`: wire length (moves the far support)<br>`spacing`: support spacing (moves the far support)<br>Without: `length+slope`: length and slope<br>`length+height`: length and far end height<br>`spacing+height`: ground distance and far end height | the first one |
+| `set by` | Defined by. The values that you give. The others are computed from them, and a support at the far end moves to fit. | With `to`: `supports`: its supports<br>`length`: its length<br>`spacing`: ground distance<br>Without: `length+slope`: length and slope<br>`length+height`: length and height<br>`spacing+height`: distance and height | the first one |
 | `length` | Length | length | `20 m` |
-| `spacing` | Distance over ground | length | `20 m` |
+| `spacing` | Ground distance | length | `20 m` |
 | `end height` | Height of far end | length | `2 m` |
 | `slope` | Slopes down by | angle | `30 deg` |
-| `heading` | Runs toward | angle | `0 deg` |
-| `fed` | Feedpoint | `true`, or the place of the feedpoint | not fed |
-| `diameter` | Wire size | length | `14 AWG` |
+| `heading` | Runs toward. Compass bearing: 0° is north, 90° is east. | angle | `0 deg` |
+| `fed` | Feedpoint. At an end, the feedline is connected to that end. Along the wire, a feedpoint splits it in two. | `true`, or the place of the feedpoint | not fed |
+| `diameter` | Wire size. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `14 AWG` |
 | `material` | Material | `copper`<br>`aluminum`<br>`steel`: galvanized steel<br>`stainless`: stainless steel<br>`perfect`: lossless | `copper` |
-| `insulation` | Insulation | `none`: bare<br>`thin`: thin (0.4 mm)<br>`pvc`: house wire (0.8 mm) | `none` |
-| `segments` | Segments | number | automatic |
+| `insulation` | Insulation. Makes a wire act a few percent longer. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate. | `none`: bare<br>`thin`<br>`pvc`: house wire | `none` |
+| `segments` | Segments. How many equal pieces the engine divides it into. While this is empty, the app chooses. More are slower: with 2000, a band can take a minute. | number | automatic |
 
 Terminals:
 
@@ -114,10 +114,10 @@ Can be on: an element, `ground`, a mast, a wire.
 | `placement` | Placement | `buried`<br>`surface`: on the ground<br>`raised` | `buried` |
 | `depth` | Depth | length | `5 cm` |
 | `droop` | Droop by | angle | `0 deg` |
-| `diameter` | Wire size | length | `14 AWG` |
+| `diameter` | Wire size. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `14 AWG` |
 | `material` | Material | `copper`<br>`aluminum`<br>`steel`: galvanized steel<br>`stainless`: stainless steel<br>`perfect`: lossless | `copper` |
-| `insulation` | Insulation | `none`: bare<br>`thin`: thin (0.4 mm)<br>`pvc`: house wire (0.8 mm) | `none` |
-| `segments` | Segments | number | automatic |
+| `insulation` | Insulation. Makes a wire act a few percent longer. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate. | `none`: bare<br>`thin`<br>`pvc`: house wire | `none` |
+| `segments` | Segments. How many equal pieces the engine divides it into. While this is empty, the app chooses. More are slower: with 2000, a band can take a minute. | number | automatic |
 
 Terminals: `hub`
 
@@ -130,12 +130,12 @@ Can be on: a wire, an element, a mast, an anchor point.
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
 | `length` | Length | length | `0.05 * wavelength` |
-| `heading` | Runs toward | angle | `180 deg` |
+| `heading` | Runs toward. Compass bearing: 0° is north, 90° is east. | angle | `180 deg` |
 | `droop` | Slopes down by | angle | `30 deg` |
-| `diameter` | Wire size | length | `14 AWG` |
+| `diameter` | Wire size. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `14 AWG` |
 | `material` | Material | `copper`<br>`aluminum`<br>`steel`: galvanized steel<br>`stainless`: stainless steel<br>`perfect`: lossless | `copper` |
-| `insulation` | Insulation | `none`: bare<br>`thin`: thin (0.4 mm)<br>`pvc`: house wire (0.8 mm) | `none` |
-| `segments` | Segments | number | automatic |
+| `insulation` | Insulation. Makes a wire act a few percent longer. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate. | `none`: bare<br>`thin`<br>`pvc`: house wire | `none` |
+| `segments` | Segments. How many equal pieces the engine divides it into. While this is empty, the app chooses. More are slower: with 2000, a band can take a minute. | number | automatic |
 
 Terminals: `near`
 
@@ -162,13 +162,13 @@ Can be on: an element, a mast, a wire.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
-| `length` | Rod length | length | `0.05 * wavelength` |
-| `spacing` | Distance between centers | length | `0.006 * wavelength` |
-| `diameter` | Rod diameter | length | `10 mm` |
-| `series` | Series capacitor | capacitance | none |
-| `shunt` | Second capacitor | capacitance | none |
+| `length` | Rod length. From the feedpoint to the strap. A longer rod gives a higher impedance. | length | `0.05 * wavelength` |
+| `spacing` | Spacing. From the center of the rod to the center of what it runs along. | length | `0.006 * wavelength` |
+| `diameter` | Rod diameter. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `10 mm` |
+| `series` | Series capacitor. It cancels the inductance of the rod. A T has one of this size on each side. | capacitance | none |
+| `shunt` | Second capacitor. From the start of the rod to the conductor. It does what a longer rod would. | capacitance | none |
 | `side` | Rod runs | `above`: above it<br>`below`: below it<br>`front`: in front of it<br>`behind`: behind it | `above` |
-| `heading` | Stands off toward | angle | `0 deg` |
+| `heading` | Stands off toward. Compass bearing: 0° is north, 90° is east. | angle | `0 deg` |
 
 Terminals:
 
@@ -178,13 +178,13 @@ Terminals:
 
 ## hairpin, shunt coil, shunt capacitor, shorted stub, open stub
 
-Something across a feedpoint: a hairpin, a coil, a capacitor, or a short piece of cable. It is solved as a circuit.
+A hairpin, coil, capacitor, or short piece of cable across a feedpoint. It is calculated as a circuit, so it doesn't radiate.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
 | `length` | Length | length | `0.03 * wavelength` |
-| `spacing` | Distance between centers | length | `50 mm` |
-| `diameter` | Diameter | length | `6 mm` |
+| `spacing` | Spacing. Between the centers of its two sides. | length | `50 mm` |
+| `diameter` | Diameter. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `6 mm` |
 | `cable` | Type | a cable from the list below | `RG-213` |
 | `inductance` | Inductance | inductance | `1 uH` |
 | `q` | Coil Q | number | `200` |
@@ -194,12 +194,12 @@ Terminals: `across.side1`, `across.side2`
 
 ## L network
 
-A coil and a capacitor that match almost anything at one frequency. It is solved as a circuit.
+A coil and a capacitor that match an antenna at one frequency.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
-| `kind` | Kind | `lowpass`: coil in series, capacitor across<br>`highpass`: capacitor in series, coil across | `lowpass` |
-| `across` | The part across is at | `antenna`: the antenna side (for a high impedance)<br>`line`: the line side (for a low impedance) | `antenna` |
+| `kind` | Kind. Low-pass has the coil in series and the capacitor across. High-pass has the capacitor in series and the coil across. | `lowpass`: low-pass<br>`highpass`: high-pass | `lowpass` |
+| `across` | Part across is on. On the antenna side for a high impedance, and on the radio side for a low one. | `antenna`: antenna side<br>`line`: radio side | `antenna` |
 | `inductance` | Inductance | inductance | `1 uH` |
 | `q` | Coil Q | number | `200` |
 | `capacitance` | Capacitance | capacitance | `100 pF` |
@@ -208,11 +208,11 @@ Terminals: `antenna.hot`, `antenna.return`, `radio.pin`, `radio.shield`
 
 ## tuner
 
-It finds the best match by itself at every frequency, as far as its coil and capacitor go. In the shack, it makes the radio happy but doesn't change the SWR on the feedline.
+Finds the best match at every frequency, as far as its coil and capacitor go.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
-| `place` | Where | `shack`: in the shack<br>`remote`: remote, at the antenna | `shack` |
+| `place` | Where. This only says where it is drawn. Connected between the antenna and the coax, it also lowers the SWR on the coax. | `shack`: in the shack<br>`remote`: at the antenna | `shack` |
 | `inductance` | Largest inductance | inductance | `20 uH` |
 | `capacitance` | Largest capacitance | capacitance | `2000 pF` |
 | `q` | Coil Q | number | `150` |
@@ -224,26 +224,26 @@ Terminals:
 
 ## transformer
 
-A balun or unun. It is solved as a circuit, so changing it needs no new simulation.
+A balun or unun, which changes the impedance by its ratio.
 
 Can be on: an element, a wire, a mast, a boom, an anchor point.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
 | `ratio` | Ratio | `1:1`<br>`2:1`<br>`4:1`<br>`6:1`<br>`9:1`<br>`49:1`<br>`64:1` | `1:1` |
-| `loss` | Loss into a matched load | dB | `0 dB` |
+| `loss` | Loss. Into a matched load. | dB | `0 dB` |
 
 Terminals: `antenna.hot`, `antenna.return`, `radio.pin`, `radio.shield`
 
 ## feedline
 
-The inside is a circuit with loss. The outside of a coax shield is a wire that can radiate.
+Coax or ladder line, with its loss.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
 | `cable` | Type | a cable from the list below | `RG-213` |
 | `length` | Length | length | `20 m` |
-| `outside` | Outside of the shield | `ignore`<br>`include`: include as a wire | `ignore` |
+| `outside` | Outside of shield. The outside of a coax shield can carry current and radiate. Included, it is a wire straight down from the feedpoint. | `ignore`: ignored<br>`include`: included | `ignore` |
 
 Terminals:
 
@@ -252,7 +252,7 @@ Terminals:
 
 ## choke
 
-Stops current on the outside of the coax. Slide it to see what changes.
+Stops current on the outside of coax.
 
 Can be on: a feedline.
 
@@ -264,12 +264,12 @@ No terminals.
 
 ## radio
 
-Where the power goes in. SWR is measured here. An amplifier needs no part of its own: set its power here.
+Where the power goes in, and where SWR is measured.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
-| `power` | Power | power | `100 W` |
-| `impedance` | Reference impedance | resistance | `50 ohm` |
+| `power` | Power. With an amplifier, this is what comes out of it. | power | `100 W` |
+| `impedance` | Reference impedance. SWR is 1 at this impedance. | resistance | `50 ohm` |
 
 Terminals: `antenna.pin`, `antenna.shield`
 

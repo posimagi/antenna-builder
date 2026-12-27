@@ -20,8 +20,10 @@ function keys(e: KeyboardEvent) {
   if (useApp.getState().dialog || useApp.getState().question) return;
   const el = e.target as HTMLElement;
   if (el.closest("[popover]")) return;
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
-  if (!runKey(e, typing) && !typing && e.key === "Escape") { if (useApp.getState().choosing) showDrawing(); else select(null); }
+  // A text field keeps its keys while something is being typed. Otherwise, it only needs those without Ctrl, and so does a list.
+  const text = el.matches("textarea,input:not([type=checkbox],[type=radio])");
+  const field = text && (el.hasAttribute("data-draft") || useApp.getState().gesture) ? "typing" : text || el.tagName === "SELECT" ? "idle" : null;
+  if (!runKey(e, field) && !field && e.key === "Escape") { if (useApp.getState().choosing) showDrawing(); else select(null); }
 }
 
 /** Buttons for a picture that can be made larger. */

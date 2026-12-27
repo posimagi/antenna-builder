@@ -1,9 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { awg, evaluate, format, FormulaError, toInput } from "../src/index.ts";
+import { awg, evaluate, format, FormulaError, placeFrom, placeName, plainUnits, prettyUnits, toInput } from "../src/index.ts";
 
 const len = (s: string, ctx = {}) => evaluate(s, "length", ctx);
 
 describe("field values", () => {
+  it("names places as people do, and stores the short names", () => {
+    for (const [stored, shown] of [["center", "Center"], ["near", "Near end"], ["end1", "End 1"], ["bend 2", "Bend 2"]]) { expect(placeName(stored)).toBe(shown); expect(placeFrom(shown)).toBe(stored); expect(placeFrom(` ${shown.toUpperCase()}`)).toBe(stored); }
+    expect(placeFrom("NEAR")).toBe("near");
+    for (const other of ["3 m", "33%", "0.5 * boom.length", "constructor"]) { expect(placeName(other)).toBeUndefined(); expect(placeFrom(other)).toBe(other); }
+  });
+
+  it("shows units as people write them, and stores them in plain letters", () => {
+    for (const [stored, shown] of [["45 deg", "45°"], ["-2.5 deg", "-2.5°"], ["10 uH", "10 µH"], ["5 kohm", "5 kΩ"], ["450 ohm", "450 Ω"], ["10 deg + 5 deg", "10° + 5°"], ["2 * coil.inductance + 1 uH", "2 * coil.inductance + 1 µH"], ["10.2 m", "10.2 m"], ["#14", "#14"], ["33' 6\"", "33' 6\""]]) {
+      expect(prettyUnits(stored)).toBe(shown); expect(plainUnits(shown)).toBe(stored);
+    }
+    for (const [typed, stored] of [["45 °", "45 deg"], ["10µH", "10uH"], ["10 μH", "10 uH"], ["5kΩ", "5 kohm"], ["50Ω", "50 ohm"], ["(10 + 5)°", "(10 + 5) deg"]]) expect(plainUnits(typed)).toBe(stored);
+    expect(evaluate(plainUnits("5kΩ"), "resistance")).toBeCloseTo(5000); expect(evaluate(plainUnits("(10 + 35)°"), "angle")).toBeCloseTo(Math.PI / 4);
+  });
+
   it.each([
     ["10.2 m", 10.2], ["33' 6\"", 10.2108], ["33 ft 6 in", 10.2108], ["33' 6 1/2\"", 10.2235], ["1/2 in", 0.0127], ["1 1/4 in", 0.03175], ["5' 3/8\"", 1.533525],
     ["#14", awg(14)], ["14 AWG", awg(14)], ["25 mm", 0.025], ["10", 10], ["2 m + 10 cm", 2.1], ["2 * (3 m - 1 m)", 4], ["-5 cm", -0.05],

@@ -3,7 +3,7 @@ import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { findNec5 } from "../../../packages/engines/src/index.ts";
-import { bandOf, DESIGNS } from "../../../packages/parts/src/index.ts";
+import { bandOf, DESIGNS, PARTS } from "../../../packages/parts/src/index.ts";
 import { expect, launch, shot, test } from "./launch.ts";
 
 /** Picks something from the menu bar. */
@@ -233,6 +233,7 @@ test("the parts list fits above the settings without scrolling, and neither cove
   const look = () => page.evaluate(() => {
     const parts = document.querySelector(".groups")!, a = document.querySelector(".palette")!.getBoundingClientRect(), b = document.querySelector(".inspector")!.getBoundingClientRect(), c = document.querySelector(".blocks")!.getBoundingClientRect();
     const cut = [...parts.querySelectorAll<HTMLElement>(".part")].filter((x) => x.scrollWidth > x.clientWidth).map((x) => x.textContent);
+    cut.push(...[...document.querySelectorAll("h2")].filter((h) => h.getClientRects().length && h.scrollWidth > h.clientWidth).map((h) => h.textContent));
     return { hidden: parts.scrollHeight - parts.clientHeight, cut, apart: b.top - a.bottom, left: Math.abs(a.left - b.left), beside: c.left - Math.max(a.right, b.right), settings: b.height / (a.height + b.height) };
   });
   const usual = await look();
@@ -445,10 +446,10 @@ test("settings are checked as they are typed, take formulas, and change with the
   await expect(page.locator(".trim [role=status]")).toContainText("Set to", { timeout: 30_000 });
   await settled(page);
   expect(await number(page, "SWR")).toBeLessThan(longer);
-  const target = page.getByLabel("Trim for, in MHz"), quick = page.getByRole("group", { name: "Frequencies to trim for" });
+  const target = page.getByLabel("Trim for", { exact: true }), quick = page.getByRole("group", { name: "Frequencies to trim for" });
   await expect(quick.getByRole("button")).toHaveText([/CW\/digital.*14\.075/, /Mid-band.*14\.175/, /Voice.*14\.250/]);
   await quick.getByRole("button", { name: /CW/ }).click();
-  await expect(target).toHaveValue("14.075");
+  await expect(target).toHaveValue("14.075 MHz");
   await settled(page);
   await expect(page.locator(".results h2")).toContainText("14.075");
   await page.getByRole("button", { name: /Trim length.*14\.075/ }).click();
@@ -459,14 +460,95 @@ test("settings are checked as they are typed, take formulas, and change with the
   await expect(page.locator(".trim .wrong")).toContainText("14.000 to 14.350");
   await expect(page.getByRole("button", { name: /Trim length/ })).toBeDisabled();
   await target.fill("14060"); await target.press("Enter");
-  await expect(target).toHaveValue("14.060");
+  await expect(target).toHaveValue("14.060 MHz");
   await length.fill("33 ft 6 in");
   await length.press("Enter");
-  await expect(page.locator(".trim [role=status]")).toHaveCount(0);
+  await expect(page.locator(".trim [role=status]")).toBeEmpty();
   await expect(page.locator(".comes-to").first()).toContainText("10.2");
   await pick(page, "Config", "Feet");
   await settled(page);
   await shot(page, "feet");
+});
+
+test("every setting of every part is on one line, with its explanation in a tooltip", async ({ page }) => {
+  await open(page, "Yagi"); await settled(page);
+  const side = page.getByRole("region", { name: "Selected part" });
+  const look = () => side.evaluate((el) => {
+    const out: string[] = [], pen = document.createElement("canvas").getContext("2d")!;
+    for (const f of el.querySelectorAll(".field")) {
+      const l = f.querySelector("label")!, c = f.querySelector<HTMLElement>(":scope > :is(input,select,output), .combo > input")!, a = l.getBoundingClientRect(), b = c.getBoundingClientRect(), s = getComputedStyle(c);
+      if (a.height > 22) out.push(`${l.textContent} takes two lines`);
+      if (Math.abs(a.top + a.height / 2 - b.top - b.height / 2) > 4) out.push(`${l.textContent} isn't beside its value`);
+      pen.font = `${s.fontSize} ${s.fontFamily}`;
+      const text = c instanceof HTMLSelectElement ? c.selectedOptions[0].text : c instanceof HTMLInputElement ? c.value : "";
+      if (pen.measureText(text).width + (c instanceof HTMLSelectElement ? 30 : 16) > b.width) out.push(`${l.textContent} is cut off: ${text}`);
+      if (l.title !== c.title) out.push(`${l.textContent} has two explanations`);
+    }
+    return [...out, ...[...el.querySelectorAll(".help")].filter((x) => x.textContent && !x.closest(".trim")).map((x) => `visible: ${x.textContent}`)];
+  });
+  for (const units of ["Metric", "Feet"]) {
+    await pick(page, "Config", units);
+    for (const p of PARTS) {
+      await page.locator(".palette").getByRole("button", { name: p.label, exact: true }).click();
+      expect.soft(await look(), `${p.label}, ${units}`).toEqual([]);
+      if (p.id !== "radio") await expect(side.getByRole("button", { name: "Duplicate" })).toBeEnabled();
+      await page.keyboard.press("Control+z");
+    }
+  }
+});
+
+test("the keyboard goes from a part to its settings and back, and Esc takes back what was typed", async ({ app, page }) => {
+  await open(page, "Yagi"); await settled(page);
+  const driven = page.locator('.bar[data-block="driven"]'), side = page.getByRole("region", { name: "Selected part" }), length = side.getByLabel("Length", { exact: true }), name = side.getByLabel("Name", { exact: true });
+  await driven.focus(); await page.keyboard.press("Enter"); await expect(name).toBeVisible(); await expect(driven).toBeFocused();
+  await page.keyboard.press("Enter"); await expect(length).toBeFocused();
+  const was = await length.inputValue(), readable = page.locator(".tip-box:popover-open");
+  await length.fill("9"); await expect(driven).toHaveAttribute("aria-label", /9\.00 m/);
+  await page.keyboard.press("Escape"); await expect(length).toHaveValue(was); await expect(length).toBeFocused(); await expect(driven).not.toHaveAttribute("aria-label", /9\.00 m/);
+  await page.keyboard.press("Escape"); await expect(driven).toBeFocused();
+  await expect(name).toBeVisible(); // still selected
+
+  // Explanations come up for the keyboard, and the mouse has its own.
+  await side.getByLabel("Arms droop by").click(); await page.waitForTimeout(200); await expect(readable).toHaveCount(0);
+  await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Tab"); await expect(readable).toHaveText("0° is straight. 45° makes an inverted V.");
+  await expect(side.getByLabel("Arms droop by")).toHaveValue("0°"); await side.getByLabel("Arms droop by").fill("2.5 °"); await page.keyboard.press("Enter"); await expect(side.getByLabel("Arms droop by")).toHaveValue("2.5°");
+
+  // The usual name turns faint where it can be typed over, and comes back when a name of one's own is deleted.
+  const shade = (of: typeof name) => of.evaluate((e) => getComputedStyle(e, "::placeholder").color), ink = await name.evaluate((e) => getComputedStyle(e).color);
+  await expect(name).toHaveValue(""); await expect(name).toHaveAttribute("placeholder", "Driven element"); expect(await shade(name)).toBe(ink);
+  await name.focus(); expect(await shade(name)).not.toBe(ink);
+  await page.keyboard.type("Radiator"); await expect(name).toHaveValue("Radiator"); await expect(page.locator(".diagram")).toContainText("Radiator");
+  await name.press("Control+a"); await name.press("Delete"); await expect(name).toHaveValue(""); expect(await shade(name)).not.toBe(ink); await expect(side.locator(".about")).toHaveCount(0);
+  await expect(page.locator(".diagram")).not.toContainText("Radiator"); await expect(page.locator(".diagram")).toContainText("Driven element");
+  await length.focus(); expect(await shade(name)).toBe(ink); await expect(name).toHaveAttribute("placeholder", "Driven element");
+  await name.fill("Radiator"); await name.press("Enter"); await expect(side.locator(".about")).toHaveText("Driven element"); // what it is, when its name doesn't say so
+  await name.fill("Rod"); await name.press("Escape"); await expect(name).toHaveValue("Radiator");
+  for (const x of [name, page.getByLabel("Project name")]) { await page.mouse.move(700, 500); await expect(x).toHaveCSS("border-top-color", await length.evaluate((e) => getComputedStyle(e).borderTopColor)); } // a box shows that it can be changed
+  const title = page.getByLabel("Project name"), before = await title.inputValue();
+  await title.fill("Something else"); await title.press("Escape"); await expect(title).toHaveValue(before);
+  await title.fill(""); await expect(title).toHaveAttribute("placeholder", "Untitled antenna"); await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle())).toContain("Untitled antenna"); await title.press("Escape"); await expect(title).toHaveValue(before);
+
+  // The usual places are all there, whatever the field says now.
+  const place = side.getByLabel("Position on it", { exact: true }), list = side.getByLabel("Usual places for position on it");
+  await expect(list.locator("option:not([hidden])")).toHaveText(["Start", "Center", "End"]);
+  const edges = async (l: typeof place) => { const b = (await l.boundingBox())!; return { left: b.x, right: b.x + b.width }; };
+  const whole = await edges(length), wide = await edges(list), typed = await edges(place);
+  expect(wide).toEqual(whole); expect(typed.left).toBe(whole.left); expect(whole.right - typed.right).toBeGreaterThanOrEqual(24); // it opens below the whole field, from an arrow that can be hit
+  const at = await place.inputValue();
+  await list.selectOption("End"); await expect(place).toHaveValue("End"); await page.keyboard.press("Control+z"); await expect(place).toHaveValue(at); // taken back from the list itself
+  await length.fill("9"); await length.press("Enter"); await expect(length).toHaveValue("9 m"); await length.press("Control+z"); await expect(length).toHaveValue(was); // and from a field, once it is applied
+  await length.fill("8"); await length.press("Delete"); await expect(driven).toBeVisible(); // these keys belong to the field
+});
+
+test("a selected line says what it connects, and an open connector says so once", async ({ page }) => {
+  await open(page, "Yagi"); await settled(page);
+  const lines = await page.locator(".wire").count();
+  await page.locator(".wire.coax .hit").last().click({ force: true });
+  const side = page.getByRole("region", { name: "Selected line" });
+  await expect(side.locator("output")).toHaveText(["Coax, radio end", "Radio, antenna jack"]); await shot(page, "line");
+  await side.getByRole("button", { name: "Delete" }).click(); await expect(page.locator(".wire")).toHaveCount(lines - 1);
+  await block(page, "coax").click();
+  await expect(page.locator(".connections em")).toHaveText(["open"]); await shot(page, "coax-open");
 });
 
 test("a good SWR and a high radiated share are green, and easy to read in both themes", async ({ page }) => {
@@ -595,7 +677,7 @@ test("a coax plugs into a radio as a whole, or splits to the two sides of an ant
   await settled(page);
   await block(page, "coax").click();
   const panel = page.locator(".connections");
-  await expect(panel).toContainText("pin and shield"); await expect(panel).toContainText("Dipole, arm 1"); await expect(panel).toContainText("Dipole, arm 2");
+  await expect(panel).toContainText("Pin and shield"); await expect(panel).toContainText("Dipole, arm 1"); await expect(panel).toContainText("Dipole, arm 2");
   await panel.getByRole("button", { name: "Disconnect Radio end" }).click();
   await expect(page.locator(".wire.coax")).toHaveCount(0);
   await panel.getByLabel("Connect Radio end to").selectOption({ label: "Radio, antenna jack" });
@@ -643,7 +725,7 @@ test("wires bend, close into loops, and connect to what they meet", async ({ pag
 
   await side.getByLabel("Feedpoint").selectOption({ label: "Along the wire" }); // the balun is still at its start
   await side.getByLabel("Far end", { exact: true }).selectOption({ label: "Nothing (free end)" });
-  await side.getByLabel("Far end", { exact: true }).selectOption({ label: "Its own start (a closed loop)" });
+  await side.getByLabel("Far end", { exact: true }).selectOption({ label: "Its start (closed loop)" });
   await expect(side.getByLabel("At the start")).toHaveValue("true");
 
   await open(page, "T vertical");

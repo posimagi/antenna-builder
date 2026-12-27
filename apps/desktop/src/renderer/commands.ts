@@ -74,13 +74,13 @@ export const shown = (keys: string) => (mac ? keys.replace("Alt+F4", "Ctrl+Q").r
 const pressed = (e: KeyboardEvent) => { const k = e.key === "+" ? "Plus" : e.key === "-" ? "Minus" : e.key.length === 1 ? e.key.toUpperCase() : e.key; return e.ctrlKey || e.metaKey ? `Ctrl+${e.shiftKey ? "Shift+" : ""}${k}` : k; };
 const all = MENUS.flatMap((m) => m.sections.flatMap((s) => s.items));
 
-/** Runs the command that belongs to a key, if there is one. */
-export function runKey(e: KeyboardEvent, typing: boolean): boolean {
+/** Runs the command that belongs to a key, if there is one. In a field that is idle, only keys with Ctrl count, and while typing only the commands meant for that. */
+export function runKey(e: KeyboardEvent, field: "typing" | "idle" | null): boolean {
   if (e.altKey) return false;
-  const keys = pressed(e), c = all.find((x) => (x.keys === keys || x.also?.includes(keys)) && (x.always || !typing));
+  const keys = pressed(e), c = all.find((x) => (x.keys === keys || x.also?.includes(keys)) && (x.always || !field || (field === "idle" && (e.ctrlKey || e.metaKey))));
   if (!c) return false;
   e.preventDefault();
-  if (typing && !c.aside) (e.target as HTMLElement).blur(); // applies what was typed
+  if (field === "typing" && !c.aside) (e.target as HTMLElement).blur(); // applies what was typed
   if (!c.off?.(useApp.getState())) c.run();
   return true;
 }

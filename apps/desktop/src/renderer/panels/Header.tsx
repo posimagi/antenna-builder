@@ -1,5 +1,5 @@
 import { type ReactNode, useRef, useState } from "react";
-import type { Project } from "@app/core";
+import { type Project, UNTITLED } from "@app/core";
 import { bandMenu, bandOf, groundOf, SOILS } from "@app/parts";
 import { beginGesture, edit, endGesture, isUnsaved, setBand, useApp } from "../store.ts";
 import { swrText } from "../diagram/Diagram.tsx";
@@ -74,7 +74,8 @@ export function Header() {
       <h1 className="sr">{APP_NAME}</h1>
       <div className="row">
         <MenuBar />
-        <input className="title" aria-label="Project name" maxLength={200} value={s.project.name} onFocus={() => beginGesture(false)} onBlur={() => endGesture()} onChange={(e) => edit((p) => ({ ...p, name: e.target.value }))} />
+        <input className="title" aria-label="Project name" maxLength={200} title="Rename this antenna" placeholder={UNTITLED} value={s.project.name === UNTITLED ? "" : s.project.name} onBlur={() => endGesture()} onChange={(e) => { const name = e.target.value.trim() ? e.target.value : UNTITLED; beginGesture(false); edit((p) => ({ ...p, name })); }}
+          onKeyDown={(e) => { if (e.key === "Enter") endGesture(); if (e.key === "Escape") endGesture(false); }} />
         {unsaved && <span className="unsaved" title="Save with Ctrl+S">• not saved</span>}
         <span className="grow" />
         <Engines />

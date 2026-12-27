@@ -425,7 +425,7 @@ class Compiler {
     if (isUpright(b) || propText(b, "bend") === "none") return 0;
     const n = this.val(b, "bendLength");
     if (n < length / 2 - this.slot / 2) return n;
-    this.issue("error", "bad-value", `${this.name(b.id)}, length of each bent end: Both together have to be shorter than the element.`, { block: b.id, prop: "bendLength" });
+    this.issue("error", "bad-value", `${this.name(b.id)}, bent length: Both ends together have to be shorter than the element.`, { block: b.id, prop: "bendLength" });
     return length / 4;
   }
 

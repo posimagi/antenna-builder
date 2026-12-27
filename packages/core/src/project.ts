@@ -42,8 +42,11 @@ const SiteSchema = z.object({ soil: z.string().default("average"), er: z.number(
 /** How finely conductors are divided, where the usual isn't wanted. See `Detail` in mesh.ts. */
 const DetailSchema = z.object({ segments: z.number().int().min(10).max(200).optional(), tips: z.boolean().optional(), feeds: z.boolean().optional() });
 
+/** The name of an antenna that has none of its own. */
+export const UNTITLED = "Untitled antenna";
+
 export const ProjectSchema = z.object({
-  name: z.string().max(200).default("Untitled antenna"),
+  name: z.string().max(200).default(UNTITLED),
   blocks: z.array(BlockSchema).max(2000),
   /** Pairs of terminals, such as `coax.antenna.pin` and `driven.arm1`. */
   wires: z.array(z.tuple([z.string(), z.string()])).default([]),
@@ -64,7 +67,7 @@ export type Project = z.infer<typeof ProjectSchema>;
 export class ProjectFileError extends Error {}
 
 export const emptyProject = (): Project => ({
-  name: "Untitled antenna", blocks: [], wires: [], site: { soil: "average" }, bands: ["20m"],
+  name: UNTITLED, blocks: [], wires: [], site: { soil: "average" }, bands: ["20m"],
 });
 
 export const findBlock = (p: Project, id: string) => p.blocks.find((b) => b.id === id);

@@ -1,23 +1,32 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  bareUnit, type Block, cableAt, canConnect, compile, conducts, connect, endIds, format, isDriven, isLoop, isUpright, type Kind, type Mount, plugOf, type Project, propSpec, type PropSpec, propText,
-  setByOf, shownTerminals, SPECS, type Terminal, terminalsOf, tiesOf, toInput, updateBlock, wireInputs, wireSetBy,
+  bareUnit, type Block, blockNames, cableAt, canConnect, compile, conducts, connect, endIds, format, isDriven, isLoop, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
+  propText, setByOf, shownTerminals, SPECS, type Terminal, terminalsOf, tiesOf, toInput, updateBlock, wireInputs, wireSetBy,
 } from "@app/core";
 import { bandOf, CABLES, cableOf, designMHz, frequencyIn, groundOf, middleOf, sectionsOf } from "@app/parts";
 import { mhz } from "../charts/scale.ts";
+import { shown } from "../commands.ts";
 import { deleteSelection, duplicateSelection, niceStep, swrText } from "../diagram/Diagram.tsx";
 import { match, trim } from "../solver.ts";
 import { beginGesture, edit, endGesture, setFocus, units, useApp } from "../store.ts";
 
 /** What is wrong with a project after a change to one field, if that field is to blame. */
-function complaint(p: Project, block: string, prop: string): string | null {
+function complaint(p: Project, block: string, ...props: string[]): string | null {
   const c = compile(p, { ground: groundOf(p), designMHz: designMHz(p), units: units() });
-  const i = c.issues.find((x) => x.code === "bad-value" && x.block === block && x.prop === prop);
+  const i = c.issues.find((x) => x.code === "bad-value" && x.block === block && props.includes(x.prop ?? ""));
   return i ? i.message.slice(i.message.indexOf(": ") + 2) : null;
 }
 
 /** A plain number gets the unit people see in the field, so that a file never depends on a setting. */
 const withUnit = (text: string, kind: Kind) => (/^\s*-?(\d+\.?\d*|\.\d+)\s*$/.test(text) ? text.trim() + bareUnit(kind, units()).suffix : text.trim());
+
+/** Goes from the settings of a part back to the part in the drawing. */
+function leave(e: React.KeyboardEvent, id: string) {
+  const part = document.querySelector<SVGElement>(`.diagram [data-block="${CSS.escape(id)}"][tabindex]`);
+  if (!part) return;
+  e.stopPropagation();
+  part.focus();
+}
 
 /**
  * A text field that applies what is typed after a short pause, as long as it makes sense. What doesn't stays in the field with
@@ -28,11 +37,11 @@ function Field({ label, value, kind, help, computed, step, put, check, places, e
   put: (p: Project, text: string) => Project; check: (p: Project) => string | null;
 }) {
   const [draft, setDraft] = useState<string | null>(null), [error, setError] = useState<string | null>(null), timer = useRef(0), id = useId();
-  const system = useApp((s) => s.settings.units), text = draft ?? value;
+  const system = useApp((s) => s.settings.units), text = draft ?? (kind === "text" ? value : (kind === "place" ? placeName(value) : undefined) ?? prettyUnits(value));
   const real: Kind = kind === "place" ? "length" : kind === "text" ? "number" : kind;
   const apply = (t: string) => {
     clearTimeout(timer.current);
-    const full = kind === "text" ? t : withUnit(t, real);
+    const full = kind === "text" ? t : withUnit(plainUnits(kind === "place" ? placeFrom(t) : t), real);
     if (full === value) { setError(null); return true; }
     const next = put(useApp.getState().project, full), bad = check(next);
     setError(bad);
@@ -48,24 +57,27 @@ function Field({ label, value, kind, help, computed, step, put, check, places, e
   const own = system === "metric" ? /^\s*-?[\d.]+\s*(mm|cm|m)\s*$/ : /^\s*-?[\d.\s/'"-]+(ft|in|'|")[\d.\s/'"-]*(in|")?\s*$/;
   const plain = /^\s*-?[\d.]+\s*[^\d\s*+/()-]*\s*$/.test(value) && real !== "length" ? true : own.test(value);
   const shows = kind !== "place" && kind !== "text" && computed !== undefined && !plain ? format(computed, real, system) : null;
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <input id={id} value={text} placeholder={empty} spellCheck={false} autoComplete="off" aria-invalid={!!error} aria-describedby={error || help ? `${id}h` : undefined} list={places ? `${id}l` : undefined}
+  const input = (
+      <input id={id} value={text} placeholder={empty} title={help} data-draft={draft === null ? undefined : ""} spellCheck={false} autoComplete="off" aria-invalid={!!error} aria-describedby={error ? `${id}h` : undefined}
         onChange={(e) => { const t = e.target.value; setDraft(t); clearTimeout(timer.current); timer.current = window.setTimeout(() => latest.current(t), 350); }}
         onBlur={() => { if (draft !== null && apply(draft)) setDraft(null); endGesture(); }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && draft !== null && apply(draft)) { setDraft(null); endGesture(); }
-          if (e.key === "Escape") { clearTimeout(timer.current); setDraft(null); setError(null); endGesture(false); e.stopPropagation(); }
+          if (e.key === "Escape" && (draft !== null || useApp.getState().gesture)) { clearTimeout(timer.current); setDraft(null); setError(null); endGesture(false); e.stopPropagation(); }
           if ((e.key === "ArrowUp" || e.key === "ArrowDown") && computed !== undefined && step && !places) {
             e.preventDefault();
             const v = Math.round(computed / step + (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1)) * step;
             if (apply(toInput(v, real, system))) setDraft(null);
           }
         }} />
-      {places && <datalist id={`${id}l`}>{places.map((p) => <option key={p} value={p} />)}</datalist>}
+  );
+  return (
+    <div className={`field${kind === "text" ? " roomy" : ""}`}>
+      <label htmlFor={id} title={help}>{label}</label>
+      {places?.length ? <span className="combo">{input}<select aria-label={`Usual places for ${label.toLowerCase()}`} title="Usual places" value={places.includes(value) ? value : ""}
+        onChange={(e) => { if (apply(e.target.value)) setDraft(null); endGesture(); }}>{!places.includes(value) && <option value="" hidden />}{places.map((p) => <option key={p} value={p}>{placeName(p) ?? p}</option>)}</select></span> : input}
       {shows && !error && <span className="comes-to">= {shows}</span>}
-      {error ? <p id={`${id}h`} className="wrong">{error}</p> : help ? <p id={`${id}h`} className="help">{help}</p> : null}
+      {error && <p id={`${id}h`} role="alert" className="wrong">{error}</p>}
     </div>
   );
 }
@@ -73,21 +85,29 @@ function Field({ label, value, kind, help, computed, step, put, check, places, e
 function Choice({ label, value, options, onPick, help }: { label: string; value: string; options: [string, string][]; onPick: (v: string) => void; help?: string }) {
   const id = useId();
   return (
-    <div className={`field${options.some(([, l]) => l.length > 15) ? " wide" : ""}`}><label htmlFor={id}>{label}</label>
-      <select id={id} value={value} onChange={(e) => onPick(e.target.value)}>{!options.some(([v]) => v === value) && <option value={value}>{value || "–"}</option>}{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-      {help && <p className="help">{help}</p>}
+    <div className="field pick-one"><label htmlFor={id} title={help}>{label}</label>
+      <select id={id} value={value} title={help} onChange={(e) => onPick(e.target.value)}>{!options.some(([v]) => v === value) && <option value={value}>{value || "–"}</option>}{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
     </div>
   );
 }
 
+/** A value that follows from others, and can't be typed. */
+function Computed({ label, value, from }: { label: string; value: string; from: string }) {
+  const id = useId();
+  return <div className="field"><label htmlFor={id} title={from}>{label}</label><output id={id} title={from} aria-live="off">{value}</output></div>;
+}
+
 /** Places with a name on something that carries other parts. */
-const placesOn = (host: Block): string[] => (host.type === "mast" || host.type === "anchor" ? ["top", "base"] : host.type === "feedline" ? [] : host.type === "boom" ? ["start", "center", "end"] : [endIds(host)[0], "center", endIds(host)[1]]);
+const placesOn = (host: Block): string[] => (host.type === "mast" || host.type === "anchor" ? ["top", "base"] : host.type === "feedline" ? [] : host.type === "boom" ? ["start", "center", "end"]
+  : [endIds(host)[0], "center", ...(host.via ?? []).map((_, i) => `bend ${i + 1}`), endIds(host)[1]]);
+/** The usual ones for a setting of a part itself. A third of the way is where an off-center-fed dipole has its feedpoint. */
+const placesFor = (b: Block): string[] => (b.type === "boom" ? ["start", "center", "end"] : b.type === "wire" ? ["center", "33%"] : isUpright(b) ? ["base", "center", "33%"] : ["center", "33%", "end1", "end2"]);
 
 function Prop({ b, s }: { b: Block; s: PropSpec }) {
   const values = useApp((st) => st.compiled.values), set = (v: unknown) => edit((p) => updateBlock(p, b.id, { [s.key]: v }));
   if (s.kind === "flag") return <Choice label={s.label} value={propText(b, s.key)} options={s.choices!} onPick={(v) => set(v === "true")} help={s.help} />;
   if (s.kind === "choice") {
-    if (s.key === "setBy") return <Choice label={s.label} value={setByOf(b)} options={wireSetBy(b)} onPick={(v) => edit((p) => freeze(p, b, v, values))} />;
+    if (s.key === "setBy") return <Choice label={s.label} value={setByOf(b)} options={wireSetBy(b)} onPick={(v) => edit((p) => freeze(p, b, v, values))} help={s.help} />;
     if (s.key === "cable") return <Choice label={s.label} value={propText(b, s.key)} options={CABLES.map((c) => [c.id, c.label])} onPick={(v) => edit((p) => updateBlock(p, b.id, { cable: v, ...(cableOf(v).coax || b.type !== "feedline" ? {} : { outside: "ignore" }) }))} />;
     if (s.key === "outside" && !cableOf(propText(b, "cable")).coax) return null;
     const value = s.key === "orientation" ? (isUpright(b) ? "upright" : "across") : propText(b, s.key);
@@ -98,15 +118,15 @@ function Prop({ b, s }: { b: Block; s: PropSpec }) {
   const v = values[`${b.id}.${s.key}`];
   if (b.type === "wire" && ["length", "spacing", "endHeight", "slope"].includes(s.key) && !wireInputs(b).includes(s.key)) {
     if (b.via?.length && s.key !== "length") return null; // it doesn't run straight, so the others say little
-    return <div className="field"><label>{s.label}</label><output title="Worked out from the other values">{format(v ?? NaN, s.kind as Kind, units())}, worked out</output></div>;
+    return <Computed label={s.label} value={format(v ?? NaN, s.kind as Kind, units())} from="Computed from the other values" />;
   }
   const step = s.whole ? 1 : s.kind === "length" && v ? niceStep(v, units()) : s.kind === "angle" ? Math.PI / 180 : undefined;
   const place = s.kind === "place";
   return <Field label={s.label} kind={s.kind as Kind | "place" | "text"} value={propText(b, s.key) || (place && s.key === "feed" ? (b.type === "element" && b.orientation === "upright" ? "base" : "center") : "")} help={s.help} empty={s.empty} computed={v} step={step}
-    places={place ? ["center", ...(b.type === "element" ? ["base"] : []), "33%"] : undefined} put={(p, t) => updateBlock(p, b.id, { [s.key]: t || undefined })} check={(p) => complaint(p, b.id, s.key)} />;
+    places={place ? placesFor(b) : undefined} put={(p, t) => updateBlock(p, b.id, { [s.key]: t || undefined })} check={(p) => complaint(p, b.id, s.key)} />;
 }
 
-/** Changing which values are fixed keeps the shape: what was worked out becomes what is typed. */
+/** Changing which values are fixed keeps the shape: what was computed becomes what is typed. */
 function freeze(p: Project, b: Block, setBy: string, values: Record<string, number>): Project {
   const next = { ...b, setBy }, patch: Record<string, unknown> = { setBy };
   const kinds: Record<string, Kind> = { length: "length", spacing: "length", endHeight: "length", slope: "angle" };
@@ -124,7 +144,7 @@ function putMount(p: Project, id: string, key: string, m: Mount | undefined, mor
 }
 
 function MountFields({ b, which, label }: { b: Block; which: string; label: string }) {
-  const project = useApp((s) => s.project), names = useApp((s) => s.compiled.names), along = useApp((s) => s.compiled.along[b.id]);
+  const project = useApp((s) => s.project), names = useApp((s) => s.compiled.names), along = useApp((s) => s.compiled.along[b.id]), place = useApp((s) => s.compiled.places[b.id]);
   const m = mountAt(b, which), spec = SPECS[b.type], hosts = project.blocks.filter((x) => x.id !== b.id && spec.mountsOn.includes(x.type));
   const host = project.blocks.find((x) => x.id === m?.on), ground = m?.on === "ground", loop = which === "to" && isLoop(b), wire = b.type === "wire";
   const pick = (on: string) => edit((p) => {
@@ -136,19 +156,20 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
   });
   const change = (patch: Partial<Mount>) => (p: Project) => { const q = p.blocks.find((x) => x.id === b.id)!; return putMount(p, b.id, which, JSON.parse(JSON.stringify({ ...mountAt(q, which), ...patch })) as Mount); };
   const offset = (i: number, t: string) => { const o = [...(m?.offset ?? ["0 m", "0 m", "0 m"])] as [string, string, string]; o[i] = t || "0 m"; return change({ offset: o }); };
-  const bad = (p: Project) => { const c = compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues.find((i) => i.code === "bad-value" && i.block === b.id && (i.prop === which || i.prop === "turn")); return c ? c.message.slice(c.message.indexOf(": ") + 2) : null; };
+  const bad = (p: Project) => complaint(p, b.id, which, "turn");
   const turns = which === "mount" && b.type === "element" && !!host && !isUpright(b), canBond = !!host && !loop && conducts(host) && conducts(b);
   const options: [string, string][] = [["", which === "to" ? "Nothing (free end)" : which.startsWith("via") ? "Remove this bend" : "Nothing yet"], ...(spec.mountsOn.includes("ground") ? [["ground", "The ground"] as [string, string]] : []),
-    ...(which === "to" && ((b.via?.length ?? 0) > 1 || loop) ? [[b.id, "Its own start (a closed loop)"] as [string, string]] : []), ...hosts.map((h): [string, string] => [h.id, names[h.id] ?? h.id])];
+    ...(which === "to" && ((b.via?.length ?? 0) > 1 || loop) ? [[b.id, "Its start (closed loop)"] as [string, string]] : []), ...hosts.map((h): [string, string] => [h.id, names[h.id] ?? h.id])];
   return (
     <>
       <Choice label={label} value={m?.on ?? ""} onPick={pick} options={options} />
-      {host && !loop && <Field label={host.type === "feedline" ? "Distance from antenna end" : "Position on it"} kind="place" value={m?.at ?? ""} computed={which === "mount" ? along : undefined} places={placesOn(host)} put={(p, t) => change({ at: t || undefined })(p)} check={bad} />}
+      {host && !loop && <Field label={host.type === "feedline" ? "From antenna end" : "Position on it"} help={host.type === "feedline" ? "Distance along the coax from its antenna end." : "A place such as its center, a distance along it, or a percentage."} kind="place" value={m?.at ?? ""} computed={which === "mount" ? along : undefined} places={placesOn(host)} put={(p, t) => change({ at: t || undefined })(p)} check={bad} />}
       {canBond && <Choice label="Electrically" value={String(m?.bonded === true)} options={[["true", "Connected to it"], ["false", "Insulated from it"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
       {loop && <Choice label="At the start" value={String(m?.bonded === true)} options={[["false", "Open, as a feedpoint"], ["true", "Joined"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
-      {turns && <Field label={host!.type === "boom" ? "Rolled by" : "Broadside toward"} kind="angle" value={m?.turn ?? "0 deg"} put={(p, t) => change({ turn: t || undefined })(p)} check={bad} help={host!.type === "boom" ? "90° makes it vertical." : "Compass bearing: 0° is north, 90° is east."} />}
+      {turns && <Field label={host!.type === "boom" ? "Rolled by" : "Broadside toward"} kind="angle" value={m?.turn ?? "0 deg"} put={(p, t) => change({ turn: t || undefined })(p)} check={bad} help={host!.type === "boom" ? "Turns it about the boom. 90° makes it vertical." : "Compass bearing: 0° is north, 90° is east."} />}
       {ground && (b.type === "element" ? ["North", "West", "Height of base"] : wire ? ["North", "West", "Height"] : ["North", "West"]).map((l, i) => (
         <Field key={l} label={l} kind="length" value={m?.offset?.[i] ?? "0 m"} put={(p, t) => offset(i, t)(p)} check={bad} />))}
+      {which === "mount" && host && place && <Computed label="Height" value={format(place[2], "length", units())} from="Above the ground, computed from what it is mounted on" />}
     </>
   );
 }
@@ -165,24 +186,32 @@ function Bends({ b }: { b: Block }) {
     <div className="actions"><button onClick={add} disabled={(b.via?.length ?? 0) >= 40}>Add a bend</button></div></>;
 }
 
+/** What people call a terminal, such as “Balun, hot, antenna side”, and a whole connector, such as “Balun, antenna side”. */
+function terminalNames(project: Project, names: Record<string, string>) {
+  const named = (q: Block) => names[q.id] ?? q.id, find = (ref: string) => { const q = project.blocks.find((x) => ref.startsWith(`${x.id}.`)); return { q, t: q && terminalsOf(q, project).find((x) => x.ref === ref) }; };
+  return {
+    label: (ref: string) => { const { q, t } = find(ref); return q && t ? `${named(q)}, ${t.spec.label.toLowerCase()}` : ref; },
+    plugLabel: (ref: string) => { const { q, t } = find(`${ref}.pin`), arm = find(ref.replace(/feedpoint$/, "arm1")), s = t ?? arm.t, on = q ?? arm.q; return on && s ? `${named(on)}, ${s.spec.plug!.label.toLowerCase()}` : ref; },
+  };
+}
+const capital = (t: string) => t[0].toUpperCase() + t.slice(1);
+
 /** Every connector with its two terminals, and every single terminal, with what each is connected to. */
 function Connections({ b }: { b: Block }) {
-  const project = useApp((s) => s.project), names = useApp((s) => s.compiled.names), terms = shownTerminals(b, project);
+  const project = useApp((s) => s.project), names = useApp((s) => s.compiled.names), terms = shownTerminals(b, project), { label, plugLabel } = terminalNames(project, names);
   if (!terms.length) return null;
-  const named = (q: Block) => names[q.id] ?? q.id, find = (ref: string) => { const q = project.blocks.find((x) => ref.startsWith(`${x.id}.`)); return { q, t: q && terminalsOf(q, project).find((x) => x.ref === ref) }; };
-  const label = (ref: string) => { const { q, t } = find(ref); return q && t ? `${named(q)}, ${t.spec.label.toLowerCase()}` : ref; };
-  const plugLabel = (ref: string) => { const { q, t } = find(`${ref}.pin`), arm = find(ref.replace(/feedpoint$/, "arm1")), s = t ?? arm.t, on = q ?? arm.q; return on && s ? `${named(on)}, ${s.spec.plug!.label.toLowerCase()}` : ref; };
   const others = project.blocks.filter((q) => q.id !== b.id), plugsOf = (q: Block) => [...new Set(terminalsOf(q, project).flatMap((t) => t.spec.plug?.id ?? []))].filter((id) => plugOf(q, project, id)).map((id) => `${q.id}.${id}`);
   const linesAt = (ref: string) => project.wires.flatMap((w, i) => (w.includes(ref) ? [{ i, to: w[0] === ref ? w[1] : w[0] }] : []));
   const cut = (lines: number[]) => edit((p) => ({ ...p, wires: p.wires.filter((_, i) => !lines.includes(i)) }));
   const pick = (from: string, about: string, options: [string, string][], word = "Connect to…") => (
-    <select aria-label={`Connect ${about} to`} value="" onChange={(e) => { const to = e.target.value; edit((p) => connect(p, from, to)); }}><option value="">{word}</option>{options.map(([ref, l]) => <option key={ref} value={ref}>{l}</option>)}</select>
+    <select aria-label={`Connect ${about} to`} value="" disabled={!options.length} onChange={(e) => { const to = e.target.value; edit((p) => connect(p, from, to)); }}><option value="">{options.length ? word : "Nothing to connect to"}</option>{options.map(([ref, l]) => <option key={ref} value={ref}>{l}</option>)}</select>
   );
   const singles = (ref: string): [string, string][] => others.flatMap((q) => shownTerminals(q, project)).filter((t) => canConnect(project, ref, t.ref)).map((t) => [t.ref, label(t.ref)]);
-  const row = (t: Terminal) => {
+  /** `quiet` when the whole connector already says that it is open. */
+  const row = (t: Terminal, quiet = false) => {
     const mine = linesAt(t.ref);
     return (
-      <div key={t.ref} className="terminal"><span>{t.spec.plug ? t.spec.short : t.spec.label}{t.spec.required && !mine.length && <em> open</em>}</span>
+      <div key={t.ref} className="terminal"><span>{t.spec.plug ? capital(t.spec.short) : t.spec.label}{t.spec.required && !mine.length && !quiet && <em> open</em>}</span>
         <ul>{mine.map(({ i, to }) => <li key={i}>{label(to)}<button aria-label={`Disconnect ${label(to)}`} title="Disconnect" onClick={() => cut([i])}>×</button></li>)}
           <li>{pick(t.ref, t.spec.label, singles(t.ref))}</li></ul>
       </div>
@@ -195,12 +224,12 @@ function Connections({ b }: { b: Block }) {
         const open = mine.every((t) => !linesAt(t).length), title = terms.find((t) => t.ref === mine[0])!.spec.plug!.label;
         return (
           <div key={ref} className="plug-group"><h4>{title}{open && <em> open</em>}</h4>
-            {whole ? <div className="terminal"><span>{terms.filter((t) => mine.includes(t.ref)).map((t) => t.spec.short).join(" and ")}</span><ul><li>{plugLabel(first.to.slice(0, first.to.lastIndexOf(".")))}<button aria-label={`Disconnect ${title}`} title="Disconnect both" onClick={() => cut(both)}>×</button></li></ul></div>
-              : <>{open && <div className="terminal"><span>both</span><ul><li>{pick(ref, title, others.flatMap(plugsOf).map((r) => [r, plugLabel(r)]), "Connect both to…")}</li></ul></div>}{terms.filter((t) => mine.includes(t.ref)).map(row)}</>}
+            {whole ? <div className="terminal"><span>{capital(terms.filter((t) => mine.includes(t.ref)).map((t) => t.spec.short).join(" and "))}</span><ul><li>{plugLabel(first.to.slice(0, first.to.lastIndexOf(".")))}<button aria-label={`Disconnect ${title}`} title="Disconnect both" onClick={() => cut(both)}>×</button></li></ul></div>
+              : <>{open && <div className="terminal"><span>Both</span><ul><li>{pick(ref, title, others.flatMap(plugsOf).map((r) => [r, plugLabel(r)]), "Connect both to…")}</li></ul></div>}{terms.filter((t) => mine.includes(t.ref)).map((t) => row(t, open))}</>}
           </div>
         );
       })}
-      {terms.filter((t) => !t.spec.plug).map(row)}
+      {terms.filter((t) => !t.spec.plug).map((t) => row(t))}
     </div>
   );
 }
@@ -217,11 +246,11 @@ function Target({ f, word, onBad }: { f: number; word: string; onBad: (bad: bool
   };
   const quick = [...sectionsOf(band, region).map((s) => ({ label: s.label, f: middleOf(s), about: `The middle of the ${s.label} section, ${mhz(s.from)} to ${mhz(s.to)} MHz` })), { label: "Mid-band", f: middleOf(band), about: `The middle of the ${band.label} band` }].sort((a, b) => a.f - b.f);
   return <>
-    <div className="field"><label htmlFor={id}>{word} for, in MHz</label>
-      <input id={id} value={draft ?? mhz(f)} inputMode="decimal" autoComplete="off" spellCheck={false} aria-invalid={wrong} aria-describedby={wrong ? `${id}h` : undefined}
+    <div className="field"><label htmlFor={id}>{word} for</label>
+      <input id={id} value={draft ?? `${mhz(f)} MHz`} data-draft={draft === null ? undefined : ""} autoComplete="off" spellCheck={false} aria-invalid={wrong} aria-describedby={wrong ? `${id}h` : undefined}
         onChange={(e) => { setDraft(e.target.value); if (wrong) mark(false); }} onBlur={take}
-        onKeyDown={(e) => { if (e.key === "Enter") take(); if (e.key === "Escape") { setDraft(null); mark(false); e.stopPropagation(); } }} />
-      {wrong && <p id={`${id}h`} className="wrong">The {band.label} band goes from {mhz(band.from)} to {mhz(band.to)} MHz. Other bands are at the top of the window.</p>}
+        onKeyDown={(e) => { if (e.key === "Enter") take(); if (e.key === "Escape" && draft !== null) { setDraft(null); mark(false); e.stopPropagation(); } }} />
+      {wrong && <p id={`${id}h`} role="alert" className="wrong">The {band.label} band goes from {mhz(band.from)} to {mhz(band.to)} MHz. Other bands are at the top of the window.</p>}
     </div>
     <div className="quick" role="group" aria-label={`Frequencies to ${word.toLowerCase()} for`}>{quick.map((q) => <button key={q.label} title={q.about} aria-pressed={Math.abs(q.f - f) < 1e-5} onClick={() => pick(q.f)}>{q.label}<small>{mhz(q.f)}</small></button>)}</div>
   </>;
@@ -231,7 +260,8 @@ interface Found { changes: { block: string; props: Record<string, string> }[]; s
 
 /** A button that looks for better values, and says what it changed. */
 function Finder({ word, button, already, find }: { word: string; button: (f: string) => string; already: string; find: () => Promise<Found | null> }) {
-  const [state, setState] = useState<string | null>(null), [bad, setBad] = useState(false), ready = useApp((s) => s.engine?.ok && s.compiled.ok), project = useApp((s) => s.project);
+  const [state, setState] = useState<string | null>(null), [bad, setBad] = useState(false), project = useApp((s) => s.project);
+  const missing = useApp((s) => (!s.engine?.ok ? "This needs an engine. Choose one at the top of the window." : !s.compiled.ok ? "First fix the problems at the bottom of the window." : null));
   const f = useApp((s) => s.focus ?? middleOf(bandOf(s.band)));
   const about = useRef<{ project: Project; f: number } | null>(null); // the message holds for this version of the project, at this frequency
   useEffect(() => { if (about.current?.project !== project || about.current.f !== f) setState((t) => (t === "Working…" ? t : null)); }, [project, f]);
@@ -249,11 +279,11 @@ function Finder({ word, button, already, find }: { word: string; button: (f: str
       about.current = now();
       const alone = news.length === 1 && news[0].props.length === 1;
       const said = alone ? news[0].props[0][1] : news.map((c) => `${news.length > 1 ? `${names[c.block] ?? c.block}: ` : ""}${c.props.map(([k, v]) => { const s = propSpec(c.b, k)!; return `${s.label.toLowerCase()} ${s.choices?.find(([id]) => id === v)?.[1].toLowerCase() ?? v}`; }).join(", ")}`).join(". ");
-      setState(`Set to ${said}. SWR ${swrText(r.swr)} at ${mhz(at.f)} MHz, was ${swrText(r.before)}.${r.swr > 1.5 ? " It can't get closer than this." : ""}`);
+      setState(`Set to ${prettyUnits(said)}. SWR ${swrText(r.swr)} at ${mhz(at.f)} MHz, was ${swrText(r.before)}.${r.swr > 1.5 ? " It can't get closer than this." : ""}`);
     } catch (e) { setState(e instanceof Error ? e.message : String(e)); }
   };
   return <div className="trim"><Target f={f} word={word} onBad={setBad} />
-    <button className="go" disabled={!ready || bad || state === "Working…"} onClick={() => void run()}>{button(mhz(f))}</button>{state && <p className="help" role="status">{state}</p>}</div>;
+    <button disabled={!!missing || bad || state === "Working…"} onClick={() => void run()}>{button(mhz(f))}</button><p className="help" role="status">{missing ?? state}</p></div>;
 }
 
 function Trim({ b }: { b: Block }) {
@@ -271,26 +301,37 @@ function MatchIt({ b }: { b: Block }) {
   return <Finder word="Match" button={(f) => `Match it at ${f} MHz`} already="It is already as good as it gets" find={() => match(b.id)} />;
 }
 
+/** A selected line between two terminals, or a cable between two connectors. */
+function Line({ index }: { index: number }) {
+  const project = useApp((s) => s.project), names = useApp((s) => s.compiled.names), ends = project.wires[index];
+  if (!ends) return null;
+  const { label, plugLabel } = terminalNames(project, names), whole = cableAt(project, index).length === 2;
+  return <div className="fields">{ends.map((ref, i) => <Computed key={i} label={i ? "To" : "From"} value={whole ? plugLabel(ref.slice(0, ref.lastIndexOf("."))) : label(ref)} from="A line joins two terminals. It has no length, and doesn't radiate." />)}</div>;
+}
+
 export function Inspector() {
-  const b = useApp((s) => s.project.blocks.find((x) => x.id === s.selected)), names = useApp((s) => s.compiled.names), place = useApp((s) => (s.selected ? s.compiled.places[s.selected] : undefined)), line = useApp((s) => s.line), system = useApp((s) => s.settings.units);
+  const b = useApp((s) => s.project.blocks.find((x) => x.id === s.selected)), names = useApp((s) => s.compiled.names), line = useApp((s) => s.line);
+  const drop = <button className="link danger" title={`Delete (${shown("Delete")})`} onClick={deleteSelection}>Delete</button>;
   if (!b) {
-    return <section className="inspector" aria-label="Settings"><h2>Selected part</h2><div className="empty">
-      {line !== null ? <><p>A line joins two terminals. It has no length and doesn't radiate.</p><button onClick={deleteSelection}>Remove line</button></> : <p>Select a part to see its settings.</p>}</div></section>;
+    return <section className="inspector" aria-label={line === null ? "Selected part" : "Selected line"}><h2>{line === null ? "Selected part" : <>Selected line<span className="grow" />{drop}</>}</h2>
+      {line === null ? <div className="empty"><p>Select a part to see its settings.</p></div> : <Line index={line} />}</section>;
   }
-  const project = useApp.getState().project, spec = SPECS[b.type], name = names[b.id] ?? b.id;
+  const { project, compiled } = useApp.getState(), spec = SPECS[b.type], name = names[b.id] ?? b.id;
+  /** What it is, for a part whose own name may not say so. */
+  const what = b.name ? blockNames({ ...project, blocks: project.blocks.map((x) => (x.id === b.id ? { ...x, name: undefined } : x)) }, compiled.along, compiled.rails)[b.id] : undefined;
   return (
-    <section className="inspector" aria-label="Settings" key={b.id}>
-      <h2>Selected part</h2>
+    <section className="inspector" aria-label="Selected part" key={b.id} onKeyDown={(e) => { if (e.key === "Escape") leave(e, b.id); }}>
+      <h2>Selected part<span className="grow" /><button className="link" title={`Duplicate (${shown("Ctrl+D")})`} disabled={b.type === "radio"} onClick={duplicateSelection}>Duplicate</button>{drop}</h2>
       <div className="fields">
-        <input className="name" aria-label="Name" maxLength={80} value={b.name ?? ""} placeholder={name} onFocus={() => beginGesture(false)} onBlur={() => endGesture()} onChange={(e) => edit((p) => updateBlock(p, b.id, { name: e.target.value || undefined }))} />
-        <p className="about">{spec.about}</p>
+        <input className="name" aria-label="Name" title={`${spec.about} In formulas, it is called ${b.id}.`} maxLength={80} value={b.name ?? ""} placeholder={name} onBlur={() => endGesture()}
+          onChange={(e) => { const t = e.target.value; beginGesture(false); edit((p) => updateBlock(p, b.id, { name: t.trim() ? t : undefined })); }}
+          onKeyDown={(e) => { if (e.key === "Enter") endGesture(); if (e.key === "Escape" && useApp.getState().gesture) { endGesture(false); e.stopPropagation(); } }} />
+        {what && what !== b.name && <p className="about">{what}</p>}
         {spec.props.filter((s) => !s.when || s.when(b, project)).map((s) => <div key={s.key}><Prop b={b} s={s} />{s.key === "length" && <Trim b={b} />}</div>)}
         <MatchIt b={b} />
         {b.type === "wire" ? <><h3>Tied to</h3><MountFields b={b} which="from" label="Near end" /><Bends b={b} /><MountFields b={b} which="to" label="Far end" /></>
-          : spec.mountsOn.length > 0 && b.type !== "transformer" && <><h3>Mounted</h3><MountFields b={b} which="mount" label="On" /></>}
+          : spec.mountsOn.length > 0 && b.type !== "transformer" && <><h3>Mounting</h3><MountFields b={b} which="mount" label="Mounted on" /></>}
         <Connections b={b} />
-        {place && <p className="help">{spec.family === "feed" ? "Connected at" : "Placed at"} {format(place[2], "length", system)} above ground, {format(Math.hypot(place[0], place[1]), "length", system)} from the center. In formulas, call it <code>{b.id}</code>.</p>}
-        <div className="actions">{b.type !== "radio" && <button onClick={duplicateSelection}>Duplicate</button>}<button className="danger" onClick={deleteSelection}>Remove</button></div>
       </div>
     </section>
   );

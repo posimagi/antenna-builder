@@ -185,7 +185,11 @@ export function Diagram() {
   const cancel = () => { if (drag.current && drag.current.t !== "link" && drag.current.t !== "pan") endGesture(); drag.current = null; setLive(null); setGlow(null); };
 
   const nudge = (e: React.KeyboardEvent, id: string, on?: string) => {
-    if (e.key === "Enter" || e.key === " ") { select(id); e.preventDefault(); return; }
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (selected === id) document.querySelector<HTMLElement>(".fields .field :is(input,select)")?.focus(); else select(id); // a second time goes to its settings
+      return;
+    }
     const host = on && scene.bars.find((b) => b.block === on), upright = host && Math.abs(host.pts[0].x - host.pts[1].x) < 1;
     const right = host && host.pts[0].x > host.pts[1].x ? -1 : 1, way = { ArrowRight: right, ArrowUp: 1, ArrowLeft: -right, ArrowDown: -1 }[e.key];
     if (!way || !host || (upright ? !/Up|Down/.test(e.key) : !/Left|Right/.test(e.key)) || !canSlide(project, id)) return;

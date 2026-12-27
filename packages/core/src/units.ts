@@ -65,6 +65,11 @@ export function bareUnit(kind: Kind, system: UnitSystem): { suffix: string; valu
   }
 }
 
+/** Units the way people write them: `45°`, `2.2 µH`, `5 kΩ`. Files keep to plain letters. */
+export const prettyUnits = (text: string) => text.replace(/(\d)\s*deg\b/g, "$1°").replace(/(\d)\s*uH\b/g, "$1 µH").replace(/(\d)\s*(k?)ohms?\b/g, "$1 $2\u03a9");
+/** The other way around, for what was typed. */
+export const plainUnits = (text: string) => text.replace(/\s*°/g, " deg").replace(/[\u00b5\u03bc]H\b/g, "uH").replace(/\s*(k?)[\u03a9\u2126]/g, " $1ohm");
+
 const trim = (n: number, digits: number) => {
   const s = n.toFixed(digits);
   return s.includes(".") ? s.replace(/\.?0+$/, "") : s;

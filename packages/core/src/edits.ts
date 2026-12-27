@@ -3,7 +3,7 @@
 import type { Block, BlockType, Mount, Project } from "./project.ts";
 import { parseTerminal, plugOf, SPECS, terminalsOf } from "./specs.ts";
 
-const ID_BASE: Partial<Record<BlockType, string>> = { feedline: "coax", anchor: "tie" };
+const ID_BASE: Partial<Record<BlockType, string>> = { feedline: "coax" };
 
 export function uniqueId(p: Project, type: BlockType, base = ID_BASE[type] ?? type): string {
   const used = new Set(p.blocks.map((b) => b.id));

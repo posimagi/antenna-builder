@@ -9,6 +9,8 @@ import { BANDS, CABLES, designMHz, groundOf, settle, SOILS } from "../src/index.
 const block = (type: BlockType, props: object = {}): Block => ({ id: "x", type, ...props });
 const names = (b: Block) => terminalsOf(b, { ...emptyProject(), blocks: [b] }).map((t) => `\`${t.spec.name ?? t.spec.id}\``).join(", ");
 const cell = (text: string) => text.replaceAll("|", "\\|");
+/** In a file, a # after a space starts a comment. */
+const forFiles = (text: string) => text.replace(/#(\d+)/g, "$1 AWG");
 const list = (choices: [string, string][]) => choices.map(([id, label]) => (id === label.toLowerCase() || id === label ? `\`${id}\`` : `\`${id}\`: ${label.toLowerCase()}`)).join("<br>");
 
 const UNITS: Partial<Record<PropSpec["kind"], string>> = {
@@ -25,7 +27,7 @@ function usual(s: PropSpec): string {
   if (s.key === "fed") return "not fed";
   if (s.key === "setBy") return "the first one";
   if (s.key === "orientation") return "`upright` on the ground, otherwise `across`";
-  return s.default === "" ? s.empty ?? "none" : `\`${String(s.default).replace(/^#(\d+)$/, "$1 AWG")}\``;
+  return s.default === "" ? s.empty ?? "none" : `\`${forFiles(String(s.default))}\``;
 }
 
 /** What each part can be connected by, in every form that has terminals of its own. */
@@ -53,7 +55,7 @@ function reference(): string {
     if (type === "wire") out.push("Its ends are given by `from` and `to`, and bends between them by `via`. See FILE-FORMAT.md.", "");
     else if (spec.mountsOn.length) out.push(`Can be on: ${spec.mountsOn.map((t) => (t === "ground" ? "`ground`" : FILE_TYPES.filter(([, x]) => x === t).map(([n]) => `a ${n}`.replace(/^a (?=[aeiou])/, "an ").replace(/^a radials$/, "radials")).join(", "))).join(", ")}.`, "");
     const kinds = mine.some(([, , k]) => k !== undefined), rows = spec.props.filter((s) => !(s.key === "kind" && kinds) && s.key !== "feed");
-    if (rows.length) out.push("| Setting | What it is | Values | Usual value |", "|---|---|---|---|", ...rows.map((s) => `| \`${spaced(s.key)}\` | ${cell(s.label)} | ${cell(values(block(type), s))} | ${cell(usual(s))} |`), "");
+    if (rows.length) out.push("| Setting | What it is | Values | Usual value |", "|---|---|---|---|", ...rows.map((s) => `| \`${spaced(s.key)}\` | ${cell(s.help ? `${s.label}. ${forFiles(s.help)}` : s.label)} | ${cell(values(block(type), s))} | ${cell(usual(s))} |`), "");
     const own = mine.length > 1 && type === "gamma" ? mine.map(([n, , kind]) => `- ${n}: ${names(block(type, { kind }))}`) : terminals(block(type));
     out.push(own.length ? `Terminals${own.length > 1 ? ":\n\n" : ": "}${own.join("\n")}` : "No terminals.", "");
   }

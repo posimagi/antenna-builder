@@ -118,7 +118,7 @@ function ReportIssue() {
 function Keys() {
   const list = [
     ...MENUS.flatMap((m) => m.sections.flatMap((x) => x.items)).flatMap((c): [string, string][] => (c.keys ? [[[c.keys, ...(c.also ?? [])].map(shown).join(", "), c.label.replace("…", "")]] : [])),
-    ["Alt, F10", "Go to the menus"], ["Tab, Enter", "Move between parts and select one"], ["Arrow keys", "Slide the selected part along its support, or step a number in a field"], ["Esc", "Close what is open, or select nothing"],
+    ["Alt, F10", "Go to the menus"], ["Tab, Enter", "Move between parts and select one"], ["Enter, Esc", "Go from the selected part to its settings, and back"], ["Arrow keys", "Slide the selected part along its support, or step a number in a field"], ["Esc", "Close what is open, or select nothing"],
   ];
   return <Shell title="Keyboard">{<table className="keys"><tbody>{list.map(([k, d]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{d}</td></tr>)}</tbody></table>}</Shell>;
 }
