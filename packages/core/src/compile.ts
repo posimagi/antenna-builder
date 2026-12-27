@@ -258,8 +258,8 @@ class Compiler {
       if (spec.whole) v = Math.round(v);
       const lo = spec.min ?? -Infinity, hi = spec.max ?? Infinity;
       if (v < lo || v > hi) {
-        const k = spec.kind as Kind;
-        throw new FormulaError(v < lo ? `It has to be at least ${this.show(lo, k)}.` : `It can be at most ${this.show(hi, k)}.`);
+        const k = spec.kind as Kind, round = (x: number) => this.show(x, k).replace(/\.0+(?=\D|$)/, "");
+        throw new FormulaError(v < lo ? `It has to be at least ${round(lo)}.` : `It can be at most ${round(hi)}.`);
       }
     } catch (e) {
       if (!(e instanceof FormulaError)) throw e;

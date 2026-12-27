@@ -14,7 +14,7 @@ describe("a design for a band", () => {
   });
   it("is cut for the lowest band, whatever the order", () => {
     const p = design(of("dipole"), ["20m", "80m", "40m"]);
-    expect(p.bands).toEqual(["80m", "40m", "20m"]); expect(p.name).toBe("80 m dipole");
+    expect(p.bands).toEqual(["80m", "40m", "20m"]); expect(p.name).toBe("80m dipole");
     expect(size(p, "driven", "length")).toBeGreaterThan(38); expect(size(p, "driven", "length")).toBeLessThan(39.5);
     expect(p.blocks.find((b) => b.id === "driven")!.diameter).toBe(of("dipole").project.blocks.find((b) => b.id === "driven")!.diameter); // still ordinary wire
   });
@@ -44,10 +44,10 @@ describe("a design for a band", () => {
   });
   it("gives a fan dipole one dipole for each band, none on top of another", () => {
     const p = design(of("fan"), ["10m", "40m", "20m", "15m"]), arms = p.blocks.filter((b) => b.type === "element");
-    expect(arms.map((b) => b.name)).toEqual(["40 m dipole", "20 m dipole", "15 m dipole", "10 m dipole"]);
+    expect(arms.map((b) => b.name)).toEqual(["40m dipole", "20m dipole", "15m dipole", "10m dipole"]);
     expect(new Set(arms.map((b) => b.mount?.turn ?? "0")).size).toBe(4);
     expect(p.wires.filter((w) => w.some((t) => t.startsWith("balun.antenna"))).length).toBe(8);
-    expect(design(of("fan"), ["40m", "20m", "10m"]).name).toBe("40 m, 20 m, and 10 m fan dipole");
+    expect(design(of("fan"), ["40m", "20m", "10m"]).name).toBe("40m, 20m, and 10m fan dipole");
   });
   it("starts from the version closest to the band", () => {
     expect(DESIGNS.map((d) => d.id)).not.toContain("yagi-2m");

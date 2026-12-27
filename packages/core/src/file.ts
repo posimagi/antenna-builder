@@ -98,7 +98,7 @@ function readLines(p: Project, v: unknown): [string, string][] {
 
 export function parseProject(text: string): Project {
   const doc = parseDocument(text, { prettyErrors: true });
-  if (doc.errors.length) fail(`This isn't an antenna file, or it is damaged. ${doc.errors[0].message.split("\n")[0]}`);
+  if (doc.errors.length) fail(`This isn't an antenna file, or it is damaged.${doc.errors[0].linePos ? ` Line ${doc.errors[0].linePos[0].line} can't be read.` : ""}`);
   const v: unknown = doc.toJS();
   if (!isRecord(v) || (!("parts" in v) && !("blocks" in v))) return fail("This isn't an antenna file: it has no list of parts.");
   if ("blocks" in v) return fail("This file was made by an early version of the app, before the file format was settled. It can't be opened any more.");

@@ -322,7 +322,7 @@ test("a new antenna starts in the drawing's place: a blank slate, a file, or a d
   await shot(page, "start-chosen");
   await make.click();
   await settled(page);
-  await expect(page.getByLabel("Project name")).toHaveValue("15 m Yagi");
+  await expect(page.getByLabel("Project name")).toHaveValue("15m Yagi");
   expect(await number(page, "SWR")).toBeLessThan(1.3); expect(await number(page, "Gain")).toBeGreaterThan(10);
 
   await pick(page, "File", "New…"); // what is open stays until something else is chosen
@@ -686,7 +686,7 @@ test("a project is saved and opened again, and a bad file is refused", async ({ 
   const text = await readFile(file, "utf8");
   for (const x of ["name: My wire", "type: wire", "from: near at top", "- unun.antenna.hot to wire.near", "- coax.radio to radio.antenna"]) expect(text).toContain(x);
   await open(page, "Dipole");
-  await expect(page.getByLabel("Project name")).toHaveValue("20 m dipole");
+  await expect(page.getByLabel("Project name")).toHaveValue("20m dipole");
   await page.keyboard.press("Control+o");
   await expect(page.getByLabel("Project name")).toHaveValue("My wire");
   // Where a file can't be written, nothing is lost: it stays unsaved, with a reason, and no part of it is left behind.
@@ -731,7 +731,7 @@ test("files start in Documents, and then wherever the user went last", async ({ 
     dialog.showOpenDialog = (async (_w: unknown, o: { defaultPath: string }) => { g.asked.push(o.defaultPath); return { canceled: !f, filePaths: f ? [f] : [] }; }) as never;
   }, path);
   const usual = await app.evaluate(({ app: a }) => a.getPath(process.platform === "linux" ? "home" : "documents"));
-  const one = join(folder, "one"), two = join(folder, "two"), name = "20 m dipole.yaml";
+  const one = join(folder, "one"), two = join(folder, "two"), name = "20m dipole.yaml";
   await mkdir(one); await mkdir(two);
   await open(page, "Dipole");
   const saveAs = { click: () => pick(page, "File", "Save as…") }, openFile = { click: () => pick(page, "File", "Open…") };
@@ -1102,7 +1102,7 @@ test("unsaved work is never lost without a question, asked in the colors of the 
   await ask.getByRole("button", { name: "Cancel" }).click(); await expect(ask).toHaveCount(0);
   await open(page, "Inverted V");
   await ask.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(name).toHaveValue("40 m inverted V");
+  await expect(name).toHaveValue("40m inverted V");
   expect(await readFile(file, "utf8")).toContain("name: Mine");
   await name.fill("Gone");
   const closed = page.waitForEvent("close");

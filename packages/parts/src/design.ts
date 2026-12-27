@@ -24,11 +24,14 @@ const WIDE = 0.2;
 /** The way a person would write it down. */
 const neat = (v: number) => { const step = v > 2 ? 0.01 : v > 0.2 ? 0.001 : v > 0.05 ? 1e-4 : 10 ** (Math.floor(Math.log10(v)) - 2); return toInput(Math.round(v / step) * step, "length"); };
 
+/** A band in a name, without the space: "20m dipole" is how hams write it. */
+const said = (band: string) => bandOf(band).label.replace(" ", "");
+
 export function design(starter: Starter, picked: readonly string[]): Project {
   const bands = byFrequency(picked), f = middle(bands[0]);
   const near = (s: Starter) => Math.abs(Math.log(designOf(s.project) / f)), from = [starter, ...STARTERS.filter((s) => s.like === starter.id)].reduce((a, b) => (near(b) < near(a) ? b : a)).project;
-  const named = from.name.replace(/^\d+ m( and \d+ m)? /, "");
-  const name = named === from.name ? named : starter.id !== "fan" ? `${bandOf(bands[0]).label} ${named}` : bands.length > 3 ? "Fan dipole" : `${list(bands.map((b) => bandOf(b).label))} ${named}`;
+  const named = from.name.replace(/^\d+m( and \d+m)? /, "");
+  const name = named === from.name ? named : starter.id !== "fan" ? `${said(bands[0])} ${named}` : bands.length > 3 ? "Fan dipole" : `${list(bands.map(said))} ${named}`;
   return coax({ ...raise(from, starter.id === "fan" ? fan(from, bands) : resize(from, designOf(from), f), designOf(from) / f), name, bands });
 }
 /** Above shortwave, the coax of a starter would lose too much. The highest band decides. */
@@ -78,7 +81,7 @@ function fan(p: Project, bands: string[]): Project {
   const [long, short] = p.blocks.filter((b) => b.type === "element"), turn = Math.min(25, 180 / bands.length), { mount } = long;
   const all = bands.map((band, i): Block => ({
     ...(i ? resizeBlock(short, middle("20m"), middle(band)) : resizeBlock(long, middle("40m"), middle(band))),
-    id: i === 0 ? long.id : i === 1 ? short.id : `${short.id}${i}`, name: `${bandOf(band).label} dipole`, mount: { ...mount!, ...(i ? { turn: `${+(turn * i).toFixed(1)} deg` } : {}) },
+    id: i === 0 ? long.id : i === 1 ? short.id : `${short.id}${i}`, name: `${said(band)} dipole`, mount: { ...mount!, ...(i ? { turn: `${+(turn * i).toFixed(1)} deg` } : {}) },
   }));
   const wires = p.wires.filter((w) => !w.some((t) => t.startsWith(`${long.id}.`) || t.startsWith(`${short.id}.`)));
   const lines = p.wires.filter((w) => w.some((t) => t.startsWith(`${long.id}.`)));

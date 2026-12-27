@@ -29,11 +29,11 @@ connections:
 
 export const STARTERS: Starter[] = [
   starter("dipole", "Dipole",
-    hung({ name: "20 m dipole", bands: "20m", mast: "10 m", element: "length: 10.25 m", cable: "RG-8X", length: "20 m" })),
+    hung({ name: "20m dipole", bands: "20m", mast: "10 m", element: "length: 10.25 m", cable: "RG-8X", length: "20 m" })),
   starter("inverted-v", "Inverted V",
-    hung({ name: "40 m inverted V", bands: "40m", mast: "12 m", element: "length: 20.6 m, droop: 40 deg", cable: "RG-8X", length: "25 m" })),
+    hung({ name: "40m inverted V", bands: "40m", mast: "12 m", element: "length: 20.6 m, droop: 40 deg", cable: "RG-8X", length: "25 m" })),
   starter("vertical", "Vertical with radials", `
-name: 40 m vertical
+name: 40m vertical
 bands: [40m]
 parts:
   vertical: {type: element, on: ground, orientation: upright, length: 10.1 m, fed: base, diameter: 25 mm, material: aluminum}
@@ -46,7 +46,7 @@ connections:
   - coax.radio to radio.antenna
 `),
   starter("efhw", "End-fed half-wave", `
-name: 40 m end-fed half-wave
+name: 40m end-fed half-wave
 bands: [40m, 20m, 10m]
 parts:
   near: {type: mast, name: Near support, on: ground, height: 8 m}
@@ -63,7 +63,7 @@ connections:
   - coax.radio to radio.antenna
 `),
   starter("yagi", "Three-element Yagi", `
-name: 20 m Yagi
+name: 20m Yagi
 bands: [20m]
 parts:
   mast: {type: mast, on: ground, height: 12 m}
@@ -81,7 +81,7 @@ connections:
   - coax.radio to radio.antenna
 `),
   starter("gamma-yagi", "Gamma-matched Yagi", `
-name: 20 m Yagi with a gamma match
+name: 20m Yagi with a gamma match
 bands: [20m]
 parts:
   mast: {type: mast, on: ground, height: 12 m}
@@ -98,7 +98,7 @@ connections:
   - coax.radio to radio.antenna
 `),
   starter("hairpin-yagi", "Hairpin-matched Yagi", `
-name: 20 m Yagi with a hairpin match
+name: 20m Yagi with a hairpin match
 bands: [20m]
 parts:
   mast: {type: mast, on: ground, height: 12 m}
@@ -119,12 +119,12 @@ connections:
   - coax.radio to radio.antenna
 `),
   starter("fan", "Fan dipole", `
-name: 40 m and 20 m fan dipole
+name: 40m and 20m fan dipole
 bands: [40m, 20m]
 parts:
   mast: {type: mast, on: ground, height: 12 m}
-  long: {type: element, name: 40 m dipole, on: mast at top, orientation: across, length: 20.4 m, fed: center, droop: 20 deg, diameter: 14 AWG, material: copper}
-  short: {type: element, name: 20 m dipole, on: mast at top, turn: 25 deg, orientation: across, length: 10.6 m, fed: center, droop: 20 deg, diameter: 14 AWG, material: copper}
+  long: {type: element, name: 40m dipole, on: mast at top, orientation: across, length: 20.4 m, fed: center, droop: 20 deg, diameter: 14 AWG, material: copper}
+  short: {type: element, name: 20m dipole, on: mast at top, turn: 25 deg, orientation: across, length: 10.6 m, fed: center, droop: 20 deg, diameter: 14 AWG, material: copper}
   balun: {type: transformer, ratio: 1:1}
   coax: {type: feedline, cable: RG-213, length: 20 m}
   radio: {type: radio, power: 100 W}
@@ -137,7 +137,7 @@ connections:
   - coax.radio to radio.antenna
 `),
   starter("folded", "Folded dipole",
-    hung({ name: "40 m folded dipole", bands: "40m", mast: "12 m", element: "length: 20.3 m, folded: true, fold spacing: 100 mm", balun: "4:1", cable: "RG-213", length: "20 m" })),
+    hung({ name: "40m folded dipole", bands: "40m", mast: "12 m", element: "length: 20.3 m, folded: true, fold spacing: 100 mm", balun: "4:1", cable: "RG-213", length: "20 m" })),
   starter("off-center", "Off-center-fed dipole",
     hung({ name: "Off-center-fed dipole", bands: "40m, 80m, 20m, 10m", mast: "12 m", element: "length: 41.6 m, droop: 15 deg", balun: "4:1, loss: 0.2 dB", cable: "RG-213", length: "15 m" }).replace("fed: center", "fed: 33%")),
   starter("doublet", "ZS6BKW doublet", `
@@ -175,7 +175,7 @@ connections:
   - coax.radio to radio.antenna
 `),
   starter("delta", "Delta loop", `
-name: 40 m delta loop
+name: 40m delta loop
 bands: [40m]
 parts:
   apex: {type: mast, name: Top support, on: ground, height: 15 m}
@@ -192,7 +192,7 @@ connections:
   - coax.radio to radio.antenna
 `),
   starter("moxon", "Moxon beam", `
-name: 10 m Moxon
+name: 10m Moxon
 bands: [10m]
 parts:
   mast: {type: mast, on: ground, height: 10 m}
@@ -209,7 +209,7 @@ connections:
   - coax.radio to radio.antenna
 `),
   starter("ground-plane", "Ground plane", `
-name: 20 m ground plane
+name: 20m ground plane
 bands: [20m]
 parts:
   vertical: {type: element, on: ground, up: 3 m, orientation: upright, length: 5.05 m, fed: base, diameter: 20 mm, material: aluminum}
@@ -222,7 +222,7 @@ connections:
   - coax.radio to radio.antenna
 `),
   starter("inverted-l", "Inverted L", `
-name: 80 m inverted L
+name: 80m inverted L
 bands: [80m]
 parts:
   vertical: {type: element, on: ground, orientation: upright, length: 12 m, fed: base, diameter: 14 AWG, material: copper}
@@ -237,7 +237,7 @@ connections:
   - coax.radio to radio.antenna
 `),
   starter("tee-top", "T vertical", `
-name: 80 m T vertical
+name: 80m T vertical
 bands: [80m]
 parts:
   west: {type: mast, name: West support, on: ground, west: 8 m, height: 12 m}
@@ -255,7 +255,7 @@ connections:
   - coax.radio to radio.antenna
 `),
   starter("shunt-tower", "Shunt-fed tower", `
-name: 80 m shunt-fed tower
+name: 80m shunt-fed tower
 bands: [80m]
 parts:
   tower: {type: mast, name: Tower, on: ground, height: 18 m, metal: true, diameter: 250 mm}
@@ -269,7 +269,7 @@ connections:
   - coax.radio to radio.antenna
 `),
   starter("yagi-2m", "Three-element Yagi for 2 m", `
-name: 2 m Yagi
+name: 2m Yagi
 bands: [2m]
 parts:
   mast: {type: mast, on: ground, height: 6 m}
