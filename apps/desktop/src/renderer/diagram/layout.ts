@@ -323,7 +323,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     const more = (l: number, z: number) => { lefts[r] = Math.max(lefts[r], l); rights[r] = Math.max(rights[r], z); };
     if (across(b) && parent(b)?.type !== "boom") more(190, 190);
     if (b.type === "boom") { const k = fronts[b.id] > 0 ? hold(b) : 1 - hold(b); more(boomPx * k + (stacked(b) ? 34 + 7.4 * Math.max(name(b).length, 7) : 60), boomPx * (1 - k) + 74 + DEPTH.x);
-      for (const q of inner) if (q.type === "element" && q.mount?.on === b.id) { const s = share(q, b), at = boomPx * ((fronts[b.id] > 0 ? s : 1 - s) - k); more(60 - at, at + 74 + DEPTH.x); }
+      for (const q of inner) if (q.type === "element" && q.mount?.on === b.id) { const s = share(q, b), at = boomPx * ((fronts[b.id] > 0 ? s : 1 - s) - k); more(60 - at, at + (stacked(b) && isUpright(q) ? 150 : 74 + DEPTH.x)); }
       // The names of a feedpoint are to the right of it.
       for (const q of inner) if (q.mount?.on === b.id && (isDriven(q, p) || p.blocks.some((x) => x.type === "gamma" && x.mount?.on === q.id))) { const s = clamp((c.along[q.id] ?? 0) / (c.rails[b.id].length || 1), 0, 1); more(0, boomPx * ((fronts[b.id] > 0 ? s : 1 - s) - k) + 146 + LANE.step * (floors.get(root(b).id)! - 1)); }
     }
@@ -449,7 +449,8 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
           const level = !isUpright(b), [fx, fy] = c.rails[up.id].points.slice(-1)[0].map((q, j) => (q - c.rails[up.id].points[0][j]) * ahead), [ex, ey] = [last[0] - base[0], last[1] - base[1]];
           const starts = fx * ey - fy * ex > 0, far = level ? { x: deep.x * size, y: deep.y * size } : { x: 0, y: -HALF * size }, s = level && !starts ? -1 : 1; // whether the element starts at its near end
           const tips = [{ x: x - far.x * s, y: y0 - far.y * s }, { x: x + far.x * s, y: y0 + far.y * s }], tail1 = (q: Pt) => (way ? [{ x: q.x + out, y: q.y }] : []);
-          put({ block: b.id, kind: "metal", ...hollow, pts: [...tail1(tips[0]), ...tips, ...tail1(tips[1])], length: n, width: thick, ...(level ? { near: starts ? "start" as const : "end" as const } : {}), title: name(b), sub: `${o.show(n)}, at ${o.show(d)}${also}`, label: clear({ x: x + far.x, y: Math.min(y0 + far.y - 27, y0 - 36) }), anchor: "middle", on: up.id, at: { x, y: y0 } });
+          const beside = !level && stacked(up) && mates.length === 1; // bays above each other have their names beside them
+          put({ block: b.id, kind: "metal", ...hollow, pts: [...tail1(tips[0]), ...tips, ...tail1(tips[1])], length: n, width: thick, ...(level ? { near: starts ? "start" as const : "end" as const } : {}), title: name(b), sub: `${o.show(n)}, at ${o.show(d)}${also}`, ...(beside ? { label: { x: x + 16, y: y0 - HALF * size + 14 }, anchor: "start" as const } : { label: clear({ x: x + far.x, y: Math.min(y0 + far.y - 27, y0 - 36) }), anchor: "middle" as const }), on: up.id, at: { x, y: y0 } });
         } else if (isUpright(b)) {
           const rod = p.blocks.some((q) => q.type === "gamma" && q.mount?.on === b.id); // it has its name on the right
           put({ block: b.id, kind: "metal", ...hollow, pts: [{ x: at.x, y: y(base[2]) - 8 }, { x: at.x, y: y(last[2]) }], steps: stepsOf(base, last, n), length: n, width: thick, title: name(b), sub: `${o.show(n)}${also}`, label: { x: at.x + (rod ? -16 : 16), y: (y(base[2]) + y(last[2])) / 2 }, anchor: rod ? "end" : "start", ...slide });
@@ -482,8 +483,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         if (loop) { const to = (q: Pt) => (PAIR.gap / 2) * (Math.sign(q.x - at.x) || 1); pts[0] = { x: at.x + to(pts[1] ?? at), y: at.y }; pts.push({ x: at.x + to(pts[pts.length - 1]), y: at.y }); }
         const a = pts[0], z = pts[1] ?? a, mid = along([a, z], 0.5), dir = Math.sign(z.x - a.x) || 1;
         const tilt = Math.sign((z.y - a.y) * dir) || 1, flat = Math.abs((z.y - a.y) / (z.x - a.x || 1)) < 0.12; // the label goes on the open side of a slope
-        const label = loop ? { x: (Math.min(...pts.map((q) => q.x)) + Math.max(...pts.map((q) => q.x))) / 2 + 30, y: (Math.min(...pts.map((q) => q.y)) + Math.max(...pts.map((q) => q.y))) / 2 } : flat ? { x: mid.x, y: mid.y - 32 } : { x: mid.x + 14 * tilt, y: mid.y - 22 };
-        put({ block: b.id, kind: "metal", pts, length: rail.length, width: 7, title: name(b), sub: o.show(rail.length) + (b.to && !loop && !b.via ? `, ${o.show(v(b, "spacing"))} apart` : ""), label, anchor: loop ? "start" : flat ? "middle" : tilt > 0 ? "start" : "end" });
+        const level = loop && Math.max(...pts.map((q) => q.y)) - Math.min(...pts.map((q) => q.y)) < 40; // seen from the side, a level loop is a line
+        const label = level ? { x: (Math.min(...pts.map((q) => q.x)) + at.x) / 2, y: Math.max(33, Math.min(...pts.map((q) => q.y)) - 28) } : loop ? { x: (Math.min(...pts.map((q) => q.x)) + Math.max(...pts.map((q) => q.x))) / 2 + 30, y: (Math.min(...pts.map((q) => q.y)) + Math.max(...pts.map((q) => q.y))) / 2 } : flat ? { x: mid.x, y: mid.y - 32 } : { x: mid.x + 14 * tilt, y: mid.y - 22 };
+        put({ block: b.id, kind: "metal", pts, length: rail.length, width: 7, title: name(b), sub: o.show(rail.length) + (b.to && !loop && !b.via ? `, ${o.show(v(b, "spacing"))} apart` : ""), label, anchor: level ? "middle" : loop ? "start" : flat ? "middle" : tilt > 0 ? "start" : "end" });
         break;
       }
       case "counterpoise": put({ block: b.id, kind: "metal", pts: [{ x: at.x - PAIR.gap, y: at.y }, { x: at.x - PAIR.gap - 60, y: at.y + 34 }], length: rail.length, width: 5, title: name(b), sub: o.show(v(b, "length")), label: { x: at.x - PAIR.gap - 42, y: at.y + 58 }, anchor: "end" }); break;
@@ -736,7 +738,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     if (!ends.length || !lower.length || mine.some((x) => !x)) continue;
     const to = ends.reduce((n, x) => n + (x.via?.x ?? x.x), 0) / ends.length, side = q.dx || Math.sign(to - q.x) || 1, tags = pins.filter((x) => x.tag && [q, ...lower].some((z) => z.block === x.block)).map((x) => ({ from: x.tag!.x, to: x.tag!.x + (x.tag!.anchor === "end" ? -1 : 1) * 5.6 * x.tag!.text.length }));
     const key = `${root(byId.get(q.block)!).id} ${side}`, before = taken.get(key) ?? 0, own = lower.flatMap((z) => bar.get(byId.get(z.block)!.type === "gamma" ? byId.get(z.block)!.mount!.on : z.block) ?? []), beams = own.filter((b) => b.on && byId.get(b.on)?.type === "boom");
-    const edges = [...lower.flatMap((z) => [z.left, z.left + z.w]), ...tags.flatMap((t) => [t.from, t.to]), ...beams.flatMap((b) => b.pts.map((z) => z.x)), ...own.flatMap((b) => { const t = textOf(b); return b.anchor === "middle" ? [t.left, t.left + t.w] : []; })], tips = own.flatMap((b) => b.pts.map((z) => z.x));
+    const edges = [...lower.flatMap((z) => [z.left, z.left + z.w]), ...tags.flatMap((t) => [t.from, t.to]), ...beams.flatMap((b) => b.pts.map((z) => z.x)), ...own.flatMap((b) => { const t = textOf(b); return b.anchor === "middle" || (b.on && byId.get(b.on)?.type === "boom") ? [t.left, t.left + t.w] : []; })], tips = own.flatMap((b) => b.pts.map((z) => z.x));
     /** Clear of everything below on that side, and not right at the end of an element. */
     const past = (way: number) => { const x = (way > 0 ? Math.max(...edges) : Math.min(...edges)) + way * (LANE.off + (q.dx ? 14 : 0)), tip = tips.find((t) => Math.abs(t - x) < 16); return tip === undefined ? x : tip + way * 18; };
     // If both go to the same terminals as the ones of a feedpoint below, as in a fan dipole, one goes down on each side.
@@ -770,6 +772,12 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     const found = [0, 30, 60, 90, 120].flatMap((more) => [first, -first].map((s) => ({ label: { x: x + s * (off + more), y: b.label.y }, anchor: s < 0 ? "end" as const : "start" as const })))
       .find((q) => { const t = textOf(b, q.label, q.anchor); return t.left > 4 && !covered(t) && !bars.some((z) => z !== b && z.title && meets(t, textOf(z))); });
     if (found) Object.assign(b, found);
+  }
+  // The name of a vertical goes above or below a coil that would cover it.
+  for (const b of bars) {
+    const t = textOf(b), over = b.title && b.anchor !== "middle" && boxes.find((q) => meets(t, { left: q.x, top: q.y, w: q.w, h: q.h })), [top, foot] = [Math.min(...b.pts.map((q) => q.y)), Math.max(...b.pts.map((q) => q.y))];
+    const free = over && [over.y - 24, over.y + over.h + 34].find((y) => y - 11 > top && y + 18 < foot && !boxes.some((q) => meets(textOf(b, { x: b.label.x, y }), { left: q.x, top: q.y, w: q.w, h: q.h })));
+    if (free) b.label = { x: b.label.x, y: free };
   }
   const right = Math.max(width, ...boxes.map((b) => b.x + b.w + 16), ...bars.flatMap((b) => [...b.pts, ...(b.drawn ?? [])].map((q) => q.x + 20)));
   const low = Math.max(bottom, ...boxes.map((b) => b.y + b.h + 18)), height = Math.max(low, room.h * (right / room.w));

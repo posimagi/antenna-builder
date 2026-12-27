@@ -167,6 +167,15 @@ describe("block diagram", () => {
     expect(tag.text).toBe("arm 1, arm 2"); expect(tag.anchor === "end" ? tag.x : tag.x + 62).toBeLessThan(post - 3);
     const tiny = scene(but("driven", { length: "10 mm" })), d = tiny.bars.find((b) => b.block === "driven")!; expect(d.label.y + 13).toBeLessThan(d.at!.y - 12);
   });
+  it("keeps names off a coil on a vertical, off a level loop, and off the bay above", () => {
+    const of = (parts: string) => scene(parseProject(`format: 2\nbands: [40m]\nparts:\n${parts.trim().split("\n").map((l) => `  ${l.trim()}`).join("\n")}\n`)), text = (b: Scene["bars"][number]) => { const w = Math.max(b.title.length * 6.8, b.sub.length * 5.8), left = b.anchor === "start" ? b.label.x : b.anchor === "end" ? b.label.x - w : b.label.x - w / 2; return { left, right: left + w, top: b.label.y - 11, bottom: b.label.y + 16 }; };
+    const coil = of("v: {type: element, on: ground, orientation: upright, length: 8 m, fed: base}\nc: {type: coil, on: v at 50%}"), v = text(coil.bars.find((b) => b.block === "v")!), box = coil.boxes.find((b) => b.block === "c")!;
+    expect(v.bottom < box.y || v.top > box.y + box.h || v.left > box.x + box.w).toBe(true);
+    const loop = of("a: {type: mast, on: ground, north: 6 m, height: 11 m}\nb: {type: mast, on: ground, north: -6 m, height: 11 m}\nc: {type: mast, on: ground, west: 9 m, height: 11 m}\nw: {type: wire, from: a at top, via: [b at top, c at top], to: w at near, fed: end}").bars.find((b) => b.block === "w")!;
+    expect(text(loop).bottom).toBeLessThan(Math.min(...loop.pts.map((q) => q.y)));
+    const bays = of("m: {type: mast, on: ground, height: 10 m}\nl: {type: boom, on: m at 6 m, length: 0.6 m}\nh: {type: boom, on: m at 7.6 m, length: 0.6 m}\ne1: {type: element, on: l at end, length: 0.96 m, orientation: upright, fed: center}\ne2: {type: element, on: h at end, length: 0.96 m, orientation: upright, fed: center}").bars.filter((b) => b.block.startsWith("e"));
+    for (const a of bays) for (const b of bays) { const t = text(a), xs = b.pts.map((q) => q.x), ys = b.pts.map((q) => q.y); expect(t.left > Math.max(...xs) + 6 || t.right < Math.min(...xs) - 6 || t.bottom < Math.min(...ys) || t.top > Math.max(...ys)).toBe(true); }
+  });
   it("keeps names clear of the line of results at the top, also where elements are close together", () => {
     const beam = STARTERS.find((s) => s.id === "yagi")!.project, tight = { ...beam, blocks: beam.blocks.map((b) => (b.id === "driven" ? { ...b, mount: { ...b.mount!, at: "4.9 m" } } : b)) };
     const names = scene(tight, { w: 660, h: 660 }).bars.filter((b) => b.title).map((b) => b.label.y);

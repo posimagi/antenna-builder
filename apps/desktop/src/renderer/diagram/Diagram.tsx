@@ -37,7 +37,7 @@ function useReadings() {
     for (const b of project.blocks) {
       const r = f.parts[b.id], lost = r && r.lost > f.power * 1e-3 ? [`${format(r.lost, "power", "metric")} lost`] : [];
       if (!r) continue;
-      else if (b.type === "load") out[b.id] = [[`${((r.volts ?? 0) / 1000).toFixed(1)} kV`, ...lost].join(", ")];
+      else if (b.type === "load") { const u = r.volts ?? 0; out[b.id] = [[u < 1000 ? `${+u.toPrecision(2)} V` : `${(u / 1000).toFixed(1)} kV`, ...lost].join(", ")]; }
       else if (lost.length) out[b.id] = lost;
     }
     return out;

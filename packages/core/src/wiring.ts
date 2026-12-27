@@ -76,11 +76,13 @@ export function outward(p: Project, points: Groups): { order: string[]; turned: 
   const parts = p.blocks.filter((b) => TWO_SIDED.includes(b.type) || b.type === "stub"); // a stub can be in series with one side of the line
   const at = (b: Block, side: string) => sideOf(b.id, side).map((t) => points.find(t));
   for (;;) {
-    const next = parts.flatMap((b) => {
+    const reached = parts.flatMap((b) => {
       if (done.has(b.id)) return [];
       const all = b.type === "stub" ? [at(b, "across")] : [at(b, "antenna"), at(b, "radio")], hits = all.map((x) => x.filter((n) => seen.has(n)).length);
       return hits.some((n) => n > 0) ? [{ b, all, hits }] : [];
     });
+    // What is reached with both of its terminals comes before what only shares a shield, such as the coax beyond a tuner.
+    const most = Math.max(...reached.map((x) => Math.max(...x.hits))), next = reached.filter((x) => x.hits.includes(most));
     if (!next.length) return { order: [...done], turned: out };
     for (const { b, hits } of next) { done.add(b.id); if (hits.length === 2 && hits[0] > hits[1]) out.add(b.id); }
     for (const { all } of next) for (const n of all.flat()) seen.add(n);

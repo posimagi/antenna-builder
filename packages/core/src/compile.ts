@@ -916,8 +916,11 @@ class Compiler {
     for (const c of chokes) this.along[c.id] = this.placeOn(c.mount!.at ?? "0.3 m", rail([[0, 0, 0], [this.val(b, "length"), 0, 0]], UP), c, "mount");
     const [pin, shield] = this.side(b, "antenna");
     if (propText(b, "outside") !== "include" || isBalanced(b)) {
-      // Something between the coax and the antenna has its return on this shield, and nothing else is there.
-      const returns = this.p.blocks.some((x) => x.type !== "feedline" && TWO_SIDED.includes(x.type) && this.side(x, "antenna").some((t) => this.hasLine(t) && this.find(t) === this.find(shield)) && !this.side(x, "antenna").some((t) => this.find(t) === this.find(pin)));
+      // Something between the coax and the antenna has its return on this shield, and nothing else is there. If both of its terminals lead into another
+      // line or balun, as those of a tuner in the shack do, the current comes back there.
+      const pair = (x: Block, side: "antenna" | "radio") => this.side(x, side).map((t) => this.find(t)), two = this.p.blocks.filter((x) => TWO_SIDED.includes(x.type));
+      const goesOn = (x: Block) => two.some((y) => y !== x && y !== b && (["antenna", "radio"] as const).some((s) => pair(x, "antenna").every((n) => pair(y, s).includes(n))));
+      const returns = this.p.blocks.some((x) => x.type !== "feedline" && TWO_SIDED.includes(x.type) && !goesOn(x) && this.side(x, "antenna").some((t) => this.hasLine(t) && this.find(t) === this.find(shield)) && !this.side(x, "antenna").some((t) => this.find(t) === this.find(pin)));
       if (returns && !this.reachesConductor(shield)) {
         this.issue("error", "shield-ignored", `The shield of ${this.name(b.id)} is used as a return path, but its outside is set to be ignored.`, { block: b.id, prop: "outside", fixes: isBalanced(b) ? [] : [includeShieldFix(b.id)] });
       }
@@ -1016,7 +1019,8 @@ class Compiler {
       // The end of a conductor that meets another one, with no line between them, is often an oversight.
       const type = (n: string) => this.byId.get(n.split(".")[0])?.type, isEnd = (n: string) => { const t = this.terminal(n); return !!t && !t.spec.plug; };
       const loose = here.filter((x) => isEnd(x.node) && !this.terminal(x.node)!.spec.required && !this.hasLine(x.node)), free = loose.find((x) => type(x.node) === "wire") ?? loose[0];
-      const other = free && here.find((x) => x.root !== free.root && (/\.joint\d+$/.test(x.node) || isEnd(x.node)));
+      const met = (x: (typeof here)[number]) => here.some((y) => y !== free && y.root === free?.root && y.node.split(".")[0] === x.node.split(".")[0]); // connected at the other end of a loop, say
+      const other = free && here.find((x) => x.root !== free.root && !met(x) && (/\.joint\d+$/.test(x.node) || isEnd(x.node)));
       if (free && other) {
         const [mine, its] = [free, other].map((x) => x.node.split(".")[0]);
         const tie = [...this.ties.values()].find((t) => dist(t.at, e.at) < 0.05 && ((t.block === mine && t.on === its) || (t.block === its && t.on === mine)));

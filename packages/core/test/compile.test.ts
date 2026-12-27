@@ -57,6 +57,23 @@ describe("placing", () => {
     expect(JSON.stringify(run(updateBlock(p, "x1", { mount: { on: "gone", at: "1 m" } })).issues)).not.toMatch(/[\ue000\ue001]/);
   });
 
+  it("takes a tuner in the shack with a coax to the radio, and still asks for a return path where there is none", () => {
+    const shack = `format: 2\nbands: [80m]\nparts:\n  a: {type: mast, on: ground, west: 21 m, height: 14 m}\n  b: {type: mast, on: ground, west: -21 m, height: 9 m}\n  w: {type: wire, from: a at top, to: b at top, set by: supports, fed: FED}\n  line: {type: feedline, cable: LINE, length: 15 m}\n  tuner: {type: tuner}\n  jump: {type: feedline, cable: RG-213, length: 2 m}\n  radio: {type: radio}\nconnections:\n`;
+    const end = "  - tuner.radio to jump.antenna\n  - jump.radio to radio.antenna\n", with_ = (cable: string, lines: string[], fed = "center") => run(parseProject(shack.replace("LINE", cable).replace("FED", fed) + lines.map((l) => `  - ${l}\n`).join("") + end));
+    for (const [cable, x, y] of [["Window line", "wire1", "wire2"], ["RG-213", "pin", "shield"]]) for (const swap of [false, true]) {
+      const c = with_(cable, [`line.antenna.${x} to w.arm1`, `line.antenna.${y} to w.arm2`, `line.radio.${x} to tuner.antenna.${swap ? "shield" : "pin"}`, `line.radio.${y} to tuner.antenna.${swap ? "pin" : "shield"}`]);
+      expect(c.issues.filter((i) => i.level === "error").map((i) => i.message), `${cable} ${swap}`).toEqual([]);
+      expect(c.outward, `${cable} ${swap}`).toEqual(["jump", "tuner", "line"]); expect(c.turned).toEqual([]);
+    }
+    const wire = with_("RG-213", ["tuner.antenna.pin to w.near"], "end"); // straight to the end of a wire
+    expect(wire.issues.some((i) => i.level === "error" && /return/.test(i.message))).toBe(true);
+  });
+
+  it("doesn't call a wire loose that is connected to one end of a loop", () => {
+    const loop = (tail: string, close = "") => run(parseProject(`format: 2\nbands: [40m]\nparts:\n  a: {type: mast, on: ground, north: 6 m, west: 6 m, height: 11 m}\n  b: {type: mast, on: ground, north: 6 m, west: -5 m, height: 11 m}\n  c: {type: mast, on: ground, north: -5 m, height: 11 m}\n  w: {type: wire, from: a at top, via: [b at top, c at top], to: "w at near${close}", fed: ${close ? "false" : "end"}}\n  t: {type: wire, from: "w at near${tail}", set by: length+slope, length: 5 m, slope: 40 deg, heading: 45 deg}\n  radio: {type: radio}\nconnections:\n  - radio.antenna.pin to w.near\n  - radio.antenna.shield to w.far\n`)).issues.filter((i) => ["not-joined", "open-loop"].includes(i.code)).map((i) => i.code);
+    expect(loop(", bonded")).toEqual([]); expect(loop("")).toEqual(["not-joined"]);
+  });
+
   it("says once that there is no radio, and connects radials that are already there", () => {
     const p = starter("vertical"), bare = { ...p, blocks: p.blocks.filter((b) => b.type !== "radio"), wires: p.wires.filter((w) => !w.some((t) => t.startsWith("radio."))) };
     expect(run(bare).issues.filter((i) => i.level === "error").map((i) => i.code)).toEqual(["no-radio"]);
