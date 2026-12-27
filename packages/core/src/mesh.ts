@@ -1,10 +1,10 @@
 // Divides conductors into straight wires with segment counts. How finely depends on the engine and on what the user asks for.
 // Segment lengths are the only thing decided here: no answer is ever corrected afterward.
 
-import { type Compiled, type Ground, type Piece, type Strand } from "./compile.ts";
+import { type Compiled, type Ground, nearby, type Piece, type Strand } from "./compile.ts";
 import { CONDUCTIVITY, INSULATION } from "./materials.ts";
 import { LIGHT } from "./units.ts";
-import { dist, dot, lerp, norm, sub, type Vec3 } from "./vec.ts";
+import { approach, dist, dot, lerp, norm, sub, type Vec3 } from "./vec.ts";
 
 export interface MeshWire {
   /** Strand it came from. Results are mapped back through this. */
@@ -51,7 +51,10 @@ export interface MeshRules {
   shortest: number;
   /** How much of a buried radial gets short segments, in wavelengths in the soil. */
   reach: number;
-  /** An end lower than this share of its segment is joined to the soil by the engine, without a word. Segments are kept short enough to prevent it. */
+  /**
+   * An end that is closer than this share of its segment to the soil, or to the end of another segment, is joined to it by the engine, without a word.
+   * Segments are kept short enough to prevent it (research/scripts/joins.py).
+   */
   joins: number;
 }
 
@@ -94,6 +97,16 @@ export function runs(length: number, n: number, start: number, end: number): { f
   const all = [...half(start).reverse(), ...(middle ? [{ size: one * middle, segments: middle }] : []), ...half(end)];
   let at = 0;
   return all.map(({ size, segments }, i) => { const from = at; at = i === all.length - 1 ? length : at + size; return { from, to: at, segments }; });
+}
+
+/** Shortens segments that are so long that the engine would join their ends to something close by, or would lose a much shorter segment beside them. */
+function keepApart(wires: MeshWire[], joins: number) {
+  const each = (w: MeshWire) => dist(w.a, w.b) / w.segments, spare = joins / 0.8;
+  nearby(wires, wires.reduce((m, w) => Math.max(m, each(w)), 0) * spare, (i, j) => {
+    const [v, w] = [wires[i], wires[j]], meet = [v.a, v.b].some((p) => [w.a, w.b].some((q) => dist(p, q) < 1e-9)), apart = meet ? 0 : approach(v.a, v.b, w.a, w.b).d;
+    if (!meet && apart < 1e-9) return; // they cross, which is reported elsewhere
+    for (const [x, y] of [[v, w], [w, v]]) { const most = (meet ? each(y) : apart) / spare; if (each(x) > most * 1.000001) x.segments = Math.ceil(dist(x.a, x.b) / most); }
+  });
 }
 
 export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quality, rules: MeshRules): Mesh {
@@ -167,6 +180,8 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
     if (!s.copies) { put(s, i); return; }
     for (let k = 0; k < s.copies.count; k++) put(s, i, (2 * Math.PI * k) / s.copies.count, s.copies.center);
   });
+
+  keepApart(wires, rules.joins);
 
   const copies = useRing ? useRing.s.copies!.count : 1;
   return {

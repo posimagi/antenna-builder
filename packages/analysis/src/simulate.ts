@@ -95,7 +95,7 @@ export class Simulator {
     const ground = groundOf(project), c = compile(project, { ground, designMHz: designMHz(project), units });
     if (!c.ok || !c.ports.length) return { c, m: null, issues: c.issues, key: "" };
     const m = mesh(c, ground, bandOf(band).to, quality, withDetail(this.engine.rules, project.detail));
-    const issues = [...c.issues, ...this.engine.review(c, m, ground), ...[this.unfit(project, band, c, m, units) ?? []].flat()];
+    const issues = [...c.issues, ...this.engine.review(c, m, ground, middleOf(bandOf(band)), units), ...[this.unfit(project, band, c, m, units) ?? []].flat()];
     const key = JSON.stringify([m.ground, m.symmetry, m.ports, m.wires.map((w) => [w.segments, w.a, w.b, w.radius, w.conductivity, w.insulation])]);
     return { c, m: issues.some((i) => i.level === "error") ? null : m, issues, key };
   }
@@ -112,7 +112,7 @@ export class Simulator {
     if (m.segments <= most && share <= THICK.most) return { level: "warn", code: "engine-thick-here", message: `${size}. Results are less exact there.`, block: thick.block, fixes: [] };
     const fits = (p: Project, b: string) => { const q = p === project ? c : compile(p, { ground, designMHz: designMHz(p) }); return thick.d / short(b) <= THICK.most && mesh(q, ground, bandOf(b).to, "fine", withDetail(this.engine.rules, p.detail)).segments <= most; };
     const instead: Instead = { band, bands: project.bands.filter((b) => b !== band && fits(project, b)) }, now = project.detail?.segments ?? this.engine.rules.density;
-    const others = instead.bands.map((b) => bandOf(b).label), rest = others.length > 1 ? " The other bands still work." : others.length ? ` ${others[0]} still works.` : "";
+    const others = instead.bands.map((b) => bandOf(b).label), rest = others.length > 1 ? (others.length < project.bands.length - 1 ? ` ${others.length} other bands still work.` : " The other bands still work.") : others.length ? ` ${others[0]} still works.` : "";
     if (share > THICK.most) return { level: "error", code: "engine-too-thick", message: `${size}. The engine can only handle up to ${THICK.most * 100}%.${rest}`, block: thick.block, instead, fixes: [] };
     if (project.blocks.some((b) => b.segments) && fits({ ...project, blocks: project.blocks.map((b) => ({ ...b, segments: "" })) }, band)) instead.usual = true;
     // Fewer segments make every band less exact, so that is only offered if nothing else helps, or if someone asked for more than usual.

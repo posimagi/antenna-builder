@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { compile, evaluate, type Project, serializeProject } from "@app/core";
-import { BANDS, cableOf, design, DESIGNS, designMHz, groundOf, inFeet, STARTERS } from "../src/index.ts";
+import { compile, dist, evaluate, lerp, liftRadialsFix, mesh, parseProject, type Project, serializeProject, withDetail } from "@app/core";
+import { NEC2_RULES, NEC5_RULES } from "@app/engines";
+import { addPart, bandOf, BANDS, cableOf, design, DESIGNS, designMHz, groundOf, inFeet, settle, STARTERS } from "../src/index.ts";
 
 const look = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), of = (id: string) => DESIGNS.find((d) => d.id === id)!;
 const size = (p: Project, id: string, key: string) => evaluate(String(p.blocks.find((b) => b.id === id)![key]), "length");
@@ -11,6 +12,29 @@ describe("a design for a band", () => {
   });
   it("has nothing wrong with it on any band, from 2200 m to 1 mm", () => {
     for (const s of DESIGNS) for (const b of BANDS) expect(look(design(s, [b.id])).issues.filter((i) => i.level !== "info").map((i) => i.message), `${s.id}, ${b.id}`).toEqual([]);
+  });
+  it("has segments that no engine joins by itself, whatever the bands", () => {
+    // Ends that are closer than a share of a segment become one point, without a word (research/scripts/joins.py).
+    for (const s of DESIGNS) for (const bands of [["2200m"], ["2200m", "70cm"], ["80m", "1mm"], ["20m"], ["1mm"]]) {
+      const p = design(s, bands), c = look(p);
+      for (const rules of [NEC2_RULES, NEC5_RULES]) {
+        const m = mesh(c, groundOf(p), bandOf(bands[0]).to, "fine", withDetail(rules));
+        const nodes = m.wires.flatMap((w) => Array.from({ length: w.segments + 1 }, (_, i) => ({ at: i === w.segments ? w.b : lerp(w.a, w.b, i / w.segments), reach: (dist(w.a, w.b) / w.segments) * rules.joins })));
+        const close = nodes.some((x, i) => nodes.some((y, j) => { const d = j > i ? dist(x.at, y.at) : 0; return d > 1e-9 && d < Math.max(x.reach, y.reach); }));
+        expect(close, `${s.id}, ${bands}, ${rules.joins}`).toBe(false);
+      }
+    }
+  });
+  it("can have its radials raised for NEC-2, whatever they stand on", () => {
+    const wet = (p: Project) => { const c = look(p); return c.ok ? mesh(c, groundOf(p), bandOf(p.bands[0]).to, "fine", withDetail(NEC2_RULES)).wires.filter((w) => w.buried).map((w) => w.block) : c.issues.map((i) => i.message); };
+    const check = (what: string, p: Project) => { for (const r of p.blocks) if (r.type === "radials" && r.placement !== "raised") for (const units of ["metric", "feet"] as const) expect(wet(liftRadialsFix(r.id, p, units).apply(p)).filter((x) => x === r.id || x.includes(" ")), `${what} ${r.id} ${units}`).toEqual([]); };
+    for (const s of DESIGNS) for (const b of ["40m", "2m", "3cm"]) { const p = design(s, [b]); check(`${s.id} ${b}`, p); check(`${s.id} ${b}, one more`, addPart(p, "radials").project); }
+    const wire = "  a: {type: anchor point, on: ground, north: 8 m, height: 7 m}\n  w: {type: wire, from: ", file = (parts: string, live: string) => settle(parseProject(`format: 2\nbands: [40m]\nparts:\n${parts}\n  coax: {type: feedline, length: 10 m}\n  radio: {type: radio}\nconnections:\n  - coax.radio to radio.antenna\n  - coax.antenna.pin to ${live}\n  - coax.antenna.shield to r.hub`)).project;
+    check("beside a vertical", file("  v: {type: element, on: ground, north: 5 m, orientation: upright, length: 10 m, fed: base}\n  r: {type: radials, on: ground, north: 5000 mm}", "v.base"));
+    check("on a wire", file(`${wire}{on: ground}, to: a at top, fed: near}\n  r: {type: radials, on: w at near}`, "w.near"));
+    check("at the far end of a wire", file(`${wire}a at top, to: {on: ground}, fed: far}\n  r: {type: radials, on: w at far}`, "w.far"));
+    check("beside a wire", file(`${wire}{on: ground}, to: a at top, fed: near}\n  r: {type: radials, on: ground}`, "w.near"));
+    check("on a wire from a low support", file(`  b: {type: anchor point, on: ground, height: 1 cm}\n${wire}b at top, to: a at top, fed: near}\n  r: {type: radials, on: w at near}`, "w.near"));
   });
   it("is cut for the lowest band, whatever the order", () => {
     const p = design(of("dipole"), ["20m", "80m", "40m"]);

@@ -117,4 +117,18 @@ describe("asking the solver", async () => {
     finish(last("main")); finish(last("back"));
     setBand("20m"); expect(useApp.getState().fresh).toBe(true);
   });
+  it("keeps the answers of the other bands when a band without one is left again", () => {
+    const known = () => Object.keys(useApp.getState().answers).sort();
+    finish(last("main")); finish(last("back")); // 40 m and 20 m
+    setBand("10m"); setBand("20m"); expect(known()).toEqual(["20m", "40m"]); // before 10 m was done
+    finish(last("main")); expect(last("back").q.band).toBe("10m"); finish(last("back")); expect(known()).toEqual(["10m", "20m", "40m"]);
+    // One that has none, because its conductors are too thick there
+    edit((p) => updateBlock(p, "near", { height: "9 m" })); finish(last("main")); finish(last("back")); setBand("10m"); // 20 m and 40 m
+    say({ t: "update", ch: "main", id: last("main").id, issues: [{ level: "error", code: "engine-too-thick", message: "Too thick.", instead: { band: "10m", bands: ["20m", "40m"] } }], answer: null, done: true });
+    setBand("40m"); expect(known()).toEqual(["20m", "40m"]);
+    // One where the engine failed
+    setBand("10m"); say({ t: "failed", ch: "main", id: last("main").id, message: "It stopped.", raw: "" }); expect(known()).toEqual(["20m", "40m"]);
+    // An answer from before a change goes
+    setBand("20m"); finish(last("main")); edit((p) => updateBlock(p, "near", { height: "8 m" })); expect(known()).toEqual(["20m"]); setBand("40m"); expect(known()).toEqual([]);
+  });
 });

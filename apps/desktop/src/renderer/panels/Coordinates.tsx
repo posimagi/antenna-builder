@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { lengthScale } from "@app/core";
+import { brief } from "../diagram/layout.ts";
 import { select, useApp } from "../store.ts";
 
 const WAYS = ["North", "West", "Up"];
@@ -17,6 +18,6 @@ export function Coordinates() {
       <thead><tr><th rowSpan={2} scope="col">Conductor</th><th colSpan={3} scope="colgroup">From</th><th colSpan={3} scope="colgroup">To</th></tr>
         <tr>{["From", "To"].flatMap((end) => WAYS.map((way, k) => <th key={end + way} scope="col">{way}{scales[k].unit && <span> {scales[k].unit}</span>}</th>))}</tr></thead>
       <tbody>{c.strands.flatMap((s, i) => s.pieces.map((p, j) => (
-        <tr key={`${i}.${j}`} className={selected === s.block ? "on" : ""} onClick={() => select(s.block)}><td>{c.names[s.block]}{s.copies ? ` (1 of ${s.copies.count})` : ""}</td>{[...p.a, ...p.b].map((v, k) => <td key={k}>{scales[k % 3].show(v)}</td>)}</tr>)))}</tbody></table></div>
+        <tr key={`${i}.${j}`} className={selected === s.block ? "on" : ""} onClick={() => select(s.block)}><td title={brief(c.names[s.block]) === c.names[s.block] ? undefined : c.names[s.block]}>{brief(c.names[s.block])}{s.copies ? ` (1 of ${s.copies.count})` : ""}</td>{[...p.a, ...p.b].map((v, k) => <td key={k}>{scales[k % 3].show(v)}</td>)}</tr>)))}</tbody></table></div>
   );
 }

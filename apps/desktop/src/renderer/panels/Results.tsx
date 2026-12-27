@@ -3,6 +3,7 @@ import { azimuthCut, elevationCut, gainAt, REACH, reach } from "@app/analysis/pa
 import { format } from "@app/core";
 import { middleOf, bandOf } from "@app/parts";
 import { edgeOf, mhz, powerTable, summarize, swrAt } from "../charts/scale.ts";
+import { brief } from "../diagram/layout.ts";
 import { PolarChart } from "../charts/PolarChart.tsx";
 import { Swr } from "../charts/SwrChart.tsx";
 import { swrText } from "../diagram/Diagram.tsx";
@@ -129,8 +130,8 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
         {tab === "bands" && <AllBands />}
         {tab === "power" && <>
           <table className="losses" aria-label="Where the power goes">
-            <tbody>{powerTable(focus.power, focus.losses).map((r, i) => (
-              <tr key={i} className={`from-${r.kind}`} title={ABOUT[r.kind]}><th scope="row">{r.label}</th><td className="bar"><i style={{ marginLeft: `${r.bar[0] * 100}%`, width: `${(r.bar[1] - r.bar[0]) * 100}%` }} /></td><td>{r.watts}</td>
+            <tbody>{powerTable(focus.power, focus.losses).map((r, i) => ({ ...r, i, cut: brief(r.label.replace(/ loss$/, ""), 22) })).map(({ i, cut, ...r }) => (
+              <tr key={i} className={`from-${r.kind}`} title={cut.endsWith("…") ? `${r.label}. ${ABOUT[r.kind]}` : ABOUT[r.kind]}><th scope="row">{cut.endsWith("…") ? `${cut} loss` : r.label}</th><td className="bar"><i style={{ marginLeft: `${r.bar[0] * 100}%`, width: `${(r.bar[1] - r.bar[0]) * 100}%` }} /></td><td>{r.watts}</td>
                 <td title={r.unit === "dB" ? ABOUT.step : undefined}>{r.level}<span>{r.unit}</span></td><td>{r.share}</td></tr>))}</tbody></table>
         </>}
       </div>

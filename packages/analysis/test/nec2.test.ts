@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { compile, liftRadialsFix, mesh, type Project, withDetail } from "@app/core";
+import { compile, liftRadialsFix, mesh, parseProject, type Project, withDetail } from "@app/core";
 import { Cancelled, EngineError, type FrequencyResult, gridFor, installNec2, isNec2, NEC2_FILES, NEC2_RULES, Nec2Engine, plan } from "@app/engines";
-import { bandOf, designMHz, groundOf, middleOf, STARTERS } from "@app/parts";
+import { bandOf, design, DESIGNS, designMHz, groundOf, middleOf, STARTERS } from "@app/parts";
 import { combine, figures, Simulator, solveFeed, type Update } from "../src/index.ts";
 
 const files = join(dirname(fileURLToPath(import.meta.url)), "../../../node_modules/nec2c-wasm/prebuilts"), path = join(files, "nec2c.wasm");
@@ -26,7 +26,7 @@ async function solve(p: Project, band = p.bands[0]) {
   let r: FrequencyResult | undefined;
   await engine.run({ mesh: m, frequencies: [f], patterns: [f] }, (x) => { r = x; }, never);
   const s = solveFeed(c.parts, c.ports, r!.y, f)!, d = r!.y[0] ** 2 + r!.y[1] ** 2;
-  return { c, m, r: r!, issues: engine.review(c, m, ground), z: { re: r!.y[0] / d, im: -r!.y[1] / d }, figures: figures(combine(r!, s.ports, s.powerIn)!) };
+  return { c, m, r: r!, issues: engine.review(c, m, ground, f), z: { re: r!.y[0] / d, im: -r!.y[1] / d }, figures: figures(combine(r!, s.ports, s.powerIn)!) };
 }
 
 describe("NEC-2", () => {
@@ -71,8 +71,8 @@ describe("NEC-2", () => {
 
   it("refuses buried radials, and the offered fix brings a result", async () => {
     const p = starter("vertical"), a = prepare(p, "40m");
-    expect(engine.review(a.c, a.m, a.ground)).toContainEqual(expect.objectContaining({ level: "error", code: "engine-buried", block: "radials" }));
-    const lifted = liftRadialsFix("radials").apply(p), s = await solve(lifted);
+    expect(engine.review(a.c, a.m, a.ground, 7.15)).toContainEqual(expect.objectContaining({ level: "error", code: "engine-buried", block: "radials" }));
+    const lifted = liftRadialsFix("radials", p).apply(p), s = await solve(lifted);
     expect(s.c.issues.filter((i) => i.level === "error")).toEqual([]); expect(s.issues.filter((i) => i.level === "error")).toEqual([]);
     expect(lifted.blocks.find((b) => b.id === "radials")).toMatchObject({ placement: "raised" });
     expect(s.z.re).toBeGreaterThan(25); expect(s.z.re).toBeLessThan(60);
@@ -80,11 +80,23 @@ describe("NEC-2", () => {
 
   it("warns about radials on the ground, and about thin wire on thick tubing", async () => {
     const p = starter("vertical"), lying = { ...p, blocks: p.blocks.map((b) => (b.id === "radials" ? { ...b, placement: "surface" } : b)) };
-    const codes = (q: Project, band: string) => { const x = prepare(q, band); return engine.review(x.c, x.m, x.ground).filter((i) => i.level === "warn").map((i) => i.code); };
+    const codes = (q: Project, band: string) => { const x = prepare(q, band); return engine.review(x.c, x.m, x.ground, middleOf(bandOf(band))).filter((i) => i.level === "warn").map((i) => i.code); };
     const folded = { ...starter("dipole"), blocks: [...starter("dipole").blocks, { id: "fold", type: "load" as const, kind: "linear", length: "1 m", mount: { on: "driven", at: "2 m" } }] };
     expect(codes(folded, "20m")).toContain("engine-fold");
     expect(codes(lying, "40m")).toContain("engine-lying"); expect(codes(starter("gamma-yagi"), "20m")).toEqual(["engine-thick"]); expect(codes(starter("yagi"), "20m")).toEqual([]);
   });
+
+  it("calculates right after a job was canceled, even if its answer was already on the way", async () => {
+    const { m } = prepare(starter("dipole"), "20m"), all = Array.from({ length: 21 }, (_, i) => 14 + i * 0.0175);
+    for (let k = 0; k < 20; k++) {
+      const stop = new AbortController(), job = expect(engine.run({ mesh: m, frequencies: all, patterns: [] }, () => {}, stop.signal)).rejects.toBeInstanceOf(Cancelled);
+      await new Promise((done) => setTimeout(done, k));
+      const until = performance.now() + 60; while (performance.now() < until); // busy, so that nothing arrives before the job is canceled
+      stop.abort();
+      const seen: number[] = []; await engine.run({ mesh: m, frequencies: all, patterns: [] }, (r) => { seen.push(r.f); }, never); // more than there are workers, so that some have to wait
+      expect(seen).toHaveLength(21); await job;
+    }
+  }, 60_000);
 
   it("answers a whole band through the simulator, and stops when it is told to", async () => {
     const sim = new Simulator(engine), seen: Update[] = [];
@@ -100,6 +112,22 @@ describe("NEC-2", () => {
   it("says so when the engine can't solve a model", async () => {
     const { m } = prepare(starter("dipole"), "20m"), bad = { ...m, wires: m.wires.map((w) => ({ ...w, radius: 0 })) };
     await expect(engine.run({ mesh: bad, frequencies: [14.1], patterns: [] }, () => {}, never)).rejects.toBeInstanceOf(EngineError);
+  });
+
+  it("stops a run that doesn't end", async () => {
+    const hasty = new Nec2Engine({ path, limit: () => 1 }), { m } = prepare(starter("off-center"), "10m");
+    await expect(hasty.run({ mesh: m, frequencies: [28.1, 28.2], patterns: [28.1] }, () => {}, never)).rejects.toThrow(/still busy after 0 seconds/);
+    await hasty.dispose();
+  });
+
+  it("keeps wires apart that are close together, and ends together that meet", async () => {
+    // NEC-2 joins what is closer than 1/1000 of a segment, which is 7.9 m long on 630 m. It never finished with the first of these.
+    const ribbon = design(DESIGNS.find((d) => d.id === "folded")!, ["630m"]), spaced = (mm: number) => ({ ...ribbon, blocks: ribbon.blocks.map((b) => (b.type === "element" ? { ...b, foldSpacing: `${mm} mm` } : b)) });
+    const [near, far] = [await solve(spaced(7.5)), await solve(spaced(8.5))];
+    expect(Math.hypot(near.z.re - far.z.re, near.z.im - far.z.im)).toBeLessThan(5);
+    const vee = (mm: number) => parseProject(`format: 2\nbands: [20m]\nground: free-space\nparts:\n  a: {type: wire, from: {on: ground, up: 10 m}, to: {on: ground, north: 5 m, up: 10 m}, fed: near}\n  b: {type: wire, from: {on: ground, north: ${-mm} mm, up: 10 m}, to: {on: ground, north: -5 m, up: 10 m}}\n  radio: {type: radio}\nconnections:\n  - radio.antenna.pin to a.near\n  - radio.antenna.shield to b.near\n`);
+    const [exact, off] = [await solve(vee(0)), await solve(vee(0.7))];
+    expect(Math.hypot(exact.z.re - off.z.re, exact.z.im - off.z.im)).toBeLessThan(1);
   });
 
   it("doesn't wait forever for a worker that ends without a word", async () => {

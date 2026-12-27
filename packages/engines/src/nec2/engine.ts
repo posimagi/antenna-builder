@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Worker } from "node:worker_threads";
-import { type Compiled, dist, type Ground, type Issue, type Mesh, type MeshRules, type Vec3 } from "@app/core";
+import { type Compiled, dist, type Ground, type Issue, liftFor, LIGHT, type Mesh, type MeshRules, type UnitSystem, type Vec3 } from "@app/core";
 import { Cancelled, type Engine, EngineError, type EngineInfo, EngineLost, type FrequencyResult, type Job, type RunStats } from "../types.ts";
 import { type Nec2Point, plan, writeNec2 } from "./deck.ts";
 import { NEC2_FILES, NEC2_VERSION } from "./install.ts";
@@ -18,6 +18,8 @@ import { parseNec2 } from "./parse.ts";
  */
 export const NEC2_RULES: MeshRules = { density: 40, tips: 1, feeds: 1, ends: 1 / 8, shortest: 8, reach: 1.5, joins: 1e-3 };
 const BIG = 300; // segments, where a full pattern takes long enough to show a rough one first
+/** How long one frequency may take, in milliseconds. 2,900 segments took 20 s on the development PC with nothing else going on. */
+const patience = (segments: number) => 30_000 + 270_000 * Math.min(1, segments / 3000) ** 3;
 
 /** Runs in each worker. The program keeps its state between runs, so every run gets a fresh copy of it. */
 const WORKER = `
@@ -40,7 +42,7 @@ parentPort.on("message", async (deck) => {
 });`;
 
 interface Reply { text: string; code: number; said: string; lost?: string }
-interface Task { deck: string; signal: AbortSignal; resolve: (r: Reply) => void; reject: (e: Error) => void; stop: () => void; worker?: Worker }
+interface Task { deck: string; signal: AbortSignal; limit: number; resolve: (r: Reply) => void; reject: (e: Error) => void; stop: () => void; worker?: Worker; timer?: ReturnType<typeof setTimeout> }
 
 export class Nec2Engine implements Engine {
   readonly id = "nec2";
@@ -53,7 +55,8 @@ export class Nec2Engine implements Engine {
   private waiting: Task[] = [];
   private closed = false;
 
-  constructor(o: { path: string; parallel?: number }) { this.path = o.path; this.parallel = o.parallel ?? Math.min(8, Math.max(1, availableParallelism() - 1)); }
+  private limit: (segments: number) => number;
+  constructor(o: { path: string; parallel?: number; limit?: (segments: number) => number }) { this.path = o.path; this.limit = o.limit ?? patience; this.parallel = o.parallel ?? Math.min(8, Math.max(1, availableParallelism() - 1)); }
 
   async detect(): Promise<EngineInfo> {
     const info: EngineInfo = { id: this.id, name: "NEC-2", path: this.path, version: `(nec2c ${NEC2_VERSION})`, ok: false, rules: this.rules, notes: [] };
@@ -70,13 +73,13 @@ export class Nec2Engine implements Engine {
     return { ...info, ok: true };
   }
 
-  review(c: Compiled, m: Mesh, ground: Ground): Issue[] {
+  review(c: Compiled, m: Mesh, ground: Ground, mhz: number, units?: UnitSystem): Issue[] {
     const out: Issue[] = [], name = (b: string) => c.names[b] ?? b;
     const say = (level: Issue["level"], code: string, message: string, block?: string) => out.push({ level, code: `engine-${code}`, message, fixes: [], ...(block ? { block } : {}) });
     for (const block of new Set(m.wires.filter((w) => w.buried).map((w) => w.block))) say("error", "buried", `${name(block)} can't be calculated by NEC-2, because it can't handle wires in the soil.`, block);
     if (ground.kind === "real") {
-      const lying = c.strands.find((s) => s.copies && s.copies.count > 1 && s.pieces.every((q) => Math.min(q.a[2], q.b[2]) > 0 && Math.max(q.a[2], q.b[2]) < 0.03));
-      if (lying) say("warn", "lying", `${name(lying.block)} lie on the ground, and NEC-2 gets the impedance of such an antenna wrong. Raise them by at least 10 cm.`, lying.block);
+      const lying = c.strands.find((s) => s.copies && s.copies.count > 1 && s.pieces.every((q) => Math.min(q.a[2], q.b[2]) > 0 && Math.max(q.a[2], q.b[2]) < Math.min(0.03, LIGHT / mhz / 60)));
+      if (lying) say("warn", "lying", `${name(lying.block)} lie on the ground, and NEC-2 gets the impedance of such an antenna wrong. Raise them by at least ${liftFor(mhz, units)}.`, lying.block);
     }
     if (m.segments > this.capabilities.maxSegments || out.some((i) => i.level === "error")) return out; // too many segments are reported where the band is known
     const fold = c.strands.find((s) => s.ends[0] === `${s.block}.p` && s.ends[1] === `${s.block}.q`);
@@ -84,7 +87,7 @@ export class Nec2Engine implements Engine {
     const worst = thickest(c);
     if (worst && worst.ratio >= 4) say("warn", "thick", `NEC-2 isn't exact where thin wire meets thick tubing, as at ${worst.a === worst.b ? name(worst.a) : `${name(worst.a)} and ${name(worst.b)}`}. The gain can be about 0.5 dB off. With a gamma match or a shunt-fed tower, SWR and gain can both be far off.`, worst.a);
     else if (worst && worst.ratio >= 1.2) say("info", "tapered", `NEC-2 isn't exact for tubing of several diameters, as in ${name(worst.a)}. The resonant frequency may be slightly off.`, worst.a);
-    if (m.segments > 1200) say("info", "slow", `This is a big model (${m.segments} segments), so results take longer.`);
+    if (m.segments > 1200) say("info", "slow", `This is a big model (${m.segments.toLocaleString("en-US")} segments), so results take longer.`);
     return out;
   }
 
@@ -95,7 +98,7 @@ export class Nec2Engine implements Engine {
     const points = job.frequencies.flatMap((f): Nec2Point[] => (!job.patterns.includes(f) ? [{ f, pattern: false }] : job.rough === "only" ? [{ f, pattern: "rough" }] : job.rough && mesh.segments > BIG ? [{ f, pattern: "rough" }, { f, pattern: "full" }] : [{ f, pattern: "full" }]));
     try {
       await Promise.all(points.map(async (point) => {
-        const { text, code, said } = await this.ask(writeNec2(mesh, p, [point]), both);
+        const { text, code, said } = await this.ask(writeNec2(mesh, p, [point]), both, this.limit(mesh.segments));
         const [r] = parseNec2(code ? "" : text, mesh, p, [point], `${code ? text.slice(-2000) : ""}\n${said}`);
         if (!signal.aborted) onResult(r);
       }));
@@ -117,12 +120,12 @@ export class Nec2Engine implements Engine {
 
   // ---------- workers ----------
 
-  private ask(deck: string, signal: AbortSignal): Promise<Reply> {
+  private ask(deck: string, signal: AbortSignal, limit = 30_000): Promise<Reply> {
     if (signal.aborted || this.closed) return Promise.reject(new Cancelled());
     return new Promise<Reply>((resolve, reject) => {
-      const over = () => signal.removeEventListener("abort", t.stop);
+      const over = () => { clearTimeout(t.timer); signal.removeEventListener("abort", t.stop); };
       const t: Task = {
-        deck, signal, resolve: (r) => { over(); resolve(r); }, reject: (e) => { over(); reject(e); },
+        deck, signal, limit, resolve: (r) => { over(); resolve(r); }, reject: (e) => { over(); reject(e); },
         stop: () => {
           this.waiting = this.waiting.filter((x) => x !== t);
           if (t.worker) this.drop(t.worker); // it can't be interrupted, only ended
@@ -138,10 +141,13 @@ export class Nec2Engine implements Engine {
   private drop(w: Worker) { this.busy.delete(w); this.idle = this.idle.filter((x) => x !== w); void w.terminate(); }
   private next() {
     while (this.waiting.length && !this.closed && (this.idle.length || this.busy.size < this.parallel)) {
-      const t = this.waiting.shift()!, w = this.idle.pop() ?? this.start();
+      const t = this.waiting.shift()!;
+      if (t.signal.aborted) continue; // its own turn to stop comes next
+      const w = this.idle.pop() ?? this.start();
       t.worker = w;
       this.busy.set(w, t);
       w.ref(); // the process may end while it is idle, but not while it calculates
+      t.timer = setTimeout(() => { this.drop(w); t.reject(new EngineError(`The engine was still busy after ${Math.round(t.limit / 1000)} seconds, so it was stopped.`)); this.next(); }, t.limit);
       w.postMessage(t.deck);
     }
   }
@@ -150,7 +156,8 @@ export class Nec2Engine implements Engine {
     w.unref();
     w.on("message", (r: Reply) => {
       const t = this.busy.get(w);
-      if (r.lost) { this.drop(w); t?.reject(new EngineLost("NEC-2 couldn't be started.", r.lost)); } else { this.busy.delete(w); this.idle.push(w); w.unref(); t?.resolve(r); }
+      if (!t) return; // canceled after it had answered, so it is about to end
+      if (r.lost) { this.drop(w); t.reject(new EngineLost("NEC-2 couldn't be started.", r.lost)); } else { this.busy.delete(w); this.idle.push(w); w.unref(); t.resolve(r); }
       this.next();
     });
     const died = (why: string) => { const t = this.busy.get(w); this.drop(w); t?.reject(new EngineError("NEC-2 stopped while it was calculating.", why)); this.next(); };

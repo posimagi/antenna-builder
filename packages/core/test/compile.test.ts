@@ -228,6 +228,17 @@ describe("checks", () => {
     p = updateBlock(p, "counterpoise", { mount: { on: "near", at: "5 m" } });
     expect(codes(run(p))).toContain("apart");
   });
+  it("names the parts that a line joins from too far away, and reports a part below ground once", () => {
+    const p = starter("yagi"), c = run({ ...p, wires: [...p.wires, ["reflector.end1", "director.end1"]] });
+    expect(c.issues.find((i) => i.code === "apart")!.message).toMatch(/^A line joins points on Reflector and Director that are 5\.\d+ m apart\./);
+    const low = updateBlock(starter("inverted-v"), "mast", { height: "3 m" }), coil: Block = { id: "coil", type: "load", kind: "coil", mount: { on: "driven", at: "3 m" } };
+    const said = run({ ...low, blocks: [...low.blocks, coil] }).issues.filter((i) => i.code === "below-ground"); expect(said).toHaveLength(1);
+    expect(said[0].message).toBe(run(low).issues.find((i) => i.code === "below-ground")!.message);
+  });
+  it("puts ends that count as one point at exactly the same place", () => {
+    const c = run(parseProject("format: 2\nbands: [20m]\nparts:\n  a: {type: wire, from: {on: ground, up: 10 m}, to: {on: ground, north: 5 m, up: 10 m}}\n  b: {type: wire, from: {on: ground, north: 5000.6 mm, up: 10 m}, to: {on: ground, north: 5 m, up: 7 m}}\n"));
+    expect(wires(c, "b")[0].a).toEqual(wires(c, "a").at(-1)!.b);
+  });
   it("reports bad values where they are, and still draws", () => {
     const c = run(updateBlock(starter("yagi"), "driven", { length: "ten" }));
     expect(c.issues[0]).toMatchObject({ block: "driven", prop: "length", level: "error" });

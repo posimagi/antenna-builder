@@ -1,6 +1,6 @@
 // What the rest of the app knows about an engine. Nothing outside this package may depend on a particular one.
 
-import type { Issue, Compiled, Mesh, MeshRules, Ground } from "@app/core";
+import type { Issue, Compiled, Mesh, MeshRules, Ground, UnitSystem } from "@app/core";
 
 export interface EngineInfo {
   id: string;
@@ -55,7 +55,7 @@ export interface Engine {
   rules: MeshRules;
   detect(): Promise<EngineInfo>;
   /** What this engine cannot do with this model. */
-  review(c: Compiled, m: Mesh, ground: Ground): Issue[];
+  review(c: Compiled, m: Mesh, ground: Ground, mhz: number, units?: UnitSystem): Issue[];
   run(job: Job, onResult: (r: FrequencyResult) => void, signal: AbortSignal): Promise<RunStats>;
   /** The input of the run, for people who want to see it. */
   describe(job: Job): string;

@@ -3,7 +3,7 @@ import type { Loss, Side as SideReading } from "@app/analysis";
 import { areasOf, cableAt, canConnect, connect, endIds, format, isPost, isWired, mateOf, type Project, references, SPECS, terminalsAt, toInput, updateBlock } from "@app/core";
 import { addPart, duplicatePart, mountOn, type PartId, partOf, removePart } from "@app/parts";
 import { beginGesture, edit, endGesture, MOST_ZOOM, select, selectLine, units, useApp } from "../store.ts";
-import { BOX, curve, type End, layout, PAIR, type Pin, type Plug, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
+import { BOX, brief, curve, type End, layout, PAIR, type Pin, type Plug, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
 
 type Drag =
   | { t: "slide"; id: string; on: string; grab: number; from: Pt; moved: boolean }
@@ -230,7 +230,7 @@ export function Diagram() {
       {scene.fans.map((f) => (
         <g key={f.block} className={`fan ${on(f.block) ? "sel" : ""}`} data-block={f.block} tabIndex={0} role="button" aria-label={`${f.title}, ${f.sub}`} onKeyDown={(e) => nudge(e, f.block)} onPointerDown={(e) => { e.stopPropagation(); select(f.block); }}>
           {f.spread.map((q, i) => <line key={i} x1={f.at.x} y1={f.at.y} x2={q.x} y2={q.y} />)}
-          <text x={f.label.x} y={f.label.y} textAnchor={f.anchor}><tspan>{f.title}</tspan><tspan className="small" x={f.label.x} dy={15}>{f.sub}</tspan></text>
+          <text x={f.label.x} y={f.label.y} textAnchor={f.anchor}>{brief(f.title) !== f.title && <title>{f.title}</title>}<tspan>{brief(f.title)}</tspan><tspan className="small" x={f.label.x} dy={15}>{f.sub}</tspan></text>
         </g>
       ))}
       {scene.bars.map((b) => {
@@ -250,7 +250,7 @@ export function Diagram() {
             {b.near ? b.hollow && <path className="core solid" d={tapered(b, 5)} /> : (b.kind === "support" || b.hollow) && <path className="core" d={d} strokeWidth={b.width - (b.hollow ? 9 : 4)} />}
             {b.ticks?.map((q, i) => <line key={i} className="tick" x1={q.x} x2={q.x} y1={q.y - 4} y2={q.y + 4} />)}
             {b.at && b.kind === "metal" && <rect className="grip" x={b.at.x - 12} y={b.at.y - 10} width={24} height={20} rx={5} />}
-            {b.title && <text x={b.label.x} y={b.label.y} textAnchor={b.anchor}><tspan>{b.title}</tspan><tspan className="small" x={b.label.x} dy={15}>{b.sub}</tspan></text>}
+            {b.title && <text x={b.label.x} y={b.label.y} textAnchor={b.anchor}>{brief(b.title) !== b.title && <title>{b.title}</title>}<tspan>{brief(b.title)}</tspan><tspan className="small" x={b.label.x} dy={15}>{b.sub}</tspan></text>}
           </g>
         );
       })}

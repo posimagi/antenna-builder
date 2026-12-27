@@ -5,7 +5,7 @@ import type { EngineInfo } from "@app/engines";
 import { format, type Project } from "@app/core";
 import { referenceDipole } from "@app/parts";
 import type { Channel, FromSolver, ToSolver } from "../shared/protocol.ts";
-import { type Pinned, type State, useApp } from "./store.ts";
+import { type Pinned, type State, useApp, without } from "./store.ts";
 
 const get = useApp.getState, set = useApp.setState;
 let port: MessagePort | null = null, count = 0;
@@ -60,7 +60,7 @@ function hear(m: FromSolver) {
     if (m.path !== wanted) return; // another one was chosen in the meantime
     const s = get(), old = s.answers[s.band];
     // Another engine has other answers. Without one, answers that still fit stay, and the others would never be replaced.
-    set({ engine: m.info, ...(m.info?.ok ? { answers: old ? { [s.band]: old } : {}, fresh: false, stability: null, failure: null, unfit: {} } : { busy: false, ...(s.fresh ? {} : { answers: {} }) }) });
+    set({ engine: m.info, ...(m.info?.ok ? { answers: old ? { [s.band]: old } : {}, fresh: false, stability: null, failure: null, unfit: {} } : { busy: false, ...(s.fresh ? {} : { answers: without(s.answers, s.band) }) }) });
     asked.main = asked.back = checked = null;
     tried.project = null;
     next();
@@ -74,23 +74,23 @@ function hear(m: FromSolver) {
   }
   const a = asked[m.ch];
   if (!a || a.id !== m.id) return;
-  const s = get(), current = a.project === s.project;
+  const s = get(), current = a.project === s.project, seen = a.band === s.band;
   /** A band without results says why, instead of waiting for them forever. */
-  const without = (word: string, why: string) => { if (current) set({ unfit: { ...s.unfit, [a.band]: { word, why } } }); };
+  const none = (word: string, why: string) => { if (current) set({ unfit: { ...s.unfit, [a.band]: { word, why } } }); };
   if (m.t === "failed") {
     a.done = true;
-    without("failed", m.message);
-    if (m.ch === "main") set({ busy: false, ...(current ? { failure: { message: m.message, raw: m.raw }, answers: {}, fresh: false } : {}) });
+    none("failed", m.message);
+    if (m.ch === "main") set({ busy: false, ...(current ? { failure: { message: m.message, raw: m.raw }, answers: without(s.answers, a.band), fresh: false } : {}) });
   } else {
     a.done = m.done;
     const bad = m.issues.find((i) => i.instead), unsolved = m.done && m.answer && !m.answer.focus && m.issues[0];
-    if (bad) without(bad.code === "engine-too-big" ? "too large" : "too thick", bad.message); else if (unsolved) without("unsolvable", unsolved.message);
+    if (bad) none(bad.code === "engine-too-big" ? "too large" : "too thick", bad.message); else if (unsolved) none("unsolvable", unsolved.message);
     if (m.ch === "back") { if (m.done && m.answer && current) set({ answers: { ...s.answers, [a.band]: m.answer } }); }
     else {
-      const patch: Partial<State> = { busy: !m.done, failure: null, engineIssues: m.issues }, none = m.done && !m.answer?.focus;
+      const patch: Partial<State> = { busy: !m.done, failure: null, engineIssues: m.issues };
       // Hold the last full picture until the new one has a pattern, so that the charts don't blink.
-      if (m.answer?.focus && (current || s.dragging)) { patch.answers = { ...s.answers, [a.band]: m.answer }; patch.fresh = current; }
-      if (none && current) { patch.answers = bad || m.answer ? Object.fromEntries(Object.entries(s.answers).filter(([b]) => b !== a.band)) : {}; patch.fresh = false; } // the other bands may be fine
+      if (m.answer?.focus && (current || (s.dragging && seen))) { patch.answers = { ...s.answers, [a.band]: m.answer }; patch.fresh = current && seen; }
+      if (m.done && !m.answer?.focus && current) { patch.answers = without(s.answers, a.band); patch.fresh = false; } // the other bands may be fine
       set(patch);
     }
   }

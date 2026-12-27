@@ -144,7 +144,9 @@ export const showDrawing = () => { if (get().choosing) set({ choosing: false });
 export const zoomDrawing = (by: number) => set((s) => ({ view: by ? { ...s.view, zoom: Math.min(MOST_ZOOM, Math.max(1, s.view.zoom * by)) } : WHOLE }));
 export const openDialog = (dialog: Dialog) => set({ dialog });
 /** Answers from an older version of the project are cleared on every edit, except the one on screen, which `fresh` describes. */
-export const setBand = (band: string) => set((s) => (s.band === band ? {} : { band, focus: undefined, stability: null, fresh: !!s.answers[band] && s.fresh, answers: s.fresh ? s.answers : {}, message: null }));
+/** Results without those of one band. Only the band on screen can have some from before a change, and those have to go before another one is on screen. */
+export const without = (answers: Record<string, Answer>, band: string) => Object.fromEntries(Object.entries(answers).filter(([b]) => b !== band));
+export const setBand = (band: string) => set((s) => (s.band === band ? {} : { band, focus: undefined, stability: null, fresh: !!s.answers[band], answers: s.fresh ? s.answers : without(s.answers, s.band), message: null }));
 export const setFocus = (f: number) => set({ focus: f, stability: null });
 
 export async function changeSettings(patch: Partial<Settings>) {

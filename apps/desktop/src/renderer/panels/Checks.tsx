@@ -11,7 +11,7 @@ export function Checks() {
     const wet = (i.code === "engine-buried" || i.code === "engine-lying") && blocks.find((b) => b.id === i.block)?.type === "radials";
     const { band, segments, usual } = i.instead ?? { band: "" };
     return { ...i, fixes: [
-      ...(wet ? [liftRadialsFix(i.block!, units)] : []),
+      ...(wet ? [liftRadialsFix(i.block!, project, units)] : []),
       ...(usual ? [{ label: "Use the usual number of segments", apply: (p: Project) => ({ ...p, blocks: p.blocks.map((b) => (b.segments ? { ...b, segments: "" } : b)) }) }] : []),
       ...(segments ? [{ label: `Use ${segments} segments per half wave`, apply: (p: Project) => ({ ...p, detail: { ...p.detail, segments } }) }] : []),
       ...(band && project.bands.length > 1 ? [{ label: `Remove ${bandOf(band).label}`, apply: (p: Project) => ({ ...p, bands: p.bands.filter((b) => b !== band) }) }] : []),

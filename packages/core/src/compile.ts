@@ -208,6 +208,7 @@ class Compiler {
     for (const b of this.p.blocks) if (b.type === "feedline") this.shield(b);
     this.liftSurfaceHubs();
     this.liftLooseEnds();
+    this.settleEnds();
     for (const s of this.strands) { const b = this.byId.get(s.block)!; if (propText(b, "segments")) s.segments = this.val(b, "segments"); }
     const ports = this.ports();
     const parts = this.circuit();
@@ -938,6 +939,17 @@ class Compiler {
     }
   }
 
+  /** Ends that count as one point get exactly the same place. An engine doesn't join them otherwise (`gap` in research/scripts/joins.py). */
+  private settleEnds() {
+    const known = [...this.strands.filter((s) => s.copies).map((s) => s.pieces[0].a), ...this.grounds.map((g) => g.at)];
+    const settle = (v: Vec3) => { const at = known.find((x) => dist(x, v) < this.same); if (!at) known.push(v); return at ?? v; };
+    for (const s of this.strands) {
+      if (s.copies) continue;
+      const n = s.pieces.length - 1, a = settle(s.pieces[0].a), b = settle(s.pieces[n].b);
+      if (n || a !== b) s.pieces = s.pieces.map((q, i) => ({ ...q, a: i ? q.a : a, b: i < n ? q.b : b }));
+    }
+  }
+
   /** The way of a coax to the ground: straight down from the feedpoint, or a little to the side of what is in the way, such as a metal boom. */
   private wayDown(at: Vec3, drop: number): Vec3[] {
     const low = at[2] - drop, straight: Vec3[] = [at, [at[0], at[1], low]], want = this.gap / 2, most = 8 * this.gap;
@@ -1183,11 +1195,12 @@ class Compiler {
       if (!x.length || !y.length || x.some((e) => y.some((f) => dist(e.at, f.at) < this.same))) continue;
       this.issue("error", "apart", `The two sides of ${this.name(b.id)} connect to points ${this.show(dist(x[0].at, y[0].at))} apart. Lines here have no length, so move one part to the other or add a wire.`, { block: b.id });
     }
-    const roots = new Map<string, Vec3>();
+    const roots = new Map<string, { at: Vec3; block?: string }>();
     for (const e of ends) {
-      const r = this.find(e.node), first = roots.get(r);
-      if (!first) roots.set(r, e.at);
-      else if (dist(first, e.at) > this.same) this.issue("error", "apart", `A line joins two points that are ${this.show(dist(first, e.at))} apart. Lines have no length and don't radiate. Add a wire between them instead.`, { block: this.strands[e.strand]?.block });
+      const r = this.find(e.node), first = roots.get(r), block = this.strands[e.strand]?.block;
+      if (!first) { roots.set(r, { at: e.at, block }); continue; }
+      const d = dist(first.at, e.at), where = first.block && block ? (first.block === block ? `two points of ${this.name(block)}` : `points on ${this.name(first.block)} and ${this.name(block)}`) : "two points";
+      if (d > this.same) this.issue("error", "apart", `A line joins ${where} that are ${this.show(d)} apart. Lines have no length and don't radiate. Add a wire between them instead.`, { block });
     }
     if (!this.issues.some((i) => i.level === "error") && !this.reaches(ports, parts)) {
       const out = this.p.blocks.find((b) => this.left.has(b.id) && (SPECS[b.type].family === "conductor" || b.type === "gamma") && terminalsOf(b, this.p).some((t) => this.hasLine(t.ref)));
@@ -1317,16 +1330,15 @@ class Compiler {
         this.issue("error", "thick", `${this.name(id)} ${this.many(id) ? "are thicker than they are" : "is thicker than it is"} long.`, { block: id, prop: "diameter" });
       }
     }
-    for (const s of this.strands) {
-      if (!real || s.copies) continue;
-      const zs = s.pieces.flatMap((q) => [q.a[2], q.b[2]]), low = Math.min(...zs);
-      if (low < -1e-6) this.issue("error", "below-ground", this.many(s.block) ? `${this.name(s.block)} go ${this.show(-low)} below ground. Raise them or make them shorter.` : `${this.name(s.block)} goes ${this.show(-low)} below ground. Raise it or make it shorter.`, { block: s.block });
-      else if (s.pieces.some((q) => Math.max(q.a[2], q.b[2]) < this.touch)) {
-        this.issue("error", "at-surface", `${this.name(s.block)} ${this.many(s.block) ? "lie" : "lies"} exactly at ground level, which can't be calculated. Raise ${this.many(s.block) ? "them" : "it"}.`, { block: s.block });
+    for (const id of real ? new Set(this.strands.filter((s) => !s.copies).map((s) => s.block)) : []) {
+      const own = this.strands.filter((s) => s.block === id && !s.copies).flatMap((s) => s.pieces), low = Math.min(...own.flatMap((q) => [q.a[2], q.b[2]])), many = this.many(id);
+      if (low < -1e-6) this.issue("error", "below-ground", many ? `${this.name(id)} go ${this.show(-low)} below ground. Raise them or make them shorter.` : `${this.name(id)} goes ${this.show(-low)} below ground. Raise it or make it shorter.`, { block: id });
+      else if (own.some((q) => Math.max(q.a[2], q.b[2]) < this.touch)) {
+        this.issue("error", "at-surface", `${this.name(id)} ${many ? "lie" : "lies"} exactly at ground level, which can't be calculated. Raise ${many ? "them" : "it"}.`, { block: id });
       }
     }
     const close = Math.min(0.1, this.shortest / 120), all = this.strands.flatMap((s, i) => s.copies ? [] : s.pieces.map((q) => ({ ...q, i, block: s.block })));
-    if (all.length > MOST_PIECES) { this.issue("error", "too-many", `This antenna has ${all.length} straight pieces of conductor, which is more than any engine can calculate.`); return; }
+    if (all.length > MOST_PIECES) { this.issue("error", "too-many", `This antenna has ${all.length.toLocaleString("en-US")} straight pieces of conductor, which is more than any engine can calculate.`); return; }
     // Of several places where the same two parts come close in the same way, the first one is enough. Nobody reads more than a hundred of them.
     const found = new Map<string, { x: number; y: number; say: () => void }>();
     nearby(all, close, (x, y) => {
