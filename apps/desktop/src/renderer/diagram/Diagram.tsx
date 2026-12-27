@@ -85,9 +85,10 @@ export function Diagram() {
   const mid = middle(view.x, view.y), goTo = (q: Pt, zoom = view.zoom) => useApp.setState({ view: { zoom, x: q.x / scene.width, y: q.y / scene.height } });
   const wheel = useRef<(e: WheelEvent) => void>(() => {});
   wheel.current = (e) => {
+    if (!e.ctrlKey && !e.metaKey) return; // Ctrl, or ⌘ on a Mac. Pinching on a touchpad arrives as Ctrl with many small steps, and one notch of a wheel as a large one
     e.preventDefault();
     if (drag.current?.t === "pan") return;
-    const p = at(e), zoom = clamp(view.zoom * Math.exp(-(e.deltaMode ? e.deltaY * 33 : e.deltaY) * (e.ctrlKey ? 0.01 : 0.0018)), 1, MOST_ZOOM), k = view.zoom / zoom; // two fingers on a touchpad count as Ctrl
+    const p = at(e), zoom = clamp(view.zoom * Math.exp(clamp(-(e.deltaMode ? e.deltaY * 33 : e.deltaY) * 0.01, -0.22, 0.22)), 1, MOST_ZOOM), k = view.zoom / zoom;
     if (zoom !== view.zoom) goTo({ x: p.x + (mid.x - p.x) * k, y: p.y + (mid.y - p.y) * k }, zoom); // what is under the pointer stays there
   };
   useEffect(() => { const el = svg.current!, on = (e: WheelEvent) => wheel.current(e); el.addEventListener("wheel", on, { passive: false }); return () => el.removeEventListener("wheel", on); }, []);

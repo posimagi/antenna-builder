@@ -296,6 +296,10 @@ test("the drawing can be made larger, moved, and worked in at any size", async (
   await page.keyboard.press("Control+-"); await page.keyboard.press("Control+0"); expect(await box()).toEqual(all);
   // What is under the pointer stays there.
   await page.mouse.move(at0.x, at0.y); for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -120);
+  await page.waitForTimeout(300); expect(await box()).toEqual(all); // the wheel alone does nothing
+  await page.keyboard.down("Control"); await page.mouse.wheel(0, -120); await expect.poll(async () => (await box())[2]).toBeCloseTo(all[2] / 1.246, 0); // one notch is a small step
+  for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -120);
+  await page.keyboard.up("Control");
   await expect.poll(async () => (await box())[2]).toBeLessThan(all[2] / 2);
   const at1 = await middle(director); expect(Math.hypot(at1.x - at0.x, at1.y - at0.y)).toBeLessThan(3);
   await shot(page, "zoomed-in");
