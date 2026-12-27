@@ -127,7 +127,7 @@ describe("missing connections", () => {
 
 describe("coax with its outside included", () => {
   it("finds its way past metal supports, loops, and folded dipoles", () => {
-    for (const d of DESIGNS) for (const band of ["80m", "20m", "2m"]) for (const metal of [false, true]) {
+    for (const d of DESIGNS) for (const band of ["80m", "20m", "2m", "70cm", "23cm"]) for (const metal of band.endsWith("cm") ? [false] : [false, true]) { // masts of the usual thickness don't fit into the smallest antennas
       const p = design(d, [band]), all = { ...p, blocks: p.blocks.map((b): Block => (b.type === "feedline" && b.cable !== "450-ohm line" ? { ...b, outside: "include" } : metal && (b.type === "mast" || b.type === "boom") ? { ...b, metal: true } : b)) };
       const c = compile(all, { ground: groundOf(all), designMHz: designMHz(all) }); expect(c.issues.filter((i) => i.level !== "info").map((i) => i.message), `${d.id} on ${band}${metal ? " with metal supports" : ""}`).toEqual([]);
     }

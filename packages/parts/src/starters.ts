@@ -284,4 +284,81 @@ connections:
   - coax.antenna.shield to driven.arm2
   - coax.radio to radio.antenna
 `, "yagi"),
+  // Scaled down from 20 m, the tubes of these two would be much thinner than anyone uses.
+  starter("gamma-yagi-2m", "Gamma-matched Yagi for 2 m", `
+name: 2m Yagi with a gamma match
+bands: [2m]
+parts:
+  mast: {type: mast, on: ground, height: 6 m}
+  boom: {type: boom, on: mast at top, length: 0.52 m, heading: 0 deg, metal: true, diameter: 20 mm}
+  reflector: {type: element, on: "boom at 0 m, bonded", orientation: across, length: 1.02 m, diameter: 6 mm, material: aluminum}
+  driven: {type: element, on: "boom at 0.23 m, bonded", orientation: across, length: 0.95 m, diameter: 6 mm, material: aluminum}
+  director: {type: element, on: "boom at 0.52 m, bonded", orientation: across, length: 0.894 m, diameter: 6 mm, material: aluminum}
+  gamma: {type: gamma match, on: driven at center, length: 112 mm, spacing: 20 mm, diameter: 4 mm, series: 8.6 pF, side: below}
+  coax: {type: feedline, cable: LMR-400, length: 10 m}
+  radio: {type: radio, power: 50 W}
+connections:
+  - coax.antenna.pin to gamma.radio.rod
+  - coax.antenna.shield to gamma.radio.element
+  - coax.radio to radio.antenna
+`, "gamma-yagi"),
+  starter("gamma-yagi-70cm", "Gamma-matched Yagi for 70 cm", `
+name: 70cm Yagi with a gamma match
+bands: [70cm]
+parts:
+  mast: {type: mast, on: ground, height: 6 m}
+  boom: {type: boom, on: mast at top, length: 0.17 m, heading: 0 deg, metal: true, diameter: 15 mm}
+  reflector: {type: element, on: "boom at 0 m, bonded", orientation: across, length: 0.345 m, diameter: 4 mm, material: aluminum}
+  driven: {type: element, on: "boom at 75 mm, bonded", orientation: across, length: 0.32 m, diameter: 4 mm, material: aluminum}
+  director: {type: element, on: "boom at 0.17 m, bonded", orientation: across, length: 0.29 m, diameter: 4 mm, material: aluminum}
+  gamma: {type: gamma match, on: driven at center, length: 31.8 mm, spacing: 15 mm, diameter: 3 mm, series: 3.9 pF, side: below}
+  coax: {type: feedline, cable: LMR-400, length: 10 m}
+  radio: {type: radio, power: 50 W}
+connections:
+  - coax.antenna.pin to gamma.radio.rod
+  - coax.antenna.shield to gamma.radio.element
+  - coax.radio to radio.antenna
+`, "gamma-yagi"),
+  starter("hairpin-yagi-2m", "Hairpin-matched Yagi for 2 m", `
+name: 2m Yagi with a hairpin match
+bands: [2m]
+parts:
+  mast: {type: mast, on: ground, height: 6 m}
+  boom: {type: boom, on: mast at top, length: 0.52 m, heading: 0 deg}
+  reflector: {type: element, on: boom at 0 m, orientation: across, length: 1.02 m, diameter: 6 mm, material: aluminum}
+  driven: {type: element, on: boom at 0.23 m, orientation: across, length: 0.945 m, fed: center, diameter: 6 mm, material: aluminum}
+  director: {type: element, on: boom at 0.52 m, orientation: across, length: 0.894 m, diameter: 6 mm, material: aluminum}
+  hairpin: {type: hairpin, length: 51.6 mm, spacing: 20 mm, diameter: 3 mm}
+  balun: {type: transformer, ratio: 1:1}
+  coax: {type: feedline, cable: LMR-400, length: 10 m}
+  radio: {type: radio, power: 50 W}
+connections:
+  - balun.antenna.hot to driven.arm1
+  - balun.antenna.return to driven.arm2
+  - hairpin.across.side1 to driven.arm1
+  - hairpin.across.side2 to driven.arm2
+  - coax.antenna to balun.radio
+  - coax.radio to radio.antenna
+`, "hairpin-yagi"),
+  starter("hairpin-yagi-70cm", "Hairpin-matched Yagi for 70 cm", `
+name: 70cm Yagi with a hairpin match
+bands: [70cm]
+parts:
+  mast: {type: mast, on: ground, height: 6 m}
+  boom: {type: boom, on: mast at top, length: 0.17 m, heading: 0 deg}
+  reflector: {type: element, on: boom at 0 m, orientation: across, length: 0.345 m, diameter: 4 mm, material: aluminum}
+  driven: {type: element, on: boom at 75 mm, orientation: across, length: 0.311 m, fed: center, diameter: 4 mm, material: aluminum}
+  director: {type: element, on: boom at 0.17 m, orientation: across, length: 0.29 m, diameter: 4 mm, material: aluminum}
+  hairpin: {type: hairpin, length: 19.2 mm, spacing: 12 mm, diameter: 2 mm}
+  balun: {type: transformer, ratio: 1:1}
+  coax: {type: feedline, cable: LMR-400, length: 10 m}
+  radio: {type: radio, power: 50 W}
+connections:
+  - balun.antenna.hot to driven.arm1
+  - balun.antenna.return to driven.arm2
+  - hairpin.across.side1 to driven.arm1
+  - hairpin.across.side2 to driven.arm2
+  - coax.antenna to balun.radio
+  - coax.radio to radio.antenna
+`, "hairpin-yagi"),
 ];

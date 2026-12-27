@@ -30,7 +30,7 @@ const said = (band: string) => bandOf(band).label.replace(" ", "");
 export function design(starter: Starter, picked: readonly string[]): Project {
   const bands = byFrequency(picked), f = middle(bands[0]);
   const near = (s: Starter) => Math.abs(Math.log(designOf(s.project) / f)), from = [starter, ...STARTERS.filter((s) => s.like === starter.id)].reduce((a, b) => (near(b) < near(a) ? b : a)).project;
-  const named = from.name.replace(/^\d+m( and \d+m)? /, "");
+  const named = from.name.replace(/^\d+c?m( and \d+m)? /, "");
   const name = named === from.name ? named : starter.id !== "fan" ? `${said(bands[0])} ${named}` : bands.length > 3 ? "Fan dipole" : `${list(bands.map(said))} ${named}`;
   const grow = loopSize(from, f);
   return coax({ ...raise(from, starter.id === "fan" ? fan(from, bands) : resize(from, designOf(from), f, grow), (designOf(from) / f) * grow), name, bands });

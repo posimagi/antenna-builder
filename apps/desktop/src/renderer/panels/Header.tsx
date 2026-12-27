@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Project, SOIL_LIMITS, UNTITLED } from "@app/core";
 import { bandMenu, bandOf, groundOf, SOILS } from "@app/parts";
 import { beginGesture, edit, endGesture, isUnsaved, setBand, useApp } from "../store.ts";
@@ -36,8 +36,15 @@ function ListButton({ id, name, about, choose, children, list: items }: { id: st
   </>;
 }
 
+/** Shows only what takes longer than a moment. */
+function Late({ children }: { children: ReactNode }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setLate(true), 1000); return () => clearTimeout(t); }, []);
+  return late && children;
+}
+
 function Bands() {
-  const bands = useApp((s) => s.project.bands), band = useApp((s) => s.band), answers = useApp((s) => s.answers), unfit = useApp((s) => s.unfit), region = useApp((s) => s.settings.region);
+  const bands = useApp((s) => s.project.bands), band = useApp((s) => s.band), answers = useApp((s) => s.answers), unfit = useApp((s) => s.unfit), region = useApp((s) => s.settings.region), solving = useApp((s) => !!s.engine?.ok && s.compiled.ok && !s.dragging);
   const drop = (id: string) => edit((p) => ({ ...p, bands: p.bands.filter((b) => b !== id) })), add = (id: string) => { edit((p) => ({ ...p, bands: [...p.bands, id] })); setBand(id); };
   return <>
     <ListButton id="band-list" about="Choose bands" choose="Choose bands" list={bandMenu(region, bands).map((b) => {
@@ -47,7 +54,7 @@ function Bands() {
     <div className="bands" role="group" aria-label="Bands">
       {bands.map((id) => {
         const best = answers[id] && summarize(answers[id].points);
-        return <span key={id} className={`band ${id === band ? "on" : ""}`}><button aria-pressed={id === band} title={unfit[id]?.why} onClick={() => setBand(id)}>{bandOf(id).label}{unfit[id] ? <small>{unfit[id].word}</small> : best && <small>lowest SWR {swrText(best.best.swr)}</small>}</button>
+        return <span key={id} className={`band ${id === band ? "on" : ""}`}><button aria-pressed={id === band} title={unfit[id]?.why} onClick={() => setBand(id)}>{bandOf(id).label}{unfit[id] ? <small>{unfit[id].word}</small> : best ? <small>lowest SWR {swrText(best.best.swr)}</small> : solving && <Late><small>calculating…</small></Late>}</button>
           {bands.length > 1 && <button className="x" aria-label={`Remove ${bandOf(id).label}`} title="Remove band" onClick={() => drop(id)}>×</button>}</span>;
       })}
     </div>

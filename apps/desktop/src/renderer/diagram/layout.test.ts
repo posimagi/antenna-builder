@@ -17,7 +17,10 @@ function sound(p: Project, s: Scene) {
   }
   expect(s.way.y).toBeLessThan(s.ground); expect(s.way.x).toBeLessThanOrEqual(s.width - 13); expect(s.way.x).toBeGreaterThan(60);
   for (const { tag } of s.pins) if (tag) { const w = 5.6 * tag.text.length, l = tag.anchor === "end" ? tag.x - w : tag.x; expect(l, tag.text).toBeGreaterThan(0); expect(l + w, tag.text).toBeLessThan(s.width); }
-  for (const f of s.fans) { const w = 5.8 * f.sub.length; expect(f.anchor === "end" ? f.label.x - w : f.label.x, f.sub).toBeGreaterThan(0); }
+  for (const f of s.fans) { // the names of radials are inside, and the ground loss isn't on them
+    const w = 5.5 * Math.max(f.title.length, f.sub.length), l = f.anchor === "end" ? f.label.x - w : f.label.x, t = f.label.y - 10, over = (x: number, y: number, wide: number) => l < x && l + w > x - wide && t < y + 2 && t + 27 > y - 9;
+    expect(l, f.sub).toBeGreaterThan(0); expect(l + w, f.sub).toBeLessThan(s.width); expect(over(s.soil.x, s.soil.y, 104), `the ground loss on ${f.title}`).toBe(false);
+  }
   expect(s.lines.reduce((n, l) => n + (l.look === "wire" ? 1 : 2), 0)).toBe(p.wires.length); // a cable stands for two lines
   expect(new Set(s.pins.map((q) => q.ref)).size).toBe(s.pins.length);
   // Everything sits in its own area, so that only lines cross from one to another.

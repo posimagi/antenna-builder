@@ -93,7 +93,13 @@ describe("a design for a band", () => {
     expect(design(of("delta"), ["3cm"]).blocks.find((b) => b.id === "south")!.height).toMatch(/^15 m - [\d.]+ mm$/);
   });
   it("starts from the version closest to the band", () => {
-    expect(DESIGNS.map((d) => d.id)).not.toContain("yagi-2m");
-    expect(serializeProject(design(of("yagi"), ["2m"]))).toBe(serializeProject(STARTERS.find((s) => s.id === "yagi-2m")!.project));
+    for (const [id, band] of [["yagi", "2m"], ["gamma-yagi", "2m"], ["gamma-yagi", "70cm"], ["hairpin-yagi", "2m"], ["hairpin-yagi", "70cm"]]) {
+      expect(DESIGNS.map((d) => d.id)).not.toContain(`${id}-${band}`);
+      expect(serializeProject(design(of(id), [band])), `${id} on ${band}`).toBe(serializeProject(STARTERS.find((s) => s.id === `${id}-${band}`)!.project));
+    }
+  });
+  it("carries the band in its name, whichever version it starts from", () => {
+    const said = (name: string) => name.match(/\d[\d.]* ?[cm]?m\b/g) ?? [];
+    for (const d of DESIGNS) for (const { id, label } of BANDS) { const { name } = design(d, [id]); expect(said(name), `${d.id}: ${name}`).toEqual(said(d.project.name).length ? [label.replace(" ", "")] : []); }
   });
 });

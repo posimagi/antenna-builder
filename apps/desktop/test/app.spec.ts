@@ -3,7 +3,7 @@ import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { findNec5 } from "../../../packages/engines/src/index.ts";
-import { bandOf, DESIGNS, PARTS } from "../../../packages/parts/src/index.ts";
+import { bandOf, BANDS, DESIGNS, PARTS } from "../../../packages/parts/src/index.ts";
 import { expect, launch, shot, test } from "./launch.ts";
 
 /** Picks something from the menu bar. */
@@ -439,6 +439,13 @@ connections:
   await checks.getByRole("button", { name: "Show 20 m" }).click(); await expect(chips.nth(0)).toHaveAttribute("aria-pressed", "true"); await expect(checks).toContainText("No issues found.");
   await chips.nth(1).click(); await checks.getByRole("button", { name: "Remove 5 cm" }).click(); await expect(chips).toHaveCount(1); await settled(page);
   await rm(file);
+});
+
+test("the chip of a band says when its results take a while", async ({ page }) => {
+  await open(page, "Shunt-fed tower", ["10 m", "70 cm"].map((label) => BANDS.find((b) => b.label === label)!.id)); await settled(page);
+  const chip = page.locator(".bands .band", { hasText: "70 cm" }), others = page.locator(".bands .band", { hasText: "10 m" });
+  await expect(others).toContainText("lowest SWR"); await expect(chip.locator("small")).toHaveText("calculating…");
+  await chip.getByRole("button", { name: "Remove 70 cm" }).click(); await expect(chip).toHaveCount(0); await expect(others).toContainText("lowest SWR");
 });
 
 test("only the boom that would take a part lights up", async ({ app, page }) => {

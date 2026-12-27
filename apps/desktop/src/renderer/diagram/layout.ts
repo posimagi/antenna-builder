@@ -69,6 +69,9 @@ export interface Plug extends End { ref: string; block: string; left: number; to
 export interface Line { index: number; a: End; b: End; look: "wire" | "coax" | "ladder"; metal: boolean; /** Whether it passes over other parts. */ over?: boolean }
 export interface Fan { block: string; at: Pt; spread: Pt[]; title: string; sub: string; label: Pt; anchor: "start" | "end" }
 export interface Zone { id: Area; label: string; top: number; bottom: number }
+/** The room that a loss takes, such as "66.3 W ground loss": with some air around it, and without. */
+const LOSS = { wide: 142, least: 112 };
+
 export interface Scene { width: number; height: number; /** Where the drawing ends. Below that, it only fills the pane. */ low: number; ground: number; zones: Zone[]; bars: Bar[]; boxes: Box[]; pins: Pin[]; plugs: Plug[]; lines: Line[]; fans: Fan[]; tray: number | null; /** What stands on the ground, from left to right. */ posts: { block: string; x: number }[]; /** The direction to the right, written just above the soil. */ way: Pt & { text: string }; fronts: Fronts; heights: Heights; /** Where the loss in the ground is written, just below the line, and the one in the feedline, at the top of its area: their right ends. */ soil: Pt; feed: Pt }
 
 /** For each boom, whether its front is where distances along it grow (1) or shrink (-1). */
@@ -881,8 +884,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   }
   // A name that something lies on goes to a better place along its conductor, if there is one.
   const nameOf = (f: Fan, at = f.label, anchor = f.anchor): Room => ({ ...written(at.x, at.y, Math.max(brief(f.title).length * 6.8, f.sub.length * 5.8), anchor), h: 29 });
-  for (const f of fans) { // the name of radials goes to their other side, or farther away, if a connector or a line is in its way
-    const busy = (q: Pick<Fan, "label" | "anchor">) => { const t = nameOf(f, q.label, q.anchor); return t.left < 4 ? 9 : firm.filter((z) => meets(t, z)).length + fans.filter((z) => z !== f && meets(t, nameOf(z))).length + (covered(t) ? 1 : 0) + bars.filter((z) => (z.title && meets(t, textOf(z))) || passes(t, z.drawn ?? z.pts)).length; };
+  const loss: Room = { left: width - 14 - LOSS.least, top: ground + 6, w: LOSS.least, h: 16 }; // the one in the ground goes to the right edge, see below
+  for (const f of fans) { // the name of radials goes to their other side, or farther away, if a connector, a line, or the ground loss is in its way
+    const busy = (q: Pick<Fan, "label" | "anchor">) => { const t = nameOf(f, q.label, q.anchor); return t.left < 4 || t.left + t.w > width - 4 ? 9 : firm.filter((z) => meets(t, z)).length + fans.filter((z) => z !== f && meets(t, nameOf(z))).length + (covered(t) ? 1 : 0) + bars.filter((z) => (z.title && meets(t, textOf(z))) || passes(t, z.drawn ?? z.pts)).length + (meets(t, loss) ? 1 : 0); };
     const first = f.anchor === "end" ? -1 : 1, off = Math.abs(f.label.x - f.at.x), places = [0, 60, 120, 180].flatMap((more) => [first, -first].map((s) => ({ label: { x: f.at.x + s * (off + more), y: f.label.y }, anchor: s < 0 ? "end" as const : "start" as const })));
     Object.assign(f, places.reduce((a, q) => { const n = a.n && busy(q); return n < a.n ? { q, n } : a; }, { q: places[0], n: Infinity }).q); // the first free one, or the one with least in the way
   }
@@ -905,14 +909,22 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     let least = b.title ? hits(b) : 0;
     for (const q of least ? elsewhere(b) : []) { const n = hits(b, q.label, q.anchor); if (n < least) { Object.assign(b, q); least = n; } if (!least) break; }
   }
-  const right = Math.max(width, ...boxes.map((b) => b.x + b.w + 16), ...bars.flatMap((b) => [...b.pts, ...(b.drawn ?? [])].map((q) => q.x + 20)), ...pins.flatMap(({ tag }) => (tag ? [(tag.anchor === "end" ? tag.x : tag.x + 5.8 * tag.text.length) + 8] : [])));
-  const low = Math.max(bottom, ...boxes.map((b) => b.y + b.h + 18)), height = Math.max(low, room.h * (right / room.w));
-  zones[2].bottom = height;
+  let right = Math.max(width, ...boxes.map((b) => b.x + b.w + 16), ...bars.flatMap((b) => [...b.pts, ...(b.drawn ?? [])].map((q) => q.x + 20)), ...pins.flatMap(({ tag }) => (tag ? [(tag.anchor === "end" ? tag.x : tag.x + 5.8 * tag.text.length) + 8] : [])));
+  /** The first free place from the right edge. If there is none, the drawing gets wider. In a low pane, that doesn't make it smaller. */
+  const farRight = (step: number, end: number, free: (x: number) => boolean) => {
+    for (let x = right - 14; x >= end; x -= step) if (free(x)) return x;
+    for (let x = right - 14; x < right + 400; x += 8) if (free(x)) { right = Math.max(right, x + 14); return x; }
+    return right - 14;
+  };
   // The losses in the ground and in the feedline go to the right, or to the first free place from there if radials or lines are in the way.
-  const wide = 142, blocked = (from: number, to: number, line: number) => fans.some((f) => line === ground && f.at.y > ground - 12 && f.at.x - 80 < to && f.label.x + Math.max(6.8 * brief(f.title).length, 5.7 * f.sub.length) > from)
+  const blocked = (from: number, to: number, line: number) => fans.some((f) => line === ground && f.at.y > ground - 12 && f.at.x - 80 < to && f.at.x + 80 > from)
+    || [...fans.map((f) => nameOf(f)), ...bars.flatMap((b) => (b.title ? [textOf(b)] : []))].some((t) => meets(t, { left: from, top: line + 6, w: to - from, h: 16 }))
     || lines.some((l) => [l.a.y, l.b.y].some((q) => q < line + 24) && [l.a.y, l.b.y].some((q) => q > line) && Math.min(l.a.x, l.b.x, l.a.via?.x ?? l.a.x, l.b.via?.x ?? l.b.x) - 8 < to && Math.max(l.a.x, l.b.x, l.a.via?.x ?? l.a.x, l.b.via?.x ?? l.b.x) + 8 > from)
     || boxes.some((b) => b.y < line + 24 && b.y + b.h > line && b.x < to && b.x + b.w > from);
-  const spare = (line: number, down: number, start: number): Pt => ({ x: Array.from({ length: Math.max(1, Math.floor((right - start - 14 - wide) / 16)) }, (_, i) => right - 14 - 16 * i).find((x) => !blocked(x - wide, x, line)) ?? right - 14, y: line + down });
+  const spare = (line: number, down: number, start: number): Pt => {
+    const roomy = Array.from({ length: Math.max(1, Math.floor((right - start - 14 - LOSS.wide) / 16)) }, (_, i) => right - 14 - 16 * i).find((x) => !blocked(x - LOSS.wide, x, line));
+    return { x: roomy ?? farRight(16, start + LOSS.least, (x) => !blocked(x - LOSS.least, x, line)), y: line + down };
+  };
   const soil = spare(ground, 18, 14), feed = spare(zones[1].top, 20, 84); // the name of the area is on the left
   // The names of two terminals on a beam step down where the next element would be in their way.
   for (const { block, tag } of pins) if (tag?.text.includes(", ")) {
@@ -934,7 +946,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     return covered(t) || solid.some((z) => meets(r, z)) || boxes.some((b) => meets(r, frame(b))) || pins.some((q) => q.x > r.left && q.x < r.left + r.w && Math.abs(q.y - line) < 16)
       || bars.some((z) => (z.title && meets(t, textOf(z))) || passes(r, z.drawn ?? z.pts)) || fans.some((f) => Math.abs(f.at.y - ground) < 14 && f.at.x - 78 < x && f.at.x + 78 > r.left);
   };
-  const way = { text: words, x: Array.from({ length: Math.max(1, Math.floor((right - 28 - broad) / 14)) }, (_, i) => right - 14 - 14 * i).find((x) => !inUse(x)) ?? right - 14, y: line };
+  const way = { text: words, x: farRight(14, 28 + broad, (x) => !inUse(x)), y: line };
+  const low = Math.max(bottom, ...boxes.map((b) => b.y + b.h + 18)), height = Math.max(low, room.h * (right / room.w));
+  zones[2].bottom = height;
   return { scene: { width: right, height, low, ground, zones, bars, boxes, pins, plugs, lines, fans, tray, posts: stations.map((b, i) => ({ block: b.id, x: xs[i] })), way, fronts, heights, soil, feed }, lean };
 }
 
