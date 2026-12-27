@@ -350,7 +350,14 @@ test("a coax plugs into a radio as a whole, or splits to the two sides of an ant
   await page.locator(".wire.coax .hit").click({ force: true }); await page.keyboard.press("Delete");
   await expect(page.locator(".wire")).toHaveCount(2); // both sides of the cable are gone
   const plug = (ref: string) => page.locator(`[data-plug="${ref}"]`);
-  await drag(page, await middle(plug("coax.radio")), await middle(plug("radio.antenna")));
+  // The middle of a connector takes hold of both terminals, also when it isn't hit exactly.
+  const grabbed = await page.evaluate(() => [...document.querySelectorAll<SVGGElement>("[data-plug]")].flatMap((g) => {
+    const r = g.querySelector("rect:not(.hit)")!.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, flat = r.width > r.height;
+    return [[0, 0], [9, 0], [-9, 0], [0, 7], [9, -7]].map(([a, b]) => { const [dx, dy] = flat ? [a, b] : [b, a]; return `${g.dataset.plug} ${document.elementFromPoint(x + dx, y + dy)?.closest("[data-plug]") === g}`; });
+  }));
+  expect(grabbed.length).toBeGreaterThan(10); expect(grabbed.filter((x) => x.endsWith("false"))).toEqual([]);
+  const near = async (ref: string, dx: number) => { const q = await middle(plug(ref)); return { x: q.x + dx, y: q.y }; };
+  await drag(page, await near("coax.radio", 9), await near("radio.antenna", -28)); // let go at the end of the connector
   await expect(page.locator(".wire.coax")).toHaveCount(1);
   await settled(page);
   await block(page, "coax").click();

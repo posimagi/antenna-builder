@@ -91,7 +91,7 @@ header label select{color:var(--ink)}
 svg text{fill:var(--ink);font-size:13px}
 svg .small,svg .tick,svg .ring{fill:var(--muted);font-size:11.5px}
 svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.stale .reading{opacity:.5}svg .hint{fill:var(--muted);font-size:15px}
-.diagram .hit{fill:none;stroke:transparent;pointer-events:stroke}circle.hit{fill:transparent!important;stroke:none!important;pointer-events:all!important}
+.diagram .hit{fill:none;stroke:transparent;pointer-events:stroke}circle.hit,rect.hit{fill:transparent!important;stroke:none!important;pointer-events:all!important}
 .soil{stroke:var(--soil);stroke-width:2}
 .bar{cursor:pointer;outline:none}.bar.slides,.chip{cursor:grab}
 .bar path{fill:none;stroke-linecap:round;stroke-linejoin:round}

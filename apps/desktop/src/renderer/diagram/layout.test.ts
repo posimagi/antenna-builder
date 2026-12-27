@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { areasOf, compile, emptyProject, format, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
 import { addPart, designMHz, groundOf, PARTS, STARTERS } from "@app/parts";
-import { along, layout, project as nearest, type Scene } from "./layout.ts";
+import { along, layout, PAIR, project as nearest, type Scene } from "./layout.ts";
 
 const scene = (p: Project, room = { w: 660, h: 660 }): Scene => layout(p, compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), { show: (v) => format(v, "length"), room });
 const everything = () => PARTS.reduce((p, part) => addPart(p, part.id).project, emptyProject());
@@ -58,6 +58,29 @@ describe("block diagram", () => {
     expect(cables).toHaveLength(2); expect(last.a.x).toBeCloseTo(last.b.x, 0);
     const arms = s.plugs.find((q) => q.ref === "driven.feedpoint")!, balun = s.plugs.find((q) => q.ref === "balun.antenna")!;
     expect(arms.x).toBeCloseTo(balun.x, 0);
+  });
+  it("puts every connector in the middle of an edge, with room between its terminals to grab both", () => {
+    for (const p of [...STARTERS.map((x) => x.project), everything()]) {
+      const s = scene(p);
+      for (const q of s.plugs) {
+        const [a, z] = s.pins.filter((x) => x.ref.startsWith(`${q.ref}.`) || (q.ref.endsWith(".feedpoint") && x.block === q.block && /arm[12]$/.test(x.ref))), box = s.boxes.find((x) => x.block === q.block);
+        const apart = Math.hypot(a.x - z.x, a.y - z.y);
+        expect(apart - 2 * a.hit!, q.ref).toBeGreaterThanOrEqual(12); expect(apart, q.ref).toBeLessThanOrEqual(PAIR.widest + 1e-6);
+        for (const b of s.bars) if (b.at && b.kind === "metal" && b.block !== "gamma") expect(q.left + q.w <= b.at.x - 12 || q.left >= b.at.x + 12 || q.top + q.h <= b.at.y - 10 || q.top >= b.at.y + 10, `${q.ref} leaves the handle of ${b.block} free`).toBe(true);
+        if (!box) continue;
+        expect(apart, q.ref).toBeGreaterThanOrEqual(PAIR.gap - 1e-6);
+        if (q.dy) { expect(q.x, q.ref).toBeCloseTo(box.x + box.w / 2, 3); expect(q.y, q.ref).toBeCloseTo(q.dy < 0 ? box.y : box.y + box.h, 3); }
+        else { expect(q.y, q.ref).toBeCloseTo(box.y + box.h / 2, 3); expect(q.x, q.ref).toBeCloseTo(q.dx < 0 ? box.x : box.x + box.w, 3); }
+      }
+      for (const l of s.lines) if (l.look !== "wire" && !l.a.dy && !l.b.dy) expect(l.a.y).toBeCloseTo(l.b.y, 3); // level between two boxes
+    }
+  });
+  it("runs both sides straight down when they lead to two different parts", () => {
+    for (const id of ["vertical", "efhw", "remote-tuner", "ground-plane", "inverted-l", "tee-top"]) {
+      const s = scene(STARTERS.find((x) => x.id === id)!.project, { w: 900, h: 660 }), split = s.lines.filter((l) => l.look === "wire");
+      expect(split.length, id).toBe(2);
+      for (const l of split) expect(Math.abs(l.a.x - l.b.x), id).toBeLessThan(1);
+    }
   });
   it("shows what isn't mounted in the tray", () => {
     const yagi = STARTERS.find((s) => s.id === "yagi")!.project, p = removeBlock(yagi, "boom"), s = scene(p);

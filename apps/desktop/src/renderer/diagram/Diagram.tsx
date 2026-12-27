@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { cableAt, canConnect, connect, endIds, format, type Project, references, removeBlock, SPECS, toInput, updateBlock } from "@app/core";
 import { addPart, duplicatePart, mountOn, type PartId, partOf } from "@app/parts";
 import { beginGesture, edit, endGesture, select, selectLine, units, useApp } from "../store.ts";
-import { BOX, curve, type End, type Fronts, layout, project as nearest, type Pt, type Scene, tapered } from "./layout.ts";
+import { BOX, curve, type End, type Fronts, layout, PAIR, project as nearest, type Pt, type Scene, tapered } from "./layout.ts";
 
 type Drag =
   | { t: "slide"; id: string; on: string; grab: number; from: Pt; moved: boolean }
@@ -127,7 +127,7 @@ export function Diagram() {
     if (!d) return;
     const p = at(e);
     if (d.t === "link") {
-      const to = [...scene.pins, ...scene.plugs].filter((q) => canConnect(project, d.from.ref, q.ref)).map((q) => ({ q, away: Math.hypot(q.x - p.x, q.y - p.y) })).sort((x, y) => x.away - y.away)[0];
+      const to = [...scene.pins, ...scene.plugs].filter((q) => canConnect(project, d.from.ref, q.ref)).map((q) => ({ q, away: "left" in q ? Math.hypot(Math.max(q.left - p.x, 0, p.x - q.left - q.w), Math.max(q.top - p.y, 0, p.y - q.top - q.h)) : Math.hypot(q.x - p.x, q.y - p.y) })).sort((x, y) => x.away - y.away)[0];
       if (to && to.away < 26) edit((q) => connect(q, d.from.ref, to.q.ref));
       return;
     }
@@ -209,11 +209,11 @@ export function Diagram() {
               else start(e, { t: "box", id: b.block, grab: { x: p.x - b.x, y: p.y - b.y }, from: p, moved: false, loose: !!b.loose, top: b.top }, b.block);
             }}>
             <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={chip ? 5 : 8} />
-            {chip ? <text className="small" x={b.x + b.w / 2} y={b.y + 16} textAnchor="middle">{b.sub.length > b.w / 6.2 ? `${b.sub.slice(0, Math.floor(b.w / 6.2) - 1)}…` : b.sub}</text> : (
-              <text x={b.x + 12} y={b.y + 21}><tspan className="strong">{b.title}</tspan><tspan className="small" x={b.x + 12} dy={17}>{b.sub}</tspan>
-                {b.readings?.map((t) => <tspan key={t} className="reading" x={b.x + 12} dy={BOX.line}>{t}</tspan>)}</text>
+            {chip ? <text className="small" x={b.x + b.w / 2} y={b.y + b.h - 10} textAnchor="middle">{b.sub.length > b.w / 6.2 ? `${b.sub.slice(0, Math.floor(b.w / 6.2) - 1)}…` : b.sub}</text> : (
+              <text x={b.x + 16} y={b.y + 23}><tspan className="strong">{b.title}</tspan><tspan className="small" x={b.x + 16} dy={17}>{b.sub}</tspan>
+                {b.readings?.map((t) => <tspan key={t} className="reading" x={b.x + 16} dy={BOX.line}>{t}</tspan>)}</text>
             )}
-            {chip && b.readings?.[0] && <text className="reading" x={b.x + b.w / 2} y={b.y + 38} textAnchor="middle">{b.readings[0]}</text>}
+            {chip && b.readings?.[0] && <text className="reading" x={b.x + b.w / 2} y={b.y + b.h + 12} textAnchor="middle">{b.readings[0]}</text>}
           </g>
         );
       })}
@@ -223,7 +223,7 @@ export function Diagram() {
         return (
           <g key={q.ref} className={`plug ${q.kind} ${fits ? "fits" : ""}`} data-plug={q.ref} onPointerDown={(e) => start(e, { t: "link", from: q, to: { x: q.x, y: q.y } })}>
             <title>{q.label}. Drag from between the two terminals to connect both.</title>
-            <rect x={q.left} y={q.top} width={q.w} height={q.h} rx={9} />
+            <rect className="hit" x={q.left + Math.min(0, q.dx * 9)} y={q.top + Math.min(0, q.dy * 9)} width={q.w + Math.abs(q.dx * 9)} height={q.h + Math.abs(q.dy * 9)} /><rect x={q.left} y={q.top} width={q.w} height={q.h} rx={PAIR.r} />
           </g>
         );
       })}
@@ -233,7 +233,7 @@ export function Diagram() {
           <g key={q.ref} className={`pin ${q.kind} ${q.open ? "open" : ""} ${q.wired ? "" : "bare"} ${fits ? "fits" : ""} ${link && !fits && q.ref !== link.from.ref ? "dim" : ""}`} data-pin={q.ref}
             onPointerDown={(e) => start(e, { t: "link", from: q, to: { x: q.x, y: q.y } })}>
             <title>{q.label}{q.open ? " (open)" : ""}. Drag to another terminal to connect.</title>
-            <circle className="hit" cx={q.x} cy={q.y} r={q.tag ? 9 : 13} /><circle cx={q.x} cy={q.y} r={q.open ? 6.5 : q.wired || q.required ? 5 : 4} />
+            <circle className="hit" cx={q.x} cy={q.y} r={q.hit ?? (q.tag ? 9 : 13)} /><circle cx={q.x} cy={q.y} r={q.open ? 6.5 : q.wired || q.required ? 5 : 4} />
             {q.tag && <text x={q.tag.x} y={q.tag.y} textAnchor={q.tag.anchor}>{q.tag.text}</text>}
           </g>
         );
