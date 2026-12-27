@@ -8,6 +8,7 @@ import { changeSettings, type Dialog, edit, load, mayLeave, openDialog, openProj
 import { showEngines } from "./Engines.tsx";
 import { BandOptions, NumberInput } from "./Header.tsx";
 import { APP_NAME, REPOSITORY } from "../../shared/name.ts";
+import { type Component, COMPONENTS, issueFor } from "../../shared/report.ts";
 import { version } from "../../../package.json";
 import disclaimer from "../../../../../DISCLAIMER.md?raw";
 import license from "../../../../../LICENSE?raw";
@@ -95,6 +96,33 @@ function About({ checking = false }) {
   </Shell>;
 }
 
+/** Kept while the app runs, so that closing the window by accident loses nothing. */
+let draft: { component: Component | ""; text: string } = { component: "", text: "" };
+const system = () => /Windows|Mac OS|Linux/.exec(navigator.userAgent)?.[0].replace("Mac OS", "macOS") ?? "unknown system";
+
+function ReportIssue() {
+  const [r, setR] = useState(draft), [said, setSaid] = useState(""), engine = useApp((s) => s.engine), ready = r.component !== "" && r.text.trim() !== "";
+  const about = `Version ${version}, ${engine ? `${engine.name}${engine.version ? ` ${engine.version}` : ""}` : "no engine"}, ${system()}`;
+  const put = (patch: Partial<typeof draft>) => { draft = { ...r, ...patch }; setR(draft); setSaid(""); };
+  const go = async () => {
+    if (!ready) return;
+    const issue = issueFor({ component: r.component as Component, text: r.text, about });
+    if (!issue.whole) await navigator.clipboard.writeText(issue.body);
+    window.open(issue.url);
+    draft = { component: "", text: "" }; // the next one starts empty
+    setSaid(issue.whole ? "The issue is open in your browser. Send it from there." : "The issue is open in your browser. Your description is too long to send along, so it was copied: paste it there.");
+  };
+  return <Shell title="Report an issue">
+    <form className="report" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+      <label>What is it about?<select autoFocus required value={r.component} onChange={(e) => put({ component: e.target.value as Component })}><option value="" disabled>Choose one</option>{COMPONENTS.map((c) => <option key={c}>{c}</option>)}</select></label>
+      <label>What happened, and what did you expect?<textarea required rows={8} maxLength={20_000} value={r.text} onChange={(e) => put({ text: e.target.value })} /></label>
+      <p className="help">This opens an issue on GitHub in your browser, filled in. You can add pictures there before you send it, and you need a GitHub account. Everyone can read it. The app adds this line: {about}.</p>
+      <div className="actions"><button type="submit" className="primary" disabled={!ready}>Continue on GitHub</button><button type="button" onClick={() => openDialog(null)}>Close</button></div>
+      <p role="status">{said}</p>
+    </form>
+  </Shell>;
+}
+
 function Keys() {
   const list = [
     ...MENUS.flatMap((m) => m.sections.flatMap((x) => x.items)).flatMap((c): [string, string][] => (c.keys ? [[[c.keys, ...(c.also ?? [])].map(shown).join(", "), c.label.replace("…", "")]] : [])),
@@ -117,6 +145,6 @@ export function Dialogs() {
   return <><Opened d={d} />{question && <Leave answer={question} />}</>;
 }
 function Opened({ d }: { d: Dialog }) {
-  return d === "welcome" ? <Welcome /> : d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "detail" ? <DetailSettings /> : d === "about" || d === "updates" ? <About checking={d === "updates"} />
+  return d === "welcome" ? <Welcome /> : d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "report" ? <ReportIssue /> : d === "detail" ? <DetailSettings /> : d === "about" || d === "updates" ? <About checking={d === "updates"} />
     : d === "disclaimer" ? <Legal key={d} title="Disclaimer of warranty and limitation of liability"><Disclaimer /></Legal> : d === "license" ? <Legal key={d} title="GNU General Public License, version 3"><pre>{license}</pre></Legal> : null;
 }

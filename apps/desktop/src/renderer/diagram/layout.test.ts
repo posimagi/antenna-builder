@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { areasOf, compile, emptyProject, format, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
+import { areasOf, compile, emptyProject, format, parseProject, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
 import { addPart, designMHz, groundOf, PARTS, STARTERS } from "@app/parts";
-import { along, layout, PAIR, project as nearest, type Scene } from "./layout.ts";
+import { along, curve, layout, PAIR, project as nearest, type Scene } from "./layout.ts";
 
 const scene = (p: Project, room = { w: 660, h: 660 }): Scene => layout(p, compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), { show: (v) => format(v, "length"), room });
 const everything = () => PARTS.reduce((p, part) => addPart(p, part.id).project, emptyProject());
@@ -139,5 +139,77 @@ describe("block diagram", () => {
     const p = updateBlock(STARTERS[0].project, "mast", { height: "purple" });
     expect(() => scene(p)).not.toThrow();
     for (const b of p.blocks) expect(() => terminalsOf(b, p)).not.toThrow();
+  });
+});
+
+describe("parallel connections", () => {
+  /** Two dipoles, and whatever comes below them. */
+  const station = (parts: string, lines: string[]) => parseProject(`
+format: 2
+name: Test
+bands: [20m]
+parts:
+  mastA: {type: mast, on: ground, height: 10 m}
+  mastB: {type: mast, on: ground, north: 25 m, height: 10 m}
+  a: {type: element, on: mastA at top, length: 10 m, fed: center}
+  b: {type: element, on: mastB at top, length: 10 m, fed: center}
+  radio: {type: radio}
+${parts.trim().split("\n").map((l) => `  ${l.trim()}`).join("\n")}
+connections:
+${lines.map((l) => `  - ${l}`).join("\n")}
+`);
+  const fed = (part: string, by: string) => [`${part}.antenna.pin to ${by}.arm1`, `${part}.antenna.shield to ${by}.arm2`];
+  const at = (s: Scene, id: string) => s.boxes.find((b) => b.block === id)!;
+  const apart = (s: Scene) => { const all = s.boxes.filter((b) => !b.chip); for (const x of all) for (const y of all) if (x !== y) expect(x.x + x.w <= y.x || y.x + y.w <= x.x || x.y + x.h <= y.y || y.y + y.h <= x.y, `${x.block} and ${y.block}`).toBe(true); };
+  /** Points along a line as it is drawn. */
+  const points = (d: string) => {
+    const out: { x: number; y: number }[] = [];
+    let now = { x: 0, y: 0 };
+    for (const [, cmd, rest] of d.matchAll(/([MLQC])([^MLQC]*)/g)) {
+      const n = rest.trim().split(/[ ,]+/).map(Number), q = [now, ...Array.from({ length: n.length / 2 }, (_, i) => ({ x: n[2 * i], y: n[2 * i + 1] }))];
+      if (cmd !== "M") for (let t = 0; t <= 1; t += 0.05) { let k = q; while (k.length > 1) k = k.slice(1).map((z, i) => ({ x: k[i].x + (z.x - k[i].x) * t, y: k[i].y + (z.y - k[i].y) * t })); out.push(k[0]); }
+      now = q.at(-1)!;
+    }
+    return out;
+  };
+  const clear = (s: Scene, ids: string[]) => { for (const l of s.lines) for (const q of points(curve(l.a, l.b))) for (const id of ids) { const b = at(s, id); expect(q.x < b.x + 2 || q.x > b.x + b.w - 2 || q.y < b.y + 2 || q.y > b.y + b.h - 2, `line ${l.index} doesn't cross ${id}`).toBe(true); } };
+
+  it("stacks two lines that meet sideways, and runs the lower one's cable around the upper one", () => {
+    const p = station("two: {type: feedline, length: 9 m}\none: {type: feedline, length: 5 m}\ntuner: {type: tuner, place: remote}\ncoax: {type: feedline}", [...fed("one", "a"), ...fed("two", "b"), "one.radio to tuner.antenna", "two.radio to tuner.antenna", "coax.antenna to tuner.radio", "coax.radio to radio.antenna"]);
+    for (const w of [420, 660, 1500]) {
+      const s = scene(p, { w, h: 700 }), [one, two, tuner, coax] = ["one", "two", "tuner", "coax"].map((id) => at(s, id));
+      sound(p, s); apart(s); clear(s, ["one", "two", "tuner", "coax", "radio"]);
+      expect(two.x).toBe(one.x); expect(two.y).toBeGreaterThan(one.y + one.h); // in the order of the antennas, not of the file
+      expect(tuner.y).toBe(one.y); expect(tuner.x).toBeGreaterThan(one.x + one.w); expect(coax.x).toBeGreaterThan(tuner.x + tuner.w);
+    }
+  });
+  it("puts cables side by side that only go down, with the radio between them", () => {
+    const p = station("two: {type: feedline}\none: {type: feedline}", [...fed("one", "a"), ...fed("two", "b"), "one.radio to radio.antenna", "two.radio to radio.antenna"]), s = scene(p, { w: 900, h: 700 }), [one, two, radio] = ["one", "two", "radio"].map((id) => at(s, id));
+    sound(p, s); apart(s); clear(s, ["one", "two", "radio"]);
+    expect(two.y).toBe(one.y); expect(two.x).toBeGreaterThan(one.x + one.w);
+    expect(radio.x + radio.w / 2).toBeCloseTo((one.x + one.w / 2 + two.x + two.w / 2) / 2, 3);
+  });
+  it("does the same for two cables from one feedpoint, and for lines that split and go down", () => {
+    const twin = station("one: {type: feedline}\ntwo: {type: feedline}", [...fed("one", "a"), "two.antenna to one.antenna", "one.radio to radio.antenna", "two.radio to radio.antenna"]), s = scene(twin, { w: 900, h: 700 });
+    sound(twin, s); apart(s); expect(at(s, "two").y).toBe(at(s, "one").y);
+    const split = station("balun: {type: transformer}\none: {type: feedline}\ntwo: {type: feedline}", [...fed("balun", "a"), "one.antenna to balun.radio", "two.antenna to balun.radio", "one.radio to radio.antenna", "two.radio to radio.antenna"]), t = scene(split, { w: 900, h: 700 });
+    sound(split, t); apart(t); clear(t, ["balun", "one", "two", "radio"]);
+    expect(at(t, "two").x).toBe(at(t, "one").x); expect(at(t, "two").y).toBeGreaterThan(at(t, "one").y);
+  });
+  it("draws connections that make no sense, such as a ring", () => {
+    const p = station("one: {type: feedline}\ntwo: {type: feedline}\nthree: {type: feedline}", ["one.radio to two.antenna", "two.radio to three.antenna", "three.radio to one.antenna"]), s = scene(p);
+    sound(p, s); apart(s);
+  });
+  it("hangs a stub below the line it is on, without running its cable behind a box", () => {
+    const p = station("one: {type: feedline}\nstub: {type: shorted stub}\ntwo: {type: feedline}", [...fed("one", "a"), "two.antenna to one.radio", "stub.across to one.radio", "two.radio to radio.antenna"]), s = scene(p, { w: 900, h: 700 });
+    sound(p, s); apart(s); clear(s, ["one", "two", "stub", "radio"]);
+    expect(at(s, "stub").y).toBeGreaterThan(at(s, "one").y + at(s, "one").h);
+  });
+  it("leaves the text of a box clear of the SWR on its sides", () => {
+    for (const { project: p } of STARTERS) for (const b of scene(p).boxes) for (const m of Object.values(b.sides ?? {})) {
+      const t = b.text!, baseline = t.y; // the first line; a turned mark is 9 wide and about 55 tall
+      if (m.turned) expect(m.x < t.x || m.x - 9 > t.x + t.w - 6, b.block).toBe(true);
+      else expect(m.y < baseline - 11 || m.y - 9 > baseline + 33, b.block).toBe(true);
+    }
   });
 });

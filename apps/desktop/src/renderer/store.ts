@@ -2,12 +2,12 @@
 
 import { create } from "zustand";
 import type { Answer, Stability } from "@app/analysis";
-import { compile, type Compiled, emptyProject, parseProject, type Project, serializeProject, type UnitSystem } from "@app/core";
+import { compile, type Compiled, emptyProject, parseProject, type Project, rearranged, serializeProject, type UnitSystem } from "@app/core";
 import type { EngineInfo } from "@app/engines";
 import { designMHz, groundOf, settle } from "@app/parts";
 import type { PlainIssue, Settings } from "../shared/protocol.ts";
 
-export type Dialog = "welcome" | "deck" | "add" | "keys" | "detail" | "about" | "updates" | "disclaimer" | "license" | null;
+export type Dialog = "welcome" | "deck" | "add" | "keys" | "report" | "detail" | "about" | "updates" | "disclaimer" | "license" | null;
 
 export interface Pinned {
   label: string;
@@ -81,7 +81,7 @@ function show(p: Project, more: Partial<State> = {}) {
 export type Edit = (p: Project) => Project;
 
 export function edit(fn: Edit, more: Partial<State> = {}) {
-  const s = get(), next = fn(s.project);
+  const s = get(), next = rearranged(s.project, fn(s.project));
   if (next === s.project) { if (Object.keys(more).length) set(more); return; }
   show(next, { ...(s.gesture ? {} : { past: [...s.past.slice(-199), s.project], future: [] }), message: null, ...more });
 }

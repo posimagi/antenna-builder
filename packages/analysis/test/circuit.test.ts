@@ -41,6 +41,18 @@ describe("feed circuit", () => {
     const s = solveFeed(parts, port, antenna(120, 300), 14)!;
     expect(s.powerAntenna + s.parts.coax.lost + s.parts.xf.lost).toBeCloseTo(100, 6);
   });
+  it("tells the SWR on both sides of a part, for the line that is there", () => {
+    const xf: CircuitPart = { kind: "transformer", block: "xf", a: "a", b: "b", hot: "p", ret: "q", ratio: 4, lossDb: 0 };
+    const s = solveFeed([source, line(20, "RG-213", ["p", "q"]), xf], port, antenna(120, 300), 14)!, { xf: x, coax } = s.parts;
+    expect(x.sides!.antenna).toMatchObject({ z0: 200, swr: expect.closeTo(swrOf({ re: 120, im: 300 }, 200), 6) }); // four times 50 ohms, without a line
+    expect(x.sides!.radio.z0).toBe(50); expect(x.sides!.radio.z.re).toBeCloseTo(30, 6); expect(x.sides!.radio.z.im).toBeCloseTo(75, 6);
+    expect(coax.sides!.antenna.swr).toBeCloseTo(x.sides!.radio.swr, 6); // both ends of one connection agree
+    expect(coax.sides!.radio.swr).toBeCloseTo(s.swr, 6); expect(coax.sides!.radio.swr).toBeLessThan(coax.sides!.antenna.swr); // the loss hides some of it
+    // Window line straight into a tuner: that side counts for the line.
+    const w = solveFeed([source, line(15, "Wireman 551", ["a", "b"]), { kind: "tuner", block: "t", a: "h", hot: "k", ret: "r", l: 20e-6, c: 2e-9, q: 150 }].map((p) => (p.kind === "source" ? { ...p, hot: "k" } : p)) as CircuitPart[], port, antenna(80, -200), 7)!;
+    expect(w.parts.t.sides!.antenna.z0).toBe(cableOf("Wireman 551").z0); expect(w.parts.t.sides!.antenna.swr).toBeCloseTo(w.parts.coax.sides!.radio.swr, 6);
+    expect(w.parts.t.sides!.radio).toMatchObject({ z0: 50, swr: expect.closeTo(1, 6) });
+  });
   it("puts a load in series with a conductor", () => {
     // Two ports of a made-up symmetric antenna. The second is bridged by a resistor.
     const y = Float64Array.of(0.02, 0, 0.005, 0, 0.005, 0, 0.02, 0), R = 100;

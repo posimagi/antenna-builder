@@ -9,7 +9,7 @@ import {
 
 export interface Pt { x: number; y: number }
 /** A point with the direction in which a line leaves it. */
-export interface End extends Pt { dx: number; dy: number }
+export interface End extends Pt { dx: number; dy: number; /** For a line that has to go around a box: where it goes past, and up or down to where. */ via?: Pt }
 
 /** Something long that other parts can sit on: a support or a conductor. */
 export interface Bar {
@@ -39,7 +39,18 @@ export interface Box {
   top: number;
   /** Small, and on something else. */
   chip?: boolean; loose?: boolean;
+  /** Where its text starts, and how much room there is. */
+  text?: { x: number; y: number; w: number };
+  /** Where the SWR on each side is written, for a part with two sides. */
+  sides?: Partial<Record<Side, Pt & { turned: boolean }>>;
 }
+export type Side = "antenna" | "radio";
+const SIDES: Side[] = ["antenna", "radio"];
+/** Parts between two others in the feed system, where the SWR can differ from one side to the other. */
+const hasSides = (b: Block) => ["feedline", "transformer", "network", "tuner"].includes(b.type);
+/** A box in its column and row, and all boxes that hang together, with the stubs below them. `left` and `right` is room for lines that go around. */
+interface Spot { b: Block; col: number; row: number }
+interface Group { spots: Spot[]; hang: Map<string, { b: Block; side: "below" | Side }[]>; widths: number[]; left: number; right: number; wide: number }
 export interface Pin extends End { ref: string; block: string; open: boolean; wired: boolean; required: boolean; kind: "metal" | "elec"; label: string; tag?: { text: string; x: number; y: number; anchor: "start" | "middle" | "end" };
   /** How far around it a press counts, if it is part of a connector. */
   hit?: number }
@@ -55,7 +66,12 @@ export type Fronts = Record<string, 1 | -1>;
 /** Half of the longest element on a boom, from its middle to the far end. */
 const DEPTH = { x: 34, y: -46 };
 
-export const BOX = { w: 154, h: 50, line: 16, column: 238, gap: 22, chip: 26, beside: 104 };
+/** `apart` and `gap` are between boxes, sideways and downward. `mark` is the room that an SWR takes at the side of a box. */
+export const BOX = { w: 154, h: 50, least: 72, line: 16, apart: 84, gap: 22, chip: 26, mark: 20 };
+/** How far from a box a line goes past it, and how far apart several of them are. */
+const AROUND = { off: 46, step: 14 };
+/** Where something that hangs below a box starts: beside the cable that goes down from its middle. */
+const besides = (w: number) => w / 2 + 27;
 /** Two terminals of one connector: how far apart, how far when what they lead to is farther apart, and the connector around them. */
 export const PAIR = { gap: 44, widest: 100, r: 10 };
 /** Room for connectors and their labels above and below the boxes of an area. */
@@ -120,31 +136,99 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
 
   // ---------- the feedline and the shack: which box goes in which column ----------
   const riders = (hostId: string) => p.blocks.filter((b) => (b.type === "load" || b.type === "choke") && b.mount?.on === hostId).sort((a, b) => (c.along[a.id] ?? 0) - (c.along[b.id] ?? 0));
-  const tall = (b: Block) => Math.max(b.type === "stub" ? 72 : 0, BOX.h + (results(b).length ? results(b).length * BOX.line + 6 : 0) + (b.type === "feedline" && riders(b.id).length ? 34 : 0));
-  /** What the plug of a part is connected to: its pin if it can, or its shield. */
-  const mate = (b: Block, plug: string) => { const t = plugOf(b, p, plug); return t && blockAt(partner(t[0]) ?? partner(t[1])); };
+  const tall = (b: Block) => Math.max(BOX.least, BOX.h + results(b).length * BOX.line + 6) + (b.type === "feedline" && riders(b.id).length ? 34 : 0);
   const upside = (b: Block) => (b.type === "stub" ? "across" : "antenna");
-  /** Boxes of an area from left to right, each with what hangs below it. */
-  const columns = (area: Area): Block[][] => {
-    const all = p.blocks.filter((b) => areas.get(b.id) === area && b.type !== "choke"), stubs = all.filter((b) => b.type === "stub"), out: Block[][] = [], seen = new Set<string>();
-    const inside = (b: Block | null | undefined) => (b && areas.get(b.id) === area ? b : undefined);
-    const follow = (b: Block | undefined) => {
-      for (let x = b; x && !seen.has(x.id) && x.type !== "stub"; x = inside(mate(x, "radio")) ?? all.find((q) => q.type !== "stub" && !seen.has(q.id) && mate(q, upside(q))?.id === x!.id)) { seen.add(x.id); out.push([x]); }
-    };
-    const rest = all.filter((b) => b.type !== "stub");
-    for (const b of rest) if (!inside(mate(b, "antenna")) && b.type !== "radio") follow(b);
-    for (const b of rest) if (b.type !== "radio") follow(b);
-    for (const b of rest) follow(b);
-    for (const s of stubs) { const at = mate(s, "across"), col = at && out.find((x) => x[0].id === at.id); if (col) col.push(s); else out.push([s]); }
+  const joined = new Map<string, { block: Block; plug: string }[]>();
+  /** Everything a connector leads to, nearest first: from its pin if it can, or from its shield. Several lines can meet at one point. */
+  const others = (b: Block, plug: string): { block: Block; plug: string }[] => {
+    const key = `${b.id}.${plug}`, known = joined.get(key);
+    if (known) return known;
+    let out: { block: Block; plug: string }[] = [];
+    for (const ref of plugOf(b, p, plug) ?? []) {
+      const found = [ref];
+      for (let i = 0; i < found.length; i++) for (const w of p.wires) { const to = w[0] === found[i] ? w[1] : w[1] === found[i] ? w[0] : null; if (to && !found.includes(to)) found.push(to); }
+      out = found.flatMap((r) => { const q = blockAt(r); return q && q !== b ? [{ block: q, plug: r.slice(q.id.length + 1).split(".")[0] }] : []; });
+      if (out.length) break;
+    }
+    joined.set(key, out);
     return out;
   };
-  const rows = { feedline: columns("feedline"), shack: columns("shack") };
-  /** Boxes side by side are equally tall, so that the connectors in the middle of their sides are level. Room for results is kept, so that nothing jumps when they arrive. */
-  const headOf = (row: Block[][], least: number) => Math.max(least, ...row.map((col) => tall(col[0])));
-  const heads = { feedline: headOf(rows.feedline, BOX.h + 2 * BOX.line + 6), shack: headOf(rows.shack, BOX.h + BOX.line + 6) };
-  const rowHeight = (id: "feedline" | "shack") => Math.max(0, ...rows[id].map((col) => col.slice(1).reduce((h, b) => h + BOX.gap + tall(b), heads[id])));
-  const feedHeight = rowHeight("feedline"), shackHeight = rowHeight("shack");
-  const rowWidth = (row: Block[][]) => Math.max(0, row.length * BOX.column - (BOX.column - BOX.w) + ((row.at(-1)?.length ?? 0) > 1 ? BOX.beside : 0));
+  /** Boxes of an area that are connected to each other from left to right. Those that are parallel are below each other, in one column. */
+  const groupsOf = (area: Area): Group[] => {
+    const all = p.blocks.filter((b) => areas.get(b.id) === area && b.type !== "choke"), hang: Group["hang"] = new Map();
+    const main = all.filter((b) => b.type !== "stub").sort((a, b) => (c.places[a.id]?.[0] ?? 0) - (c.places[b.id]?.[0] ?? 0)), here = new Set(main); // in the order of what they lead to
+    const after = new Map(main.map((b) => { const to = others(b, "radio").filter((q) => q.plug === "antenna").map((q) => q.block); return [b, main.filter((q) => to.includes(q))]; }));
+    const before = new Map(main.map((b) => [b, main.filter((q) => after.get(q)!.includes(b))])), depth = new Map<Block, number>();
+    const measure = (b: Block, path: Block[]): number => { // as far right as the longest way there
+      if (path.includes(b)) return -1; // a ring
+      if (!depth.has(b)) depth.set(b, Math.max(-1, ...before.get(b)!.map((q) => measure(q, [...path, b]))) + 1);
+      return depth.get(b)!;
+    };
+    for (const b of main) measure(b, []);
+    const groups: Group[] = [], done = new Set<Block>(), group = (spots: Spot[]) => {
+      const least = Math.min(...spots.map((q) => q.col));
+      for (const q of spots) q.col -= least;
+      const g: Group = { spots, hang, widths: [], left: 0, right: 0, wide: 0 };
+      for (const q of spots) g.widths[q.col] = Math.max(g.widths[q.col] ?? BOX.w, BOX.w + (hasSides(q.b) ? BOX.mark * SIDES.filter((x) => !edge(g, q, x).way).length : 0));
+      const around = (side: (typeof SIDES)[number], col: number) => spots.filter((q) => q.col === col && plugOf(q.b, p, side) && edge(g, q, side).around).length, room = (n: number, free: number) => (n ? AROUND.off + AROUND.step * n + free : 0);
+      g.left = room(around("antenna", 0), 46); g.right = room(around("radio", g.widths.length - 1), 8); // on the left is the name of the area
+      const last = Math.max(0, ...spots.filter((q) => q.col === g.widths.length - 1).flatMap((q) => hang.get(q.b.id) ?? []).map((q) => (q.side === "below" ? besides(g.widths.at(-1)!) + BOX.w - g.widths.at(-1)! : (BOX.apart + BOX.w) / 2)));
+      g.wide = g.left + g.widths.reduce((n, w) => n + w + BOX.apart, -BOX.apart) + Math.max(g.right, last);
+      groups.push(g);
+    };
+    const loose: Block[] = [];
+    for (const s of all) if (s.type === "stub") { const h = hostOf(s); if (h && here.has(h.host)) hang.set(h.host.id, [...(hang.get(h.host.id) ?? []), { b: s, side: h.side }]); else loose.push(s); }
+    for (const first of [...main].sort((x, y) => depth.get(x)! - depth.get(y)!)) {
+      if (done.has(first)) continue;
+      const spots: Spot[] = [];
+      const put = (b: Block, row: number) => {
+        if (done.has(b)) return;
+        done.add(b);
+        while (spots.some((q) => q.col === depth.get(b) && q.row === row)) row++;
+        spots.push({ b, col: depth.get(b)!, row });
+        for (const q of [...after.get(b)!, ...before.get(b)!]) put(q, row);
+      };
+      put(first, 0);
+      group(spots);
+    }
+    for (const s of loose) group([{ b: s, col: 0, row: 0 }]);
+    return groups;
+  };
+  /** The box that a stub hangs from: below the cable there, or below the space beside the box. A stub across an antenna, or across the top of a box, stands next to it. */
+  const hostOf = (s: Block): { host: Block; side: "below" | Side } | null => {
+    const near = (plugOf(s, p, "across") ?? []).flatMap((r) => p.wires.flatMap(([a, b]) => (a === r ? [b] : b === r ? [a] : []))), to = near.find((r) => blockAt(r)?.type !== "stub"), host = blockAt(to), side: Side = to?.includes(".antenna.") ? "antenna" : "radio";
+    if (!host || areas.get(host.id) !== areas.get(s.id)) return null;
+    const way = wayOf(host, side);
+    return way < 0 ? null : { host, side: way ? "below" : side };
+  };
+  /** The way that a connector faces: up or down to another area, or 0 for sideways. */
+  const wayOf = (b: Block, side: string): number => {
+    const mine = areas.get(b.id)!, to = others(b, side), facing = side === "radio" ? "antenna" : "radio";
+    if (to.some((q) => areas.get(q.block.id) === mine && q.plug === facing) && b.type !== "stub") return 0;
+    const far = to.find((q) => areas.get(q.block.id) !== mine);
+    return far ? Math.sign(RANK[areas.get(far.block.id)!] - RANK[mine]) : side === "radio" ? (mine === "feedline" ? 1 : 0) : -1;
+  };
+  /** The same, unless another box is in the way there. Then the connector is on the side, and its line goes `around` that box. */
+  const edge = (g: Pick<Group, "spots">, s: Spot, side: string): { way: number; around: number } => {
+    const way = wayOf(s.b, side), blocked = way !== 0 && g.spots.some((q) => q.col === s.col && (way < 0 ? q.row < s.row : q.row > s.row));
+    return blocked ? { way: 0, around: way } : { way, around: 0 };
+  };
+  /**
+   * How tall each row is. Boxes side by side are equally tall, so that the connectors in the middle of their sides are level, and their text starts
+   * at the same height. Room for results is kept, so that nothing jumps when they arrive.
+   */
+  const rowsOf = (area: "feedline" | "shack") => {
+    const groups = groupsOf(area), rows: { top: number; tall: number; lead: number; tail: number }[] = [];
+    let height = 0;
+    for (let r = 0; groups.some((g) => g.spots.some((q) => q.row === r)); r++) {
+      const here = groups.flatMap((g) => g.spots.filter((q) => q.row === r).map((q) => ({ g, q }))), marked = (way: number) => here.some(({ g, q }) => hasSides(q.b) && SIDES.some((side) => edge(g, q, side).way === way));
+      const lead = marked(-1) ? BOX.line : 0, tail = marked(1) ? BOX.line + 2 : 0, tallest = lead + tail + Math.max(...here.map(({ q }) => tall(q.b)));
+      rows.push({ top: height, tall: tallest, lead, tail });
+      height += tallest + Math.max(0, ...here.map(({ g, q }) => (g.hang.get(q.b.id) ?? []).reduce((h, s) => h + BOX.gap + tall(s.b), 0))) + BOX.gap;
+    }
+    return { groups, rows, height: Math.max(0, height - BOX.gap), wide: Math.max(0, groups.reduce((n, g) => n + g.wide + BOX.apart, -BOX.apart)) };
+  };
+  const plans = { feedline: rowsOf("feedline"), shack: rowsOf("shack") };
 
   // ---------- where the ground-standing things go ----------
   const booms = inner.filter((b) => b.type === "boom");
@@ -185,7 +269,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const many = stations.length > 2 ? 210 : 430, xs: number[] = [];
   stations.forEach((_, i) => { xs.push(i ? xs[i - 1] + Math.max(rights[i - 1] + lefts[i], linked(i - 1, i) ? many : 0) : 26 + lefts[0]); });
   const structure = stations.length ? xs[xs.length - 1] + rights[rights.length - 1] : 0;
-  const width = Math.max(structure, rowWidth(rows.feedline) + 48, rowWidth(rows.shack) + 48, room.w);
+  const width = Math.max(structure, plans.feedline.wide + 48, plans.shack.wide + 48, room.w);
   const slack = (width - structure) / 2, moved = clamp(shift, -slack, slack);
   xs.forEach((x, i) => { xs[i] = x + slack + moved; });
   let lean = 0;
@@ -198,7 +282,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const highest = Math.max(1e-6, ...heights), pad = booms.length ? 162 : 74 + 30 * (Math.max(1, ...inner.filter(isAcross).map((b) => fanned(b).length)) - 1), least = booms.length ? 320 : 270;
   const isLoose = (b: Block) => areas.get(b.id) === "antenna" && !placed(b) && !(SPECS[b.type].family === "feed" && c.places[b.id]);
   const loose = p.blocks.filter(isLoose), perRow = Math.max(1, Math.floor((width - 40) / 184)), trayHeight = loose.length ? 30 + Math.ceil(loose.length / perRow) * 64 : 0;
-  const under = 48, feedArea = feedHeight ? AIR.above + feedHeight + AIR.below : 60, shackArea = shackHeight ? AIR.above + shackHeight + 18 : 60;
+  const under = 48, feedArea = plans.feedline.height ? AIR.above + plans.feedline.height + AIR.below : 60, shackArea = plans.shack.height ? AIR.above + plans.shack.height + 18 : 60;
   const ground = clamp(room.h * (width / room.w) - feedArea - shackArea - under - trayHeight, least, 760);
   const y = (h: number) => ground - Math.max(0, h) * ((ground - pad) / highest);
 
@@ -311,16 +395,17 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     (flip ? [refs[1], refs[0]] : refs).forEach((ref, i) => {
       const s = i ? 1 : -1, x = at.x + (flat ? (s * gap) / 2 : 0), py = at.y + (flat ? 0 : (s * gap) / 2), text = terms.find((t) => t.ref === ref)!.spec.short;
       const tag: Pin["tag"] = flat ? { text, x: x + 13 * s, y: py + (at.dy < 0 ? -6 : 14), anchor: s < 0 ? "end" : "start" } : { text, x: x + 8 * at.dx, y: py + (s < 0 ? -11 : 19), anchor: at.dx < 0 ? "end" : "start" };
-      pin(ref, { x, y: py, dx: at.dx, dy: at.dy }, tags ? tag : undefined);
+      const out = at.via && (at.via.y < at.y ? s > 0 : s < 0) ? 5 : -5; // so that the two don't cross
+      pin(ref, { x, y: py, dx: at.dx, dy: at.dy, ...(at.via ? { via: { x: at.via.x + at.dx * out, y: at.via.y } } : {}) }, tags ? tag : undefined);
     });
     addPlug(b, id, refs, at, kind);
   };
-  const addPlug = (b: Block, id: string, refs: [string, string], at: Pick<End, "dx" | "dy">, kind: "metal" | "elec") => {
+  const addPlug = (b: Block, id: string, refs: [string, string], at: Pick<End, "dx" | "dy" | "via">, kind: "metal" | "elec") => {
     const [q, r] = refs.map((x) => pins.find((z) => z.ref === x));
     if (!q || !r) return;
     const left = Math.min(q.x, r.x) - PAIR.r, top = Math.min(q.y, r.y) - PAIR.r, w = Math.abs(q.x - r.x) + 2 * PAIR.r, h = Math.abs(q.y - r.y) + 2 * PAIR.r;
     q.hit = r.hit = Math.min(PAIR.r, Math.hypot(q.x - r.x, q.y - r.y) / 2 - 6); // leaves at least 12 in the middle, for both at once
-    plugs.push({ ref: `${b.id}.${id}`, block: b.id, x: left + w / 2, y: top + h / 2, dx: at.dx, dy: at.dy, left, top, w, h, kind, label: `${name(b)}: ${terminalsOf(b, p).find((t) => t.ref === refs[0])!.spec.plug!.label.toLowerCase()}` });
+    plugs.push({ ref: `${b.id}.${id}`, block: b.id, x: left + w / 2, y: top + h / 2, dx: at.dx, dy: at.dy, ...(at.via ? { via: at.via } : {}), left, top, w, h, kind, label: `${name(b)}: ${terminalsOf(b, p).find((t) => t.ref === refs[0])!.spec.plug!.label.toLowerCase()}` });
   };
 
   /** The names of two terminals, both on the right of them, because the near half of an element is on the left. */
@@ -428,48 +513,72 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     tuner: (b) => (b.place === "remote" ? "at the antenna" : "in the shack"),
     radio: (b) => propText(b, "power"),
   };
-  const draw = (id: "feedline" | "shack", label: string, height: number) => {
-    const row = rows[id], top = bottom, y0 = top + AIR.above, wide = rowWidth(row);
-    // The first box hangs right below what it is connected to, so that its cable runs straight down.
-    const above = row[0] && (() => { const refs = plugOf(row[0][0], p, upside(row[0][0])); const hits = (refs ?? []).flatMap((r) => pins.find((q) => q.ref === partner(r)) ?? []); return hits.length ? hits.reduce((s, q) => s + q.x, 0) / hits.length : null; })();
-    const wish = above === null || above === undefined ? (width - wide) / 2 : above - BOX.w / 2, room = Math.max(24, width - wide - 24);
+  const draw = (id: "feedline" | "shack", label: string) => {
+    const { groups, rows, height, wide } = plans[id], top = bottom, y0 = top + AIR.above;
+    // The first box of each group hangs right below what it is connected to, so that its cable runs straight down.
+    const wishes = new Map(groups.map((g) => {
+      const b = g.spots[0].b, hits = (plugOf(b, p, upside(b)) ?? []).flatMap((r) => p.wires.flatMap(([m, n]) => (m === r ? [n] : n === r ? [m] : []))).flatMap((r) => pins.find((q) => q.ref === r) ?? []);
+      return [g, hits.length ? hits.reduce((n, q) => n + (q.via?.x ?? q.x), 0) / hits.length - g.widths[0] / 2 : null]; // between them, if there are several
+    }));
+    const order = [...groups].sort((a, b) => (wishes.get(a) ?? Infinity) - (wishes.get(b) ?? Infinity) || 0), one = order[0], wish = one ? wishes.get(one)! : null;
     // From left to right, unless there is much less room on the right.
-    const plain = clamp(wish, 24, room), mirrored = clamp(wish, 24 + wide - BOX.w, Math.max(24 + wide - BOX.w, width - 24 - BOX.w));
-    const miss = (low: number, high: number) => Math.max(0, Math.abs(clamp(wish - moved, low, high) - (wish - moved)) - slack); // as far as the antenna can't be moved
-    const back = row.length > 1 && miss(24, room) > miss(24 + wide - BOX.w, Math.max(24 + wide - BOX.w, width - 24 - BOX.w)) + 60;
-    const x0 = back ? mirrored : plain, step = back ? -BOX.column : BOX.column;
-    if (id === "feedline" && above !== null && above !== undefined && !p.canvas?.[row[0][0].id]) lean = wish - x0;
-    let low = row.length ? y0 + height : top + 60 - AIR.below;
-    row.forEach((col, i) => {
-      let down = 0;
-      for (const b of col) {
-        const own = p.canvas?.[b.id], h = b === col[0] ? heads[id] : tall(b), by = own ? y0 + own[1] : y0 + down, chokes = b.type === "feedline" ? riders(b.id) : [];
-        let x = own ? own[0] : x0 + i * step;
-        if (!own) down += h + BOX.gap;
-        if (b !== col[0] && !own) x += BOX.beside; // beside the cable that goes down
-        boxes.push({ block: b.id, kind: "elec", x, y: by, w: BOX.w, h, title: name(b), sub: text[b.type]?.(b) ?? "", readings: results(b), top: y0 });
-        const w = Math.min(100, (BOX.w - 28) / Math.max(1, chokes.length));
-        chokes.forEach((q, k) => boxes.push({ block: q.id, kind: "elec", x: x + 14 + k * w, y: by + h - 38, w: w - 4, h: 24, title: "", sub: chokes.length > 1 ? o.show(c.along[q.id] ?? 0) : `${name(q)} ${o.show(c.along[q.id] ?? 0)}`, top: 0, chip: true }));
-        low = Math.max(low, by + h);
-      }
-    });
-    bottom = low + (id === "shack" ? 18 : AIR.below);
-    zones.push({ id, label, top, bottom });
-    for (const col of row) for (const b of col) {
-      const box = boxes.find((q) => q.block === b.id)!;
-      for (const side of [upside(b), "radio"]) {
-        if (!plugOf(b, p, side)) continue;
-        const to = mate(b, side), far = to && RANK[areas.get(to.id)!] - RANK[id], inward = (side === "radio") === !back ? 1 : -1;
-        const way = far === undefined || far === null ? (side === "radio" ? (id === "feedline" ? 1 : 0) : -1) : Math.sign(far); // up, sideways, or down
-        plug(b, side, way ? { x: box.x + box.w / 2, y: way < 0 ? box.y : box.y + box.h, dx: 0, dy: way } : { x: inward > 0 ? box.x + box.w : box.x, y: box.y + box.h / 2, dx: inward, dy: 0 }, b.type !== "stub"); // the sides of a stub are the same
+    const ahead = one ? one.wide - one.left : 0, behind = one ? ahead - one.widths[0] : 0, w0 = one?.widths[0] ?? 0;
+    const miss = (low: number, high: number) => (wish === null ? 0 : Math.max(0, Math.abs(clamp(wish - moved, low, high) - (wish - moved)) - slack)); // as far as the antenna can't be moved
+    const plain = one ? [24 + one.left, Math.max(24 + one.left, width - 24 - ahead)] as const : [0, 0] as const, mirrored = one ? [24 + behind, Math.max(24 + behind, width - 24 - one.left - w0)] as const : plain;
+    const back = groups.length === 1 && one.widths.length > 1 && miss(...plain) > miss(...mirrored) + 60;
+    /** Where the first box of each group starts. */
+    const starts = new Map<Group, number>();
+    if (back) starts.set(one, clamp(wish ?? 0, ...mirrored));
+    else {
+      let from = wish === null ? Math.max(24, (width - wide) / 2) : 24, to = width - 24;
+      for (const g of order) { const x = Math.max(from, (wishes.get(g) ?? -Infinity) - g.left); starts.set(g, x + g.left); from = x + g.wide + BOX.apart; }
+      for (const g of [...order].reverse()) { const x = Math.max(24, Math.min(starts.get(g)! - g.left, to - g.wide)); starts.set(g, x + g.left); to = x - BOX.apart; }
+    }
+    if (id === "feedline" && wish !== null && !p.canvas?.[one.spots[0].b.id]) lean = wish - starts.get(one)!;
+    let low = groups.length ? y0 + height : top + 60 - AIR.below;
+    const box = (b: Block, x: number, y: number, w: number, h: number, lead: number, tail: number): Box => {
+      const own = p.canvas?.[b.id], chokes = b.type === "feedline" ? riders(b.id) : [], at = { x: own ? own[0] : x, y: own ? y0 + own[1] : y }, each = Math.min(100, (w - 28) / Math.max(1, chokes.length));
+      const it: Box = { block: b.id, kind: "elec", ...at, w, h, title: name(b), sub: text[b.type]?.(b) ?? "", readings: results(b), top: y0, text: { x: at.x + 16, y: at.y + 23 + lead, w: w - 26 } };
+      boxes.push(it);
+      chokes.forEach((q, k) => boxes.push({ block: q.id, kind: "elec", x: at.x + 14 + k * each, y: at.y + h - 38 - tail, w: each - 4, h: 24, title: "", sub: chokes.length > 1 ? o.show(c.along[q.id] ?? 0) : `${name(q)} ${o.show(c.along[q.id] ?? 0)}`, top: 0, chip: true }));
+      low = Math.max(low, at.y + h);
+      return it;
+    };
+    /** A connector of a box, and where the SWR on that side is written: along the edge, just inside the box. */
+    const connect = (b: Block, it: Box, side: string, way: number, via?: { up: boolean; out: number }) => {
+      const right = side !== "across" && (side === "radio") === !back, dx = way ? 0 : right ? 1 : -1, x = way ? it.x + it.w / 2 : right ? it.x + it.w : it.x, y = way < 0 ? it.y : way > 0 ? it.y + it.h : it.y + it.h / 2;
+      plug(b, side, { x, y, dx, dy: way, ...(via ? { via: { x: x + dx * via.out, y: via.up ? y0 - 8 : y0 + height + 8 } } : {}) }, b.type !== "stub"); // the sides of a stub are the same
+      if (!hasSides(b)) return;
+      (it.sides ??= {})[side as Side] = way ? { x, y: way < 0 ? y + PAIR.r + 12 : y - PAIR.r - 5, turned: false } : { x: right ? x - PAIR.r - 5 : x + PAIR.r + 13, y, turned: true };
+      if (!way && it.text) { it.text.w -= BOX.mark - 4; if (!right) it.text.x += BOX.mark - 4; }
+    };
+    const jobs: (() => void)[] = []; // connectors come after all boxes, because they look at where the others are
+    for (const g of order) {
+      const start = starts.get(g)!, left = (col: number) => { const n = g.widths.slice(0, col).reduce((h, w) => h + w + BOX.apart, 0); return back ? start + w0 - n - g.widths[col] : start + n; };
+      for (const s of g.spots) {
+        const x = left(s.col), w = g.widths[s.col], r = rows[s.row], it = box(s.b, x, y0 + r.top, w, r.tall, r.lead, r.tail);
+        for (const side of [upside(s.b), "radio"]) {
+          if (!plugOf(s.b, p, side)) continue;
+          const e = edge(g, s, side), n = e.around && g.spots.filter((q) => q.col === s.col && (e.around < 0 ? q.row < s.row : q.row > s.row) && plugOf(q.b, p, side) && edge(g, q, side).around).length;
+          jobs.push(() => connect(s.b, it, side, e.way, e.around ? { up: e.around < 0, out: AROUND.off + AROUND.step * n } : undefined));
+        }
+        let down = r.top + r.tall + BOX.gap;
+        for (const q of g.hang.get(s.b.id) ?? []) { // beside the cable that goes down, or below the one that goes sideways
+          const right = (q.side === "radio") === !back, at = q.side === "below" ? x + besides(w) : (right ? x + w + BOX.apart / 2 : x - BOX.apart / 2) - BOX.w / 2, stub = box(q.b, at, y0 + down, BOX.w, tall(q.b), 0, 0);
+          down += tall(q.b) + BOX.gap;
+          jobs.push(() => connect(q.b, stub, "across", q.side === "below" ? 0 : -1));
+        }
       }
     }
+    bottom = low + (id === "shack" ? 18 : AIR.below);
+    zones.push({ id, label, top, bottom });
+    for (const job of jobs) job();
   };
-  draw("feedline", "Feedline", feedHeight);
-  draw("shack", "Shack", shackHeight);
+  draw("feedline", "Feedline");
+  draw("shack", "Shack");
   // The name of the first mast changes sides if lines come down over it.
   for (const b of bars) {
-    const first = b.kind === "support" || byId.get(b.block)?.type === "mast" ? stations[0]?.id === b.block : false, box = first && rows.feedline[0] && boxes.find((q) => q.block === rows.feedline[0][0].id);
+    const first = b.kind === "support" || byId.get(b.block)?.type === "mast" ? stations[0]?.id === b.block : false, box = first && boxes.find((q) => areas.get(q.block) === "feedline" && !q.chip);
     if (!box || b.pts.length !== 2 || Math.abs(b.pts[0].x - b.pts[1].x) > 1) continue;
     const lands = box.x + box.w / 2, leaves = pins.filter((q) => q.wired && q.dy > 0 && q.y < ground && q.block !== b.block).map((q) => q.x), x = b.pts[0].x;
     if (((lands < x - 16 && leaves.some((q) => Math.abs(q - lands) > PAIR.widest / 2 + 4)) || (lands < x - 10 && lands > x - 130)) && xs.length === 1) { b.label = { x: x + (x - b.label.x), y: b.label.y }; b.anchor = "start"; }
@@ -493,11 +602,12 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const right = Math.max(width, ...boxes.map((b) => b.x + b.w + 16), ...bars.flatMap((b) => b.pts.map((q) => q.x + 20)));
   const low = Math.max(bottom, ...boxes.map((b) => b.y + b.h + 18)), height = Math.max(low, room.h * (right / room.w));
   zones[2].bottom = height;
-  // The ground's loss goes to the left, or to the right if radials or lines are in the way there.
-  const wide = 172, blocked = (from: number, to: number) => fans.some((f) => f.at.y > ground - 12 && f.at.x - 80 < to && f.label.x + 7 * Math.max(f.title.length, f.sub.length) > from)
+  // The ground's loss goes to the left, to the right if radials or lines are in the way there, or else to the first free place between them.
+  const wide = 158, blocked = (from: number, to: number) => fans.some((f) => f.at.y > ground - 12 && f.at.x - 80 < to && f.label.x + 6.4 * Math.max(f.title.length, f.sub.length) > from)
     || lines.some((l) => Math.min(l.a.y, l.b.y) < ground + 24 && Math.max(l.a.y, l.b.y) > ground && Math.min(l.a.x, l.b.x) - 8 < to && Math.max(l.a.x, l.b.x) + 8 > from)
     || boxes.some((b) => b.y < ground + 24 && b.y + b.h > ground && b.x < to && b.x + b.w > from);
-  const soil: Scene["soil"] = blocked(14, 14 + wide) && !blocked(right - 14 - wide, right - 14) ? { x: right - 14, y: ground + 18, anchor: "end" } : { x: 14, y: ground + 18, anchor: "start" };
+  const ends = blocked(14, 14 + wide) && !blocked(right - 14 - wide, right - 14), between = !ends && blocked(14, 14 + wide) ? Array.from({ length: Math.max(0, Math.floor((right - 28 - wide) / 16)) }, (_, i) => 14 + 16 * i).find((x) => !blocked(x, x + wide)) : undefined;
+  const soil: Scene["soil"] = ends ? { x: right - 14, y: ground + 18, anchor: "end" } : { x: between ?? 14, y: ground + 18, anchor: "start" };
   return { scene: { width: right, height, ground, zones, bars, boxes, pins, plugs, lines, fans, tray, fronts, soil }, lean };
 }
 
@@ -512,10 +622,13 @@ export function tapered(b: Pick<Bar, "pts" | "width" | "near">, less = 0): strin
   }).join("");
 }
 
-/** A smooth line that leaves each terminal the way it faces. */
+/** A smooth line that leaves each terminal the way it faces, and goes around a box if it must. */
 export function curve(a: End, b: End): string {
-  const away = Math.hypot(b.x - a.x, b.y - a.y);
-  if (away < 30) return `M${a.x} ${a.y}L${b.x} ${b.y}`; // ends that meet
-  const k = clamp(away * 0.42, 26, 120);
-  return `M${a.x} ${a.y}C${a.x + a.dx * k} ${a.y + a.dy * k} ${b.x + b.dx * k} ${b.y + b.dy * k} ${b.x} ${b.y}`;
+  const past = (e: End, other: End) => (e.via && (e.via.y < e.y ? other.y <= e.via.y : other.y >= e.via.y) ? { ...e.via, dx: 0, dy: Math.sign(e.via.y - e.y) } : null), u = past(a, b), v = past(b, a);
+  const from = u ?? a, to = v ?? b, away = Math.hypot(to.x - from.x, to.y - from.y), r = 12;
+  /** The two points where the corner beside a terminal begins and ends. */
+  const corner = (e: End, q: End) => [`${q.x - e.dx * r} ${e.y}`, `${q.x} ${e.y + q.dy * r}`];
+  const k = clamp(away * 0.42, 26, 120), middle = away < 30 ? `L${to.x} ${to.y}` : `C${from.x + from.dx * k} ${from.y + from.dy * k} ${to.x + to.dx * k} ${to.y + to.dy * k} ${to.x} ${to.y}`; // ends that meet get a straight line
+  const start = u ? (([p, q]) => `M${a.x} ${a.y}L${p}Q${u.x} ${a.y} ${q}L${u.x} ${u.y}`)(corner(a, u)) : `M${a.x} ${a.y}`;
+  return start + middle + (v ? (([p, q]) => `L${q}Q${v.x} ${b.y} ${p}L${b.x} ${b.y}`)(corner(b, v)) : "");
 }

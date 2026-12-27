@@ -12,6 +12,7 @@ const open = async (page: Page, name: string) => {
   if (!(await page.locator("dialog").isVisible())) await pick(page, "File", "New…");
   await page.locator(".starters button", { hasText: name }).first().click();
 };
+const pickGround = async (page: Page, name: string) => { await page.getByRole("button", { name: "Ground", exact: true }).click(); await page.locator("#ground-list").getByText(name, { exact: true }).click(); };
 const settled = async (page: Page) => {
   await expect(page.locator(".results .tiles")).toBeVisible();
   await expect(page.locator(".results")).toHaveAttribute("aria-busy", "false");
@@ -158,7 +159,7 @@ test("custom soil takes numbers and refuses nonsense", async ({ page }) => {
   await open(page, "Vertical with radials");
   await settled(page);
   const average = await number(page, "Radiated");
-  await page.locator("header label", { hasText: "Ground" }).locator("select").selectOption("custom");
+  await pickGround(page, "Custom soil");
   const sigma = page.getByLabel("Conductivity (S/m)");
   await expect(sigma).toHaveValue("0.005"); // starts from what it was
   await sigma.fill("-2"); await sigma.press("Enter");
@@ -301,7 +302,7 @@ test("a good SWR and a high radiated share are green, and easy to read in both t
     expect((await look("Gain")).green, theme).toBe(false);
     await shot(page, `green-${theme.toLowerCase()}`);
   }
-  await page.getByLabel("Ground").selectOption({ label: "Very poor soil" });
+  await pickGround(page, "Very poor soil");
   await settled(page);
   expect(await number(page, "Radiated")).toBeLessThanOrEqual(60); expect((await look("Radiated")).green).toBe(false);
   await open(page, "Folded dipole"); // SWR 1.8
@@ -315,7 +316,7 @@ test("pinned results stay on the charts, in the dark as well", async ({ page }) 
   await open(page, "Dipole");
   await settled(page);
   await page.getByRole("button", { name: "Pin to compare" }).click();
-  await page.getByLabel("Ground").selectOption({ index: 0 });
+  await pickGround(page, "Salt water");
   await settled(page);
   await expect(page.locator(".series.pinned")).toHaveCount(1);
   await pick(page, "View", "Dark");
@@ -440,7 +441,7 @@ test("a gamma match is found by itself, and tuners do their work", async ({ page
   await settled(page);
   expect(await number(page, "SWR")).toBeLessThan(1.05);
   await expect(page.locator(".series.untuned")).toHaveCount(1);
-  await expect(block(page, "tuner")).toContainText("before it");
+  await expect(block(page, "tuner").locator("[data-side=radio]")).toContainText("SWR 1.0"); await expect(block(page, "tuner").locator("[data-side=antenna]")).not.toContainText("SWR 1.0");
   await shot(page, "tuner");
 });
 
@@ -517,25 +518,116 @@ test("the menus work with the mouse and the keyboard, and show their shortcuts",
   await app.evaluate(() => { process.emit("message", "close", undefined); }); await expect(page.locator("dialog")).toContainText("Save your changes?"); // Ctrl+C in tools/start.mjs
 });
 
-test("bands from other countries come with the global band plan", async ({ page }) => {
+test("the drawing arranges itself again when a connection is made or broken, and the antenna stays as it is", async ({ page }) => {
+  await open(page, "Three-element Yagi");
+  await settled(page);
+  const rects = () => page.locator(".box:not(.chip) > rect").evaluateAll((all) => all.map((r) => ["x", "y"].map((k) => Math.round(+r.getAttribute(k)!)).join())), bars = () => page.locator(".bar .edge").evaluateAll((all) => all.map((r) => r.getAttribute("d")).join());
+  const before = await rects(), antenna = await bars(), cable = page.locator(".wire.coax .hit");
+  for (const [id, x, y] of [["coax", 90, 60], ["radio", -120, 20]] as const) {
+    const b = (await block(page, id).locator("rect").boundingBox())!;
+    await page.mouse.move(b.x + b.width - 30, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + b.width - 30 + x, b.y + b.height / 2 + y, { steps: 6 }); await page.mouse.up();
+  }
+  const moved = await rects();
+  expect(moved).not.toEqual(before);
+  await page.getByRole("button", { name: "Bands", exact: true }).click(); await page.getByRole("checkbox", { name: "17 m" }).check(); await page.keyboard.press("Escape");
+  expect(await rects()).toEqual(moved); // nothing else moves them
+  await cable.last().click({ force: true }); await page.keyboard.press("Delete");
+  await expect(cable).toHaveCount(1);
+  const tops = (await rects()).map((r) => r.split(",")[1]);
+  expect(tops[0]).toBe(tops[1]); // the balun and the coax are level again
+  const plug = (ref: string) => middle(page.locator(`[data-plug="${ref}"] rect`).last());
+  await drag(page, await plug("coax.radio"), await plug("radio.antenna"));
+  await expect(cable).toHaveCount(2);
+  await expect.poll(rects).toEqual(before); expect(await bars()).toBe(antenna);
+  await page.keyboard.press("Control+z"); await page.keyboard.press("Control+z");
+  await expect.poll(rects).toEqual(moved); // each step takes back the line and the positions together
+});
+
+test("parts between the antenna and the radio show the SWR on both sides", async ({ page }) => {
+  await open(page, "Doublet");
+  await settled(page);
+  const side = (id: string, which: string) => block(page, id).locator(`[data-side=${which}]`), read = async (id: string, which: string) => +/SWR ([\d.]+)$/.exec((await side(id, which).textContent())!)![1];
+  for (const id of ["ladder", "balun", "coax"]) await expect(block(page, id).locator("[data-side]")).toHaveCount(2);
+  expect(await read("ladder", "radio")).toBeCloseTo(await read("balun", "antenna"), 1); // both ends of a connection say the same
+  expect(await read("balun", "radio")).toBeCloseTo(await read("coax", "antenna"), 1);
+  expect(await read("ladder", "antenna")).toBeGreaterThan(await read("coax", "antenna"));
+  expect(await side("ladder", "antenna").locator("title").textContent()).toContain("for the 400 Ω of this line"); expect(await side("balun", "radio").locator("title").textContent()).toContain("50 Ω of the line that is connected there");
+  await expect(block(page, "balun")).toHaveAttribute("aria-label", /SWR [\d.]+ toward the antenna, SWR [\d.]+ toward the radio/);
+  // The text beside a connector is clear of everything else in the block.
+  const clash = await page.locator(".box:not(.chip)").evaluateAll((all) => all.flatMap((g) => {
+    const [main, ...marks] = [...g.querySelectorAll(":scope > text")].map((t) => t.getBoundingClientRect());
+    return marks.filter((m) => m.left < main.right && m.right > main.left && m.top < main.bottom - 2 && m.bottom > main.top + 2).map(() => (g as SVGElement).dataset.block);
+  }));
+  expect(clash).toEqual([]);
+  await shot(page, "swr-sides");
+});
+
+test("an issue is reported in the browser, with what the app knows about itself", async ({ app, page }) => {
   await open(page, "Dipole");
-  const add = page.getByLabel("Add a band"), listed = () => add.locator("option").allInnerTexts();
-  expect(await listed()).toEqual(expect.arrayContaining(["2200 m", "1.25 m", "1 mm"])); expect((await listed()).join()).not.toContain("4 m (");
-  const bold = await add.locator("option").evaluateAll((all) => all.filter((o) => +getComputedStyle(o).fontWeight >= 600).map((o) => o.textContent));
-  expect(bold).toEqual(["160 m", "80 m", "40 m", "15 m", "10 m", "2 m", "70 cm"]); // and 20 m, which is in use already
-  await expect(add.locator("optgroup")).toHaveCount(0);
+  await app.evaluate(({ shell }) => { shell.openExternal = (async (url: string) => { process.env.APP_TEST_URL = url; }) as never; });
+  const opened = () => app.evaluate(() => process.env.APP_TEST_URL ?? ""), form = page.locator("dialog", { hasText: "Report an issue" }), send = form.getByRole("button", { name: "Continue on GitHub" });
+  await pick(page, "Help", "Report an issue…");
+  expect(await form.locator("option:not([disabled])").allTextContents()).toContain("Other");
+  await expect(send).toBeDisabled();
+  await form.getByLabel("What is it about?").selectOption("Block drawing"); await form.getByRole("textbox").fill("The coax is on the wrong side.\nIt should be on the left.");
+  await page.keyboard.press("Escape"); await expect(form).toBeHidden();
+  await pick(page, "Help", "Report an issue…"); await expect(form.getByRole("textbox")).toHaveValue(/wrong side/); // closing it loses nothing
+  await shot(page, "report");
+  await send.click();
+  await expect(form.getByRole("status")).toContainText("open in your browser");
+  const url = new URL(await opened());
+  expect(url.origin + url.pathname).toBe("https://github.com/posimagi/antenna-builder/issues/new"); expect(url.searchParams.get("title")).toBe("Block drawing: The coax is on the wrong side.");
+  expect(url.searchParams.get("body")).toMatch(/It should be on the left\.[^]*Component: Block drawing\nVersion [\d.]+, NEC-5.*, Windows$/);
+});
+
+test("bands are ticked in a list, which has those of other countries with the global band plan", async ({ page }) => {
+  await open(page, "Dipole");
+  const button = page.getByRole("button", { name: "Bands", exact: true }), list = page.locator("#band-list"), listed = () => list.locator("label").allTextContents(), box = (name: string) => list.getByRole("checkbox", { name, exact: true });
+  await button.click();
+  expect(await listed()).toEqual(expect.arrayContaining(["2200 m", "20 m", "1.25 m", "1 mm"])); expect(await listed()).not.toContain("4 m");
+  expect(await list.locator("label").evaluateAll((all) => all.filter((o) => +getComputedStyle(o).fontWeight >= 600).map((o) => o.textContent))).toEqual(["160 m", "80 m", "40 m", "20 m", "15 m", "10 m", "2 m", "70 cm"]);
+  await expect(box("20 m")).toBeChecked(); await expect(box("40 m")).not.toBeChecked();
+  const under = await middle(button), shown = (await list.boundingBox())!;
+  expect(shown.y).toBeGreaterThan(under.y); expect(shown.y).toBeLessThan(under.y + 40); expect(shown.x).toBeLessThan(under.x); expect(shown.x + shown.width).toBeGreaterThan(under.x);
+  await box("20 m").click({ force: true }); await expect(box("20 m")).toBeChecked(); // one has to stay
+  await shot(page, "bands");
+  await page.keyboard.press("Escape"); await expect(list).toBeHidden();
   await pick(page, "Config", "Global");
-  expect((await listed()).join()).toContain("4 m (parts of Region 1)");
-  await add.selectOption("4m");
+  await button.click();
+  expect(await listed()).toContain("4 m"); expect((await listed()).join()).not.toMatch(/region|countries/i);
+  await box("4 m").check(); await box("2 m").check(); await box("2 m").uncheck(); // it stays open for more
+  await box("4 m").uncheck(); await box("4 m").check();
+  await page.keyboard.press("Escape");
   await expect(page.locator(".band.on")).toContainText("4 m");
   await settled(page);
   await pick(page, "Config", "US");
   await expect(page.locator(".band.on")).toContainText("4 m"); // one that is in use stays
+  await button.click(); await expect(box("4 m")).toBeChecked(); await page.keyboard.press("Escape");
   await page.locator(".band", { hasText: "20 m" }).getByRole("button").first().click();
   await pick(page, "Config", "Global");
   await page.locator('.bar[aria-label^="Dipole"] .grip').click();
   await expect(page.getByRole("group", { name: "Frequencies to trim for" }).getByRole("button")).toHaveCount(1); // no sub-bands
   expect((await page.evaluate(() => window.app.settings())).region).toBe("global");
+});
+
+test("the ground is a chip with its loss, chosen from a list that explains itself in tooltips", async ({ page }) => {
+  await open(page, "Dipole");
+  await settled(page);
+  const chip = page.locator(".band.ground"), list = page.locator("#ground-list");
+  await expect(chip).toHaveText(/^Average soil\d+% lost$/); await expect(chip).toHaveAttribute("title", /of the radio's power warms the soil at 14\.\d+ MHz/);
+  await expect(page.locator("header")).not.toContainText("Pasture");
+  await page.getByRole("button", { name: "Ground", exact: true }).click();
+  await expect(list.locator("label", { hasText: "Average soil" })).toHaveAttribute("title", /Pasture/); await expect(list.getByRole("radio", { name: "Average soil" })).toBeChecked();
+  await shot(page, "ground");
+  await list.getByText("Free space").click();
+  await expect(list).toBeHidden(); // done with one click
+  await settled(page);
+  await expect(chip).toHaveText("Free space");
+  // The same from the keyboard: the arrow keys choose, and Enter closes the list.
+  await page.getByRole("button", { name: "Ground", exact: true }).focus(); await page.keyboard.press("ArrowDown");
+  await expect(list.getByRole("radio", { name: "Free space" })).toBeFocused();
+  await page.keyboard.press("ArrowUp"); await page.keyboard.press("ArrowUp"); await expect(list).toBeVisible(); await page.keyboard.press("Enter");
+  await expect(list).toBeHidden(); await expect(chip).toContainText("Very poor soil");
 });
 
 test("unsaved work is never lost without a question, asked in the colors of the app", async ({ app, page, folder }) => {
@@ -677,7 +769,7 @@ test.describe("with an engine that comes and goes", () => {
     await open(page, "Dipole");
     await settled(page);
     await rm(engine!, { maxRetries: 10, retryDelay: 100 });
-    await page.getByLabel("Ground").selectOption({ index: 0 });
+    await pickGround(page, "Salt water");
     await expect(selector(page)).toHaveClass(/bad/); await expect(selector(page)).toContainText("isn't connected");
     await expect(page.locator(".results")).toContainText("There is no program at this location"); await expect(page.locator(".band small")).toHaveCount(0);
     await expect(page.locator(".add-engine")).toHaveCount(0); // it is still in the list

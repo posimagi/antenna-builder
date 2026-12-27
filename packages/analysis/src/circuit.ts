@@ -39,6 +39,9 @@ export function loadImpedance(l: LoadSpec, f: number): Cx {
   }
 }
 
+/** `z0` is what the SWR is for: the line's own impedance if there is a line on that side, so that both ends of a connection show the same number. */
+export interface Side { z: Cx; swr: number; z0: number; line: boolean }
+
 export interface PartReading {
   /** Watts lost here with the radio's power going in. */
   lost: number;
@@ -48,6 +51,8 @@ export interface PartReading {
   z?: Cx;
   /** SWR on a line at its antenna end, or in front of a tuner. */
   swr?: number;
+  /** For a part with two sides: the impedance looking toward the antenna on each of them, and the SWR for what is used there. */
+  sides?: { antenna: Side; radio: Side };
   amps?: number;
   /** What a tuner has set itself to. */
   tuned?: LNetwork;
@@ -87,7 +92,7 @@ function settleTuners(parts: CircuitPart[], ports: Port[], y: Float64Array, f: n
     const z = seenThere?.z ?? cx(1e9), net = tune(z, source.z0, t, f), w = 2 * Math.PI * f * 1e6;
     tuned.set(t.block, { net, z, swr: swrOf(z, source.z0) });
     now = now.flatMap((p): CircuitPart[] => p !== t ? [p] : [
-      { kind: "load", block: t.block, p: t.a, q: t.hot, load: { kind: "coil", l: Math.max(net.l, 1e-3 / w), q: t.q } },
+      { kind: "load", block: t.block, p: t.a, q: t.hot, ret: t.ret, load: { kind: "coil", l: Math.max(net.l, 1e-3 / w), q: t.q } },
       ...(net.c > 0 ? [{ kind: "load" as const, block: t.block, p: net.across === "antenna" ? t.a : t.hot, q: t.ret, load: { kind: "capacitor" as const, c: net.c } }] : []),
     ]);
   }
@@ -168,19 +173,34 @@ export function solveFeed(given: CircuitPart[], ports: Port[], y: Float64Array, 
   if (!(unit > 0) || !Number.isFinite(unit)) return null;
   const k = Math.sqrt(source.power / unit), k2 = k * k;
 
+  /** Impedance of the line that is connected at a point, if there is one. */
+  const lineAt = (node: string) => { for (const p of parts) if (p.kind === "line" && (p.near.includes(node) || p.far.includes(node))) return lines.get(p.block)!.z0; return undefined; };
+  const side = (z: Cx, line: number | undefined, z0 = source.z0): Side => ({ z, swr: swrOf(z, line ?? z0), z0: line ?? z0, line: line !== undefined });
+  /** Current that a part takes from a point through its coils and capacitors. */
+  const drawn = (block: string, node: string) => {
+    let i = cx(0);
+    for (const p of parts) if (p.kind === "load" && p.block === block && (p.p === node) !== (p.q === node)) i = cadd(i, cdiv(across(node, p.p === node ? p.q : p.p), loadImpedance(p.load, f)));
+    return i;
+  };
   const readings: Record<string, PartReading> = {};
   for (const p of parts) {
     if (p.kind === "line") {
       const l = lines.get(p.block)!, vn = across(p.near[0], p.near[1]), vf = across(p.far[0], p.far[1]);
       const inNear = cadd(cmul(l.self, vn), cmul(l.mutual, vf)), inFar = cadd(cmul(l.self, vf), cmul(l.mutual, vn));
       const load = cdiv(vn, cscale(inNear, -1));
-      readings[p.block] = { lost: 0.5 * k2 * (rdot(vn, inNear) + rdot(vf, inFar)), z: load, swr: swrOf(load, l.z0), volts: cabs(vn) * k };
+      readings[p.block] = { lost: 0.5 * k2 * (rdot(vn, inNear) + rdot(vf, inFar)), z: load, swr: swrOf(load, l.z0), volts: cabs(vn) * k, sides: { antenna: side(load, l.z0), radio: side(cdiv(vf, inFar), l.z0) } };
     } else if (p.kind === "load") {
       const u = across(p.p, p.q), i = cdiv(u, loadImpedance(p.load, f)), other = readings[p.block]; // a matching part can have two of these
-      readings[p.block] = { lost: 0.5 * k2 * rdot(u, i) + (other?.lost ?? 0), volts: Math.max(cabs(u) * k, other?.volts ?? 0), amps: Math.max((cabs(i) * k) / Math.SQRT2, other?.amps ?? 0) };
+      readings[p.block] = { lost: 0.5 * k2 * rdot(u, i) + (other?.lost ?? 0), volts: Math.max(cabs(u) * k, other?.volts ?? 0), amps: Math.max((cabs(i) * k) / Math.SQRT2, other?.amps ?? 0), ...(other?.sides ? { sides: other.sides } : {}) };
+      if (p.ret !== undefined) readings[p.block].sides = {
+        antenna: side(cdiv(across(p.p, p.ret), cscale(drawn(p.block, p.p), -1)), lineAt(p.p)),
+        radio: side(cdiv(across(p.q, p.ret), drawn(p.block, p.q)), lineAt(p.q)),
+      };
     } else if (p.kind === "transformer") {
-      const u = across(p.hot, p.ret), va = across(p.a, p.b), i = cscale(x[size + xf.indexOf(p)], 1 / Math.sqrt(p.ratio));
-      readings[p.block] = { lost: 0.5 * k2 * shunt(p.lossDb) * (u.re * u.re + u.im * u.im), z: cdiv(va, i), volts: cabs(va) * k };
+      const u = across(p.hot, p.ret), va = across(p.a, p.b), hot = x[size + xf.indexOf(p)], i = cscale(hot, 1 / Math.sqrt(p.ratio));
+      // Without a line, the antenna side counts for what the ratio makes of the radio's impedance: 200 ohms for 4:1.
+      const sides = { antenna: side(cdiv(va, i), lineAt(p.a), source.z0 * p.ratio), radio: side(cdiv(u, cadd(hot, cscale(u, shunt(p.lossDb)))), lineAt(p.hot)) };
+      readings[p.block] = { sides, lost: 0.5 * k2 * shunt(p.lossDb) * (u.re * u.re + u.im * u.im), z: cdiv(va, i), volts: cabs(va) * k };
     }
   }
   let untuned: number | undefined;

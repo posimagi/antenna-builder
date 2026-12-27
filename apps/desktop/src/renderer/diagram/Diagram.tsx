@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Loss } from "@app/analysis";
-import { cableAt, canConnect, connect, endIds, format, type Project, references, removeBlock, SPECS, toInput, updateBlock } from "@app/core";
+import type { Loss, Side as SideReading } from "@app/analysis";
+import { cableAt, canConnect, connect, endIds, format, isWired, type Project, references, removeBlock, SPECS, toInput, updateBlock } from "@app/core";
 import { addPart, duplicatePart, mountOn, type PartId, partOf } from "@app/parts";
 import { beginGesture, edit, endGesture, select, selectLine, units, useApp } from "../store.ts";
-import { BOX, curve, type End, type Fronts, layout, PAIR, project as nearest, type Pt, type Scene, tapered } from "./layout.ts";
+import { BOX, curve, type End, type Fronts, layout, PAIR, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
 
 type Drag =
   | { t: "slide"; id: string; on: string; grab: number; from: Pt; moved: boolean }
@@ -36,21 +36,29 @@ function useReadings() {
       const r = f.parts[b.id], lost = r && r.lost > f.power * 1e-3 ? [`${format(r.lost, "power", "metric")} lost`] : [];
       if (b.type === "radio") out[b.id] = [`SWR ${swrText(f.swr)}`];
       else if (!r) continue;
-      else if (b.type === "feedline") out[b.id] = [`SWR ${swrText(r.swr ?? 1)} at antenna`, ...lost];
-      else if (b.type === "tuner") out[b.id] = [`SWR ${swrText(r.swr ?? 1)} before it`, ...lost];
       else if (b.type === "load") out[b.id] = [[`${((r.volts ?? 0) / 1000).toFixed(1)} kV`, ...lost].join(", ")];
       else if (lost.length) out[b.id] = lost;
     }
     return out;
   }, [answer, project]);
 }
+/** The SWR on each side of the parts between the antenna and the radio, where something is connected. */
+function useSides() {
+  const parts = useApp((s) => s.answers[s.band]?.focus?.parts), project = useApp((s) => s.project);
+  return useMemo(() => (id: string, side: Side): { text: string; about: string } | null => {
+    const r = parts?.[id]?.sides?.[side];
+    return r && isWired(project, `${id}.${side}`) ? { text: `SWR ${sideText(r.swr)}`, about: sideAbout(project, id, side, r) } : null;
+  }, [parts, project]);
+}
 /** Power that goes somewhere other than into a block: `null` until there is an answer, or if it is next to nothing. */
 const useWatts = (kind: Loss["kind"]) => useApp((s) => { const f = s.answers[s.band]?.focus, l = f?.losses.find((x) => x.kind === kind); return f && l && l.watts > f.power * 1e-3 ? format(l.watts, "power", "metric") : null; });
 export const swrText = (s: number) => (s >= 100 || !Number.isFinite(s) ? "over 100" : s.toFixed(s < 10 ? 2 : 0));
+/** The same, short enough for the side of a block. */
+const sideText = (s: number) => (s >= 100 || !Number.isFinite(s) ? ">100" : swrText(s));
 
 export function Diagram() {
   const project = useApp((s) => s.project), compiled = useApp((s) => s.compiled), selected = useApp((s) => s.selected), line = useApp((s) => s.line);
-  const system = useApp((s) => s.settings.units), fresh = useApp((s) => s.fresh), readings = useReadings();
+  const system = useApp((s) => s.settings.units), fresh = useApp((s) => s.fresh), readings = useReadings(), sideOf = useSides();
   const soil = useWatts("ground"), wire = useWatts("wire"), sky = useWatts("radiated");
   const [room, setRoom] = useState({ w: 660, h: 660 });
   const dragging = useApp((s) => s.dragging), fronts = useRef<Fronts>({});
@@ -202,10 +210,11 @@ export function Diagram() {
       })}
       {scene.tray !== null && <text className="small" x={20} y={scene.tray}>Not mounted yet, so left out of the results</text>}
       {scene.boxes.map((b) => {
+        const marks = (["antenna", "radio"] as const).flatMap((side) => { const at = b.sides?.[side], m = at && sideOf(b.block, side); return m ? [{ side, ...at, ...m }] : []; }), t = b.text ?? { x: b.x + 16, y: b.y + 23, w: b.w - 26 };
         const chip = !!b.chip, onto = chip ? project.blocks.find((q) => q.id === b.block)?.mount?.on : undefined;
         return (
           <g key={b.block} className={`box ${b.kind} ${on(b.block) ? "sel" : ""} ${b.loose ? "loose" : ""} ${chip ? "chip" : ""}`} data-block={b.block} tabIndex={0} role="button"
-            aria-label={[b.title, b.sub, ...(b.readings ?? [])].filter(Boolean).join(", ")} onKeyDown={(e) => nudge(e, b.block, onto)}
+            aria-label={[b.title, b.sub, ...(b.readings ?? []), ...marks.map((m) => `${m.text} toward the ${m.side}`)].filter(Boolean).join(", ")} onKeyDown={(e) => nudge(e, b.block, onto)}
             transform={ghost?.id === b.block ? `translate(${ghost.from.x - b.x - ghost.grab.x} ${ghost.from.y - b.y - ghost.grab.y})` : undefined}
             onPointerDown={(e) => {
               const p = at(e), host = onto && scene.bars.find((q) => q.block === onto);
@@ -215,9 +224,11 @@ export function Diagram() {
             }}>
             <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={chip ? 5 : 8} />
             {chip ? <text className="small" x={b.x + b.w / 2} y={b.y + b.h - 10} textAnchor="middle">{b.sub.length > b.w / 6.2 ? `${b.sub.slice(0, Math.floor(b.w / 6.2) - 1)}…` : b.sub}</text> : (
-              <text x={b.x + 16} y={b.y + 23}><tspan className="strong">{b.title}</tspan><tspan className="small" x={b.x + 16} dy={17}>{b.sub}</tspan>
-                {b.readings?.map((t) => <tspan key={t} className="reading" x={b.x + 16} dy={BOX.line}>{t}</tspan>)}</text>
+              <text x={t.x} y={t.y}>{(short(b.title, t.w, true) !== b.title || short(b.sub, t.w) !== b.sub) && <title>{b.title}, {b.sub}</title>}
+                <tspan className="strong">{short(b.title, t.w, true)}</tspan><tspan className="small" x={t.x} dy={17}>{short(b.sub, t.w)}</tspan>
+                {b.readings?.map((r) => <tspan key={r} className="reading" x={t.x} dy={BOX.line}>{r}</tspan>)}</text>
             )}
+            {marks.map((m) => <text key={m.side} className="reading side" data-side={m.side} x={m.x} y={m.y} textAnchor="middle" transform={m.turned ? `rotate(-90 ${m.x} ${m.y})` : undefined}><title>{m.about}</title>{m.text}</text>)}
             {chip && b.readings?.[0] && <text className="reading" x={b.x + b.w / 2} y={b.y + b.h + 12} textAnchor="middle">{b.readings[0]}</text>}
           </g>
         );
@@ -247,6 +258,24 @@ export function Diagram() {
   );
 }
 
+/** What an SWR in the drawing is for. There can be several lines, each with an impedance of its own. */
+function sideAbout(p: Project, id: string, side: Side, r: SideReading): string {
+  const type = typeOf(p, id), at = `SWR at the end toward the ${side}`, ohms = `${+r.z0.toFixed(1)} Ω`;
+  if (type === "feedline") return `${at}, for the ${ohms} of this line. It is lower toward the radio if the line has losses.`;
+  return `${at}, for the ${ohms} ${r.line ? "of the line that is connected there" : "that the radio is made for"}${!r.line && type === "transformer" && side === "antenna" ? ", as seen through the transformer" : ""}.`;
+}
+const pen = document.createElement("canvas").getContext("2d")!, cuts = new Map<string, string>();
+/** A text cut to a width in pixels, if it is longer. */
+function short(s: string, room: number, strong = false): string {
+  const key = `${room}|${strong}|${s}`, known = cuts.get(key);
+  if (known !== undefined) return known;
+  pen.font = `${strong ? "600 13px" : "11.5px"} ${getComputedStyle(document.body).fontFamily}`;
+  let out = s;
+  for (let n = s.length; pen.measureText(out).width > room && n > 1;) out = `${s.slice(0, --n).trimEnd()}…`;
+  if (cuts.size > 500) cuts.clear();
+  cuts.set(key, out);
+  return out;
+}
 const typeOf = (p: Project, id: string): string => p.blocks.find((x) => x.id === id)?.type ?? "";
 const accepted = (p: Project, id: string): readonly string[] => { const b = p.blocks.find((x) => x.id === id); return b ? SPECS[b.type].mountsOn : []; };
 /** A position given by a formula is left for the settings panel, so that dragging never throws a formula away. */

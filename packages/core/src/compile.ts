@@ -56,8 +56,8 @@ export type LoadSpec =
 export type CircuitPart =
   | { kind: "transformer"; block: string; a: string; b: string; hot: string; ret: string; ratio: number; lossDb: number }
   | { kind: "line"; block: string; near: [string, string]; far: [string, string]; cable: string; length: number }
-  /** `prop` is the setting that a value comes from, for parts that can be matched. */
-  | { kind: "load"; block: string; p: string; q: string; load: LoadSpec; prop?: string }
+  /** `prop` is the setting that a value comes from, for parts that can be matched. `ret` is given for the part of an L network that lies between its antenna side `p` and its radio side `q`: the point that both sides share. */
+  | { kind: "load"; block: string; p: string; q: string; load: LoadSpec; prop?: string; ret?: string }
   /** An L network that sets itself. `ret` is common to both sides. */
   | { kind: "tuner"; block: string; a: string; hot: string; ret: string; l: number; c: number; q: number }
   | { kind: "source"; block: string; hot: string; ret: string; power: number; z0: number };
@@ -1013,7 +1013,7 @@ class Compiler {
         case "network": {
           const coil: LoadSpec = { kind: "coil", l: this.val(b, "inductance"), q: this.val(b, "q") }, capacitor: LoadSpec = { kind: "capacitor", c: this.val(b, "capacitance") };
           const [series, across] = propText(b, "kind") === "highpass" ? [capacitor, coil] : [coil, capacitor], from = (x: LoadSpec) => (x === coil ? "inductance" : "capacitance");
-          parts.push({ kind: "load", block: b.id, p: n(`${b.id}.antenna.pin`), q: n(`${b.id}.radio.pin`), load: series, prop: from(series) });
+          parts.push({ kind: "load", block: b.id, p: n(`${b.id}.antenna.pin`), q: n(`${b.id}.radio.pin`), load: series, prop: from(series), ret: n(`${b.id}.antenna.shield`) });
           parts.push({ kind: "load", block: b.id, p: n(`${b.id}.${propText(b, "across") === "line" ? "radio.pin" : "antenna.pin"}`), q: n(`${b.id}.antenna.shield`), load: across, prop: from(across) });
           break;
         }

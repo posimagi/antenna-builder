@@ -28,6 +28,17 @@ export const updateBlock = (p: Project, id: string, patch: Record<string, unknow
   }),
 });
 
+/**
+ * Positions that blocks of the feed system were given by hand hold until a connection is made or broken. Then the drawing arranges itself
+ * again. Where a part sits on the antenna isn't touched.
+ */
+export function rearranged(before: Project, after: Project): Project {
+  if (!Object.keys(after.canvas ?? {}).length) return after;
+  if (before.wires.length === after.wires.length && before.wires.every(([a, b]) => after.wires.some((w) => same(w, a, b)))) return after;
+  const { canvas: _, ...rest } = after;
+  return rest;
+}
+
 /** What was mounted on a removed block stays, unmounted, so that nothing the user made disappears with it. */
 export function removeBlock(p: Project, id: string): Project {
   const drop = (m: Mount | undefined) => (m?.on === id ? undefined : m);

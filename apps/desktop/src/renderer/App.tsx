@@ -32,7 +32,7 @@ export function App() {
     <div className={`app ${big ? `big-${big}` : ""}`}>
       <Header />
       <aside className="left"><Palette /><Inspector /></aside>
-      <main className="blocks" aria-label="Blocks"><h2>Blocks <span className="key"><i className="support" />Support<i className="metal" />Conductor<i className="elec" />Feed system</span><span className="grow" />{enlarge("blocks")}</h2><Diagram /></main>
+      <main className="blocks" aria-label="Blocks"><h2>Blocks <span className="key"><span><i className="support" />Support</span><span><i className="metal" />Conductor</span><span><i className="elec" />Feed system</span></span><span className="grow" />{enlarge("blocks")}</h2><Diagram /></main>
       <section className="view" aria-label="3D view"><h2>3D view<span className="grow" />{enlarge("view")}</h2><View3d /><Coordinates /></section>
       <Results tools={enlarge("results")} />
       <Checks />
