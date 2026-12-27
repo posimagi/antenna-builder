@@ -31,7 +31,7 @@ export const PARTS: Part[] = [
   { id: "gamma", type: "gamma", label: "Gamma match", group: "On the antenna", about: "A rod beside an element that isn't cut. Also omega and T, and shunt feed for a tower" },
   { id: "hairpin", type: "stub", label: "Hairpin match", group: "On the antenna", about: "A loop of rod across the feedpoint, for a low impedance. Also a coil or a capacitor there" },
   { id: "feedline", type: "feedline", label: "Coax or ladder line", group: "Feedline", about: "With loss. The outside of the shield is optional" },
-  { id: "transformer", type: "transformer", label: "Balun or unun", group: "Feedline", about: "A transformer that changes the impedance: 1:1, 4:1, 49:1" },
+  { id: "transformer", type: "transformer", label: "Balun or unun", group: "Feedline", about: "A transformer with a ratio such as 1:1, 4:1, or 49:1" },
   { id: "choke", type: "choke", label: "Choke", group: "Feedline", about: "Stops current on the outside of coax" },
   { id: "remote-tuner", type: "tuner", label: "Remote tuner", group: "Feedline", about: "At the antenna, so that the coax runs at a low SWR" },
   { id: "network", type: "network", label: "L network", group: "Feedline", about: "A fixed coil and capacitor that match one frequency" },

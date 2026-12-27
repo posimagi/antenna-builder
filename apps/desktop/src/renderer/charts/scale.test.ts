@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { BANDS } from "@app/parts";
-import { bandTicks, edgeOf, logRadius, mhz, powerTable, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
+import { bandTicks, edgeOf, logRadius, mhz, powerTable, someWatts, summarize, swrAt, swrTicks, swrTop, watts } from "./scale.ts";
 
+describe("watts in the drawing", () => {
+  it("have the decimals of the table, so that a small loss of a small radio isn't 0 W", () => {
+    expect([1500, 100, 5, 0.2].map((p) => watts(p * 0.0083, p))).toEqual(["12 W", "0.8 W", "0.04 W", "0.002 W"]); expect(watts(19, 100)).toBe("19.0 W");
+    expect(someWatts(0.04, 5)).toBe("0.04 W"); expect(someWatts(0.05, 100)).toBeNull(); expect(someWatts(0.003, 1)).toBeNull(); expect(someWatts(0, 100)).toBeNull();
+  });
+});
 describe("the power table", () => {
   const lost = (watts: number[], sky: number) => [...watts.map((w, i) => ({ kind: "part" as const, block: `p${i}`, label: `Part ${i}`, watts: w })), { kind: "radiated" as const, block: null, label: "Radiated", watts: sky }];
   it("reads as a calculation, in watts, in decibels, and in percent", () => {
@@ -23,6 +29,7 @@ describe("the power table", () => {
   it("copes with nothing radiated, and with less than a milliwatt", () => {
     expect(powerTable(100, lost([100], 0)).map((r) => r.level)).toEqual(["50.00", "−∞", "–"]);
     expect(powerTable(0.001, lost([0.0005], 0.0005)).map((r) => r.level)).toEqual(["0.00", "−3.01", "−3.01"]);
+    expect(powerTable(0.001, lost([0.0005], 0.0005)).map((r) => r.watts)).toEqual(["0.00100 W", "−0.00050 W", "0.00050 W"]);
   });
 });
 

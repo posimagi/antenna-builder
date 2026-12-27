@@ -1,7 +1,7 @@
 // Changes to a project, as pure functions. The interface, the fixes, and the tests all go through these.
 
 import type { Block, BlockType, Mount, Project } from "./project.ts";
-import { endIds, fedEnd, isMatched, plugOf, SPECS, terminalsOf } from "./specs.ts";
+import { endIds, fedEnd, feedPlace, isMatched, plugOf, SPECS, terminalsOf, usualPlace } from "./specs.ts";
 import { mateOf, shortsAt, terminalsAt } from "./wiring.ts";
 
 const ID_BASE: Partial<Record<BlockType, string>> = { feedline: "coax" };
@@ -49,19 +49,43 @@ function fedAt(b: Block, p: Project): string[] {
 const isLive = (p: Project, ref: string) => { const m = mateOf(ref); return !!m?.plug && m.first && ["feedline", "transformer", "network", "tuner", "radio"].includes(p.blocks.find((x) => ref.startsWith(`${x.id}.`))?.type ?? ""); };
 
 /**
+ * End 1 of an element is its base once it stands upright, and end 2 is its top. So when it is turned, its lines, its feedpoint, and what sits
+ * on it take the new names and stay where they are. That goes for the usual places too, which differ between the two directions.
+ */
+function turned(before: Project, after: Project): Project {
+  let p = after;
+  for (const b of after.blocks) {
+    const a = before.blocks.find((x) => x.id === b.id);
+    if (!a || a.type !== "element" || b.type !== "element") continue;
+    const old: string[] = endIds(a), now = endIds(b);
+    if (old[0] === now[0]) continue;
+    const place = (t: string) => now[old.indexOf(t.trim().toLowerCase())] ?? t, line = (t: string) => (t.startsWith(`${b.id}.`) ? `${b.id}.${place(t.slice(b.id.length + 1))}` : t);
+    const sits = (m: Mount): Mount => (m.on === b.id ? { ...m, at: place(m.at ?? usualPlace(a)) } : m);
+    p = {
+      ...p, wires: p.wires.map(([x, y]) => [line(x), line(y)]),
+      blocks: p.blocks.map((x) => ({
+        ...x, ...(x.mount ? { mount: sits(x.mount) } : {}), ...(x.from ? { from: sits(x.from) } : {}), ...(x.to ? { to: sits(x.to) } : {}), ...(x.via ? { via: x.via.map(sits) } : {}),
+        ...(x.id === b.id && b.fed === true && (b.feed || (a.fed === true && !a.feed)) ? { feed: place(feedPlace(b.feed ? b : a)) } : {}),
+      })),
+    };
+  }
+  return p;
+}
+
+/**
  * Lines go along when a setting moves a feedpoint. At an end there is a place for the pin only, so the shield waits for a return path. Back in the
  * middle, the shield gets the second arm, and radials that it went to stay connected to the conductor. A feedpoint that is gone takes its lines
  * with it. An element whose end gets a feedline is a driven one.
  */
-export function followFeed(before: Project, after: Project): Project {
-  if (before === after) return after;
+export function followFeed(before: Project, edited: Project): Project {
+  if (before === edited) return edited;
+  const after = turned(before, edited);
   let p = after;
   const at = (t: string) => p.wires.flatMap(([x, y]) => (x === t ? [y] : y === t ? [x] : []));
   for (const b of after.blocks) {
     const a = before.blocks.find((x) => x.id === b.id);
     if (!a || a.type !== b.type || (b.type !== "element" && b.type !== "wire")) continue;
     const ends = endIds(b).map((x) => `${b.id}.${x}`), then = endIds(a).map((x) => `${b.id}.${x}`), name = (t: string) => (then.includes(t) ? ends[then.indexOf(t)] : t);
-    if (ends[0] !== then[0]) p = { ...p, wires: p.wires.map(([x, y]) => [name(x), name(y)]) }; // end 1 is the base, once it stands upright
     const old = fedAt(a, before).map(name), next = fedAt(b, after);
     if (old.join() === next.join()) continue;
     const was = old.length || isMatched(a, before) ? old : ends.filter((t) => at(t).some((x) => isLive(p, x))).slice(0, 1);

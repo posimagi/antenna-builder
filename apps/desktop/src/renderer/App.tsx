@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { runKey, ZOOM_STEP } from "./commands.ts";
+import { runKey, shown, ZOOM_STEP } from "./commands.ts";
 import { Diagram } from "./diagram/Diagram.tsx";
 import { Checks } from "./panels/Checks.tsx";
 import { Coordinates } from "./panels/Coordinates.tsx";
@@ -33,9 +33,9 @@ function Zoom({ what, more, less, fit, zoom }: { what: string; more: () => void;
   const most = useApp((s) => s.most);
   return (
     <span className="zoom" role="group" aria-label={`Zoom of ${what}`}>
-      <button aria-label="Zoom out" title={zoom ? "Zoom out (Ctrl+−)" : "Zoom out"} disabled={zoom !== undefined && zoom <= 1} onClick={less}>−</button>
-      <button title={zoom ? "Reset zoom (Ctrl+0)" : "Reset zoom and direction"} disabled={zoom !== undefined && zoom <= 1} onClick={fit}>Fit</button>
-      <button aria-label="Zoom in" title={zoom ? "Zoom in (Ctrl++)" : "Zoom in"} disabled={zoom !== undefined && zoom >= most} onClick={more}>+</button>
+      <button aria-label="Zoom out" title={zoom ? `Zoom out (${shown("Ctrl+Minus")})` : "Zoom out"} disabled={zoom !== undefined && zoom <= 1} onClick={less}>−</button>
+      <button title={zoom ? `Reset zoom (${shown("Ctrl+0")})` : "Reset zoom and direction"} disabled={zoom !== undefined && zoom <= 1} onClick={fit}>Fit</button>
+      <button aria-label="Zoom in" title={zoom ? `Zoom in (${shown("Ctrl+Plus")})` : "Zoom in"} disabled={zoom !== undefined && zoom >= most} onClick={more}>+</button>
     </span>
   );
 }

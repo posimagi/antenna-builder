@@ -96,6 +96,9 @@ export function placeFrom(text: string): string {
 /** How much of a length “33%” is, also with a decimal comma. */
 export const shareOf = (text: string): number | null => { const m = /^\s*(-?\d+(?:[.,]\d+)?)\s*%\s*$/.exec(text); return m && +m[1].replace(",", ".") / 100; };
 
+/** Where something sits on the part that carries it, if nothing is said about it. */
+export const usualPlace = (on: Block): string => (isPost(on.type) ? "top" : on.type === "element" && isUpright(on) ? "base" : on.type === "wire" ? "near" : "center");
+
 export const feedPlace = (b: Block): string => {
   const f = b.feed;
   return typeof f === "string" && f ? f : b.type === "element" && isUpright(b) ? "base" : "center";

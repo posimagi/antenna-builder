@@ -17,6 +17,12 @@ export const swrTicks = (top: number) => TICKS[top];
 /** A share as people read it. A little isn't the same as nothing. */
 export const percent = (share: number) => (share > 0 && share < 0.005 ? "under 1%" : `${Math.round(Math.max(0, share) * 100)}%`);
 
+const decimals = (power: number) => (power >= 1000 ? 0 : power >= 100 ? 1 : power >= 1 ? 2 : Math.min(6, 2 - Math.floor(Math.log10(power))));
+/** Watts, with the decimals that suit the power from the radio. */
+export const watts = (w: number, power: number) => `${w.toFixed(decimals(power))} W`;
+/** The same, or nothing if it is next to nothing. */
+export const someWatts = (w: number, power: number) => (w > power * 1e-3 && +w.toFixed(decimals(power)) > 0 ? watts(w, power) : null);
+
 /** `bar` is where its bar starts and ends, as shares of the power from the radio. */
 export interface PowerRow { label: string; kind: Loss["kind"] | "output"; watts: string; level: string; unit: "dB" | "dBm"; share: string; bar: [from: number, to: number] }
 /**
@@ -24,8 +30,8 @@ export interface PowerRow { label: string; kind: Loss["kind"] | "output"; watts:
  * what is left at that point, so that they add up as well. The bars show the same: each loss takes its share off the right end of what is left.
  */
 export function powerTable(power: number, losses: Loss[]): PowerRow[] {
-  const digits = power >= 1000 ? 0 : power >= 100 ? 1 : power >= 1 ? 2 : 3, dbm = (w: number) => (w > 0 ? (10 * Math.log10(w * 1000)).toFixed(2).replace("-", "−") : "–");
-  const row = (label: string, kind: PowerRow["kind"], w: number, level: string, sign: string, from = 0): PowerRow => ({ label, kind, watts: `${sign}${w.toFixed(digits)} W`, level: sign + level, unit: sign ? "dB" : "dBm", share: `${sign}${((w / power) * 100).toFixed(1)}%`, bar: [from / power, Math.min(1, Math.max(0, (from + w) / power))] });
+  const dbm = (w: number) => (w > 0 ? (10 * Math.log10(w * 1000)).toFixed(2).replace("-", "−") : "–");
+  const row = (label: string, kind: PowerRow["kind"], w: number, level: string, sign: string, from = 0): PowerRow => ({ label, kind, watts: sign + watts(w, power), level: sign + level, unit: sign ? "dB" : "dBm", share: `${sign}${((w / power) * 100).toFixed(1)}%`, bar: [from / power, Math.min(1, Math.max(0, (from + w) / power))] });
   let left = power;
   return [row("Output", "output", power, dbm(power), ""), ...losses.map((l) => {
     if (l.kind === "radiated") return row(l.label, l.kind, l.watts, dbm(l.watts), "");

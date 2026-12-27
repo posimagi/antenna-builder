@@ -178,6 +178,18 @@ describe("lines that follow a feedpoint", () => {
     expect(lines(set(end, "dipole", { orientation: "upright" }))).toEqual(["coax.antenna.pin dipole.base", ...rest]);
     expect(lines(set(dipole, "dipole", { orientation: "upright", feed: "center" }))).toEqual(lines(dipole));
   });
+  it("stays where it is on an element that is turned, and so does what sits on it", () => {
+    const find = (p: Project, id: string) => p.blocks.find((b) => b.id === id)!, more = (p: Project, ...b: Record<string, unknown>[]) => ({ ...p, blocks: [...p.blocks, ...b] }) as Project;
+    const top = more(vertical, { id: "hat", type: "wire", from: { on: "vertical", at: "top" }, to: { on: "ground" }, via: [{ on: "vertical", at: "base" }] }, { id: "coil", type: "load", mount: { on: "vertical", at: "33%" } }, { id: "trap", type: "load", mount: { on: "vertical" } });
+    const flat = set(top, "vertical", { orientation: "across" });
+    expect(find(flat, "vertical")).toMatchObject({ feed: "end1" }); expect(lines(flat)).toContain("coax.antenna.pin vertical.end1");
+    expect(find(flat, "hat")).toMatchObject({ from: { on: "vertical", at: "end2" }, to: { on: "ground" }, via: [{ at: "end1" }] });
+    expect([find(flat, "coil").mount, find(flat, "trap").mount]).toEqual([{ on: "vertical", at: "33%" }, { on: "vertical", at: "end1" }]);
+    const back = set(flat, "vertical", { orientation: "upright" }); expect(lines(back)).toEqual(lines(top)); expect(find(back, "hat")).toEqual(find(top, "hat")); expect(find(back, "vertical")).toMatchObject({ feed: "base" });
+    // where nothing is said, it is the usual place, which isn't the same in both directions
+    const usual = set(dipole, "dipole", { fed: true, feed: undefined }), up = set(usual, "dipole", { orientation: "upright" }); expect(find(usual, "dipole").feed).toBeUndefined();
+    expect(find(up, "dipole").feed).toBe("center"); expect(lines(up)).toEqual(lines(dipole)); expect(find(set(up, "dipole", { orientation: "across", feed: "33%" }), "dipole").feed).toBe("33%");
+  });
   it("takes both sides back to the middle, and keeps radials on the conductor", () => {
     expect(lines(set(vertical, "vertical", { feed: "center" }))).toEqual(["coax.antenna.pin vertical.arm1", "coax.antenna.shield vertical.arm2", ...rest, "radials.hub vertical.base"]);
     expect(lines(set(set(dipole, "dipole", { feed: "end1" }), "dipole", { feed: undefined }))).toEqual(lines(dipole));

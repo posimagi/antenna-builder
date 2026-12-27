@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  type Block, blockNames, cableAt, canConnect, canMatch, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, format, INCH, isDriven, isLoop, isPost, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
-  propText, setByOf, shownTerminals, SPECS, swapSides, type Terminal, terminalsOf, tiesOf, toInput, turnsFor, updateBlock, wireInputs, wireSetBy, withUnit,
+  type Block, blockNames, cableAt, canConnect, canMatch, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, feedPlace, format, INCH, isDriven, isLoop, isPost, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
+  propText, setByOf, shownTerminals, SPECS, swapSides, type Terminal, terminalsOf, tiesOf, toInput, turnsFor, updateBlock, usualPlace, wireInputs, wireSetBy, withUnit,
 } from "@app/core";
 import { bandFor, bandOf, CABLES, cableOf, designMHz, freeEnd, frequencyIn, groundOf, middleOf, sectionsOf } from "@app/parts";
 import { mhz } from "../charts/scale.ts";
@@ -53,7 +53,7 @@ function Field({ label, value, kind, help, computed, step, put, check, places, e
   // Anything written in the other system of units, or as a formula, also shows what it comes to.
   const own = system === "metric" ? /^\s*-?[\d.]+\s*(mm|cm|m)\s*$/ : /^\s*-?[\d.\s/'"-]+(ft|in|'|")[\d.\s/'"-]*(in|")?\s*$/;
   const plain = /^\s*-?[\d.]+\s*[^\d\s*+/()-]*\s*$/.test(value) && real !== "length" ? true : own.test(value);
-  const shows = kind !== "place" && kind !== "text" && computed !== undefined && !plain ? format(computed, real, system) : null;
+  const shows = kind !== "place" && kind !== "text" && computed !== undefined && !plain ? format(computed, real, system).replace(/^-/, "−") : null;
   const input = (
       <input id={id} value={text} placeholder={empty} title={help} data-draft={draft === null ? undefined : ""} spellCheck={false} autoComplete="off" aria-invalid={!!error} aria-describedby={error ? `${id}h` : undefined}
         onChange={(e) => { const t = e.target.value; setDraft(t); clearTimeout(timer.current); timer.current = window.setTimeout(() => latest.current(t), 350); }}
@@ -91,7 +91,7 @@ function Choice({ label, value, options, onPick, help }: { label: string; value:
 /** A value that follows from others, and can't be typed. */
 function Computed({ label, value, from }: { label: string; value: string; from: string }) {
   const id = useId();
-  return <div className="field"><label htmlFor={id} title={from}>{label}</label><output id={id} title={from} aria-live="off">{value}</output></div>;
+  return <div className="field"><label htmlFor={id} title={from}>{label}</label><output id={id} title={from} aria-live="off">{value.replace(/^-/, "−")}</output></div>;
 }
 
 /** Places with a name on something that carries other parts. */
@@ -109,9 +109,7 @@ function Prop({ b, s }: { b: Block; s: PropSpec }) {
     if (s.key === "cable") return <Choice label={s.label} value={propText(b, s.key)} options={CABLES.map((c) => [c.id, c.label])} onPick={(v) => edit((p) => updateBlock(p, b.id, { cable: v, ...(cableOf(v).coax || b.type !== "feedline" ? {} : { outside: "ignore" }) }))} />;
     if (s.key === "outside" && !cableOf(propText(b, "cable")).coax) return null;
     const value = s.key === "orientation" ? (isUpright(b) ? "upright" : "across") : propText(b, s.key);
-    // The usual feedpoint is the center, and the base of an upright element. A dipole that is turned stays a dipole.
-    const middle = s.key === "orientation" && b.fed === true && !b.feed;
-    return <Choice label={s.label} value={value} options={s.choices ?? []} onPick={(v) => edit((p) => updateBlock(p, b.id, { [s.key]: v, ...(middle && v === "upright" ? { feed: "center" } : {}) }))} help={s.help} />;
+    return <Choice label={s.label} value={value} options={s.choices ?? []} onPick={set} help={s.help} />;
   }
   const v = values[`${b.id}.${s.key}`];
   if (b.type === "wire" && ["length", "spacing", "endHeight", "slope"].includes(s.key) && !wireInputs(b).includes(s.key)) {
@@ -123,7 +121,7 @@ function Prop({ b, s }: { b: Block; s: PropSpec }) {
   const usual = b[s.key] === undefined && s.kind === "length" && v !== undefined && units() === "feet" && /^[\d.]+ (mm|cm|m)$/.test(propText(b, s.key)) ? toInput(v, "length", "feet") : propText(b, s.key);
   const step = s.whole ? 1 : s.kind === "length" && v ? niceStep(v, units()) : s.kind === "angle" ? Math.PI / 180 : undefined;
   const place = s.kind === "place";
-  return <Field label={s.label} kind={s.kind as Kind | "place" | "text"} value={usual || (place && s.key === "feed" ? (b.type === "element" && b.orientation === "upright" ? "base" : "center") : "")} help={s.help} empty={s.empty} computed={v} step={step}
+  return <Field label={s.label} kind={s.kind as Kind | "place" | "text"} value={place && s.key === "feed" ? feedPlace(b) : usual} help={s.help} empty={s.empty} computed={v} step={step}
     places={place ? placesFor(b) : undefined} put={(p, t) => updateBlock(p, b.id, { [s.key]: t || undefined })} check={(p) => complaint(p, b.id, s.key)} />;
 }
 
@@ -174,11 +172,11 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
   return (
     <>
       {!standing && <Choice label={label} value={m?.on ?? ""} onPick={pick} options={options} />}
-      {host && !loop && <Field label={host.type === "feedline" ? "From antenna end" : "Position on it"} help={host.type === "feedline" ? "Distance along the coax from its antenna end." : "A place such as its center, a distance along it, or a percentage."} kind="place" value={m?.at ?? ""} computed={which === "mount" ? along : undefined} places={placesOn(host)} put={(p, t) => change({ at: t || undefined })(p)} check={bad} />}
+      {host && !loop && <Field label={host.type === "feedline" ? "From antenna end" : "Position on it"} help={host.type === "feedline" ? "Distance along the coax from its antenna end." : "A place such as its center, a distance along it, or a percentage."} kind="place" value={m?.at ?? (host.type === "feedline" ? "" : usualPlace(host))} computed={which === "mount" ? along : undefined} places={placesOn(host)} put={(p, t) => change({ at: t || undefined })(p)} check={bad} />}
       {canBond && <Choice label="Electrically" value={String(m?.bonded === true)} options={[["true", "Connected to it"], ["false", "Insulated from it"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
       {loop && <Choice label="At the start" value={String(m?.bonded === true)} options={[["false", "Open (feedpoint)"], ["true", "Joined"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
       {turns && <Field label={host!.type === "boom" ? "Rolled by" : "Broadside toward"} kind="angle" value={m?.turn ?? "0 deg"} put={(p, t) => change({ turn: t || undefined })(p)} check={bad} help={host!.type === "boom" ? "Turns it about the boom. 90° makes it vertical." : "Compass bearing: 0° is north, 90° is east."} />}
-      {ground && (b.type === "element" ? ["North", "West", "Height of base"] : wire ? ["North", "West", "Height"] : ["North", "West"]).map((l, i) => (
+      {ground && (b.type === "element" ? ["North", "West", isUpright(b) ? "Height of base" : "Height"] : wire ? ["North", "West", "Height"] : ["North", "West"]).map((l, i) => (
         <Field key={l} label={l} kind="length" value={m?.offset?.[i] ?? zero} put={(p, t) => offset(i, t)(p)} check={bad} />))}
       {which === "mount" && host && place && <Computed label="Height" value={format(place[2], "length", units())} from="Above the ground, computed from what it is mounted on" />}
     </>
@@ -267,7 +265,7 @@ function Target({ at: { band: own, f, go }, word, onBad }: { at: ReturnType<type
     const to = [own, ...bands].find((x) => frequencyIn(bandOf(x), draft) !== null);
     if (to) pick(to, frequencyIn(bandOf(to), draft)!); else mark(true);
   };
-  const quick = [...sectionsOf(band, region).map((s) => ({ label: s.label, f: middleOf(s), about: `The middle of the ${s.label} section, ${mhz(s.from)} to ${mhz(s.to)} MHz` })), { label: "Mid-band", f: middleOf(band), about: `The middle of the ${band.label} band` }].sort((a, b) => a.f - b.f);
+  const quick = [...sectionsOf(band, region).map((s) => ({ label: s.label, f: middleOf(s), about: `The middle of the ${s.label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} section, ${mhz(s.from)} to ${mhz(s.to)} MHz` })), { label: "Mid-band", f: middleOf(band), about: `The middle of the ${band.label} band` }].sort((a, b) => a.f - b.f);
   return <>
     <div className="field"><label htmlFor={id}>{word} for</label>
       <input id={id} value={draft ?? `${mhz(f)} MHz`} data-draft={draft === null ? undefined : ""} autoComplete="off" spellCheck={false} aria-invalid={wrong} aria-describedby={wrong ? `${id}h` : undefined}

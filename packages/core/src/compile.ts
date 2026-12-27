@@ -9,7 +9,7 @@ import { gaps } from "./gaps.ts";
 import { INSULATION } from "./materials.ts";
 import { removeBlock, removeLine, turnAround } from "./edits.ts";
 import type { Block, Mount, Project } from "./project.ts";
-import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isDriven, isFolded, isLoop, isMatched, isPost, isUpright, plugOf, propSpec, propText, setByOf, shareOf, SPECS, type Terminal, terminalsOf, wireInputs } from "./specs.ts";
+import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isDriven, isFolded, isLoop, isMatched, isPost, isUpright, plugOf, propSpec, propText, setByOf, shareOf, SPECS, type Terminal, terminalsOf, usualPlace, wireInputs } from "./specs.ts";
 import { DIMS, FEET, format, type Kind, LIGHT, toInput, type UnitSystem } from "./units.ts";
 import { add, approach, clean, cross, dist, dot, fromBearing, lerp, norm, reach, rotate, scale, sub, toBearing, UP, type Vec3 } from "./vec.ts";
 import { Groups, leadsTo, onlyRadials, outward, sharesReturn, sideOf, terminalsAt, TWO_SIDED } from "./wiring.ts";
@@ -376,8 +376,7 @@ class Compiler {
       }
       throw e;
     }
-    const fallback = isPost(on.type) ? "top" : on.type === "element" && isUpright(on) ? "base" : on.type === "wire" ? "start" : "center";
-    let d = this.placeOn(m.at ?? fallback, r, b, prop);
+    let d = this.placeOn(m.at ?? usualPlace(on), r, b, prop);
     if (conducts(on)) { // closer to its end than it is thick is at its end
       const near = Math.max(this.same, Math.min(this.val(on, "diameter") / 2, r.length / 20));
       d = Math.abs(d) < near ? 0 : Math.abs(d - r.length) < near ? r.length : d;
@@ -938,11 +937,11 @@ class Compiler {
     // Conductors that meet there stay together, so the thickest one decides.
     const height = (v: Vec3) => Math.max(...ends.filter((e) => dist(e.at, v) < this.same).map((e) => e.height));
     const loose = (v: Vec3) => v[2] > -this.same && v[2] < most && v[2] < height(v) - 1e-9 && !hubs.some((h) => dist(h, v) < this.same);
-    const lift = (v: Vec3): Vec3 => (loose(v) ? [v[0], v[1], height(v)] : v);
+    const lift = (v: Vec3): Vec3 => (loose(v) ? [v[0], v[1], height(v)] : v), sunk = new Set(free.filter((s) => s.pieces.some((q) => Math.min(q.a[2], q.b[2]) < -this.same)).map((s) => s.block)); // these have a problem of their own
     for (const s of free) {
       if (!s.pieces.some((q) => loose(q.a) || loose(q.b))) continue;
       s.pieces = s.pieces.map((q) => ({ ...q, a: lift(q.a), b: lift(q.b) }));
-      this.issue("info", "ground-end", `${this.name(s.block)} ${this.many(s.block) ? "reach the ground. They are" : "reaches the ground. It is"} taken as resting on the soil, not connected to it.`, { block: s.block });
+      if (!sunk.has(s.block)) this.issue("info", "ground-end", `${this.name(s.block)} ${this.many(s.block) ? "reach the ground. They are" : "reaches the ground. It is"} taken as resting on the soil, not connected to it.`, { block: s.block });
     }
   }
 
@@ -1374,7 +1373,7 @@ class Compiler {
       } else if (ends) {
         if (ends.along) add("overlap", () => this.issue("error", "overlap", `${a} and ${b} lie on top of each other.`, { block: q.block }));
       } else if (near.d < p.radius + q.radius + this.touch) {
-        add("touching", () => this.issue("error", "touching", `${a} and ${b} touch where they cross. ${rod ? "Put it on another side, or further away." : "Separate them, or tie one to the other there."}`, { block: rod?.id ?? q.block, ...(rod ? { prop: "side" } : {}) }));
+        add("touching", () => this.issue("error", "touching", `${a} and ${b} touch where they cross. ${rod ? "Put it on another side, or further away." : [p.block, q.block].some((id) => this.byId.get(id)!.type === "wire") ? "Separate them, or tie one to the other there." : "Move one of them."}`, { block: rod?.id ?? q.block, ...(rod ? { prop: "side" } : {}) }));
       } else if (!rod && !this.isHeld(p.block, q.block)) add("crossing", () => this.issue("warn", "crossing", `${a} and ${b} pass ${this.show(near.d)} apart. They are treated as not connected.`, { block: q.block }));
     });
     for (const f of [...found.values()].sort((p, q) => p.x - q.x || p.y - q.y)) f.say();

@@ -175,6 +175,7 @@ Each line joins two terminals: `coax.antenna.pin to dipole.arm1`. A terminal is 
 |---|---|
 | Fed along its length | `arm1` and `arm2` |
 | The ends of an upright element | `base` and `top` |
+| The ends of any other element | `end1` and `end2` |
 | The ends of a wire | `near` and `far` |
 | Radials | `hub` |
 | Coax | `antenna.pin` and `antenna.shield` on one side, `radio.pin` and `radio.shield` on the other |

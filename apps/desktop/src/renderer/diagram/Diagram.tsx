@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Loss, Side as SideReading } from "@app/analysis";
 import { areasOf, cableAt, canConnect, connect, endIds, format, isPost, isWired, mateOf, type Project, references, SPECS, terminalsAt, toInput, updateBlock } from "@app/core";
 import { addPart, duplicatePart, mountOn, type PartId, partOf, removePart } from "@app/parts";
+import { someWatts } from "../charts/scale.ts";
 import { beginGesture, edit, endGesture, mostZoom, select, selectLine, units, useApp } from "../store.ts";
 import { BOX, brief, curve, type End, layout, PAIR, type Pin, type Plug, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
 
@@ -35,7 +36,7 @@ function useReadings() {
     const out: Record<string, string[]> = {}, f = answer?.focus;
     if (!f) return out;
     for (const b of project.blocks) {
-      const r = f.parts[b.id], lost = r && r.lost > f.power * 1e-3 ? [`${format(r.lost, "power", "metric")} lost`] : [];
+      const r = f.parts[b.id], text = r && someWatts(r.lost, f.power), lost = text ? [`${text} lost`] : [];
       if (!r) continue;
       else if (b.type === "load") { const u = r.volts ?? 0; out[b.id] = [[u < 1000 ? `${+u.toPrecision(2)} V` : `${(u / 1000).toFixed(1)} kV`, ...lost].join(", ")]; }
       else if (lost.length) out[b.id] = lost;
@@ -53,7 +54,7 @@ function useSides() {
   }, [answer, project, turned]);
 }
 /** Power that goes there, all together: `null` until there is an answer, or if it is next to nothing. */
-const useWatts = (goes: (l: Loss) => boolean) => useApp((s) => { const f = s.answers[s.band]?.focus, w = f?.losses.filter(goes).reduce((t, l) => t + l.watts, 0) ?? 0; return f && w > f.power * 1e-3 ? format(w, "power", "metric") : null; });
+const useWatts = (goes: (l: Loss) => boolean) => useApp((s) => { const f = s.answers[s.band]?.focus, w = f?.losses.filter(goes).reduce((t, l) => t + l.watts, 0) ?? 0; return f ? someWatts(w, f.power) : null; });
 export const swrText = (s: number) => (s >= 100 || !Number.isFinite(s) ? "over 100" : s.toFixed(s < 10 ? 2 : 0));
 /** The same, short enough for the side of a block. */
 const sideText = (s: number) => (s >= 100 || !Number.isFinite(s) ? ">100" : swrText(s));

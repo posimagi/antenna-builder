@@ -43,7 +43,7 @@ function readSettings(): Settings {
 function writeSettings(patch: Partial<Settings>) {
   settings = { ...readSettings(), ...patch };
   mkdirSync(app.getPath("userData"), { recursive: true });
-  writeFileSync(`${settingsFile()}.new`, JSON.stringify(settings, null, 2));
+  writeFileSync(`${settingsFile()}.new`, JSON.stringify(settings, null, 2), { flush: true }); // on the disk before it takes the place of the old one, or a power cut can empty both
   renameSync(`${settingsFile()}.new`, settingsFile());
   nativeTheme.themeSource = settings.theme;
   zoom();
@@ -104,8 +104,8 @@ function why(e: unknown): string {
   return code === "ENOSPC" ? "The disk is full." : code === "ENOENT" ? "The file or its folder isn't there anymore." : code && ["EPERM", "EACCES", "EBUSY", "EROFS"].includes(code) ? "Another program is using it, or it is protected." : message;
 }
 async function write(path: string, text: string) {
-  const temp = `${path}.saving`; // the old file stays until the new one is complete
-  try { await writeFile(temp, text, "utf8"); await rename(temp, path); } catch (e) { await unlink(temp).catch(() => {}); throw new Error(why(e)); }
+  const temp = `${path}.saving`; // the old file stays until the new one is complete, and really on the disk, in case the power goes out
+  try { await writeFile(temp, text, { flush: true }); await rename(temp, path); } catch (e) { await unlink(temp).catch(() => {}); throw new Error(why(e)); }
 }
 
 ipcMain.handle("settings", () => readSettings());

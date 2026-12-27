@@ -4,7 +4,8 @@ import { bandMenu, bandOf, groundOf, SOILS } from "@app/parts";
 import { beginGesture, edit, endGesture, isUnsaved, setBand, useApp } from "../store.ts";
 import { swrText } from "../diagram/Diagram.tsx";
 import { APP_NAME } from "../../shared/name.ts";
-import { percent, summarize } from "../charts/scale.ts";
+import { mhz, percent, summarize } from "../charts/scale.ts";
+import { shown } from "../commands.ts";
 import { Engines } from "./Engines.tsx";
 import { MenuBar } from "./MenuBar.tsx";
 
@@ -58,7 +59,7 @@ function Ground() {
   const lost = focus?.losses.find((l) => l.kind === "ground"), share = focus && lost ? percent(lost.watts / focus.power) : null, label = soil?.label ?? "Custom soil";
   const choose = (id: string) => edit((p) => ({ ...p, site: id === "custom" ? { ...soilNumbers(p), soil: id } : { soil: id } }));
   return <>
-    <ListButton id="ground-list" name={`Ground: ${label}${share ? ` ${share} lost` : ""}`} about={`The ground below the antenna.${share ? ` It absorbs ${share} of the radio's power at ${focus!.f.toFixed(3)} MHz.` : ""}`} choose="Choose the ground"
+    <ListButton id="ground-list" name={`Ground: ${label}${share ? ` ${share} lost` : ""}`} about={`The ground below the antenna.${share ? ` It absorbs ${share} of the radio's power at ${mhz(focus!.f)} MHz.` : ""}`} choose="Choose the ground"
       list={[...SOILS, { id: "custom", label: "Custom soil", about: "Give its conductivity and dielectric constant yourself" }].map((x) => (
         <label key={x.id} title={x.about}><input type="radio" name="ground" checked={x.id === project.site.soil} onChange={() => choose(x.id)} onClick={(e) => { if (e.detail) e.currentTarget.closest<HTMLElement>("[popover]")!.hidePopover(); }} />{x.label}</label>))}>{label}{share && <> <small>{share} lost</small></>}</ListButton>
     {!soil && <>
@@ -76,7 +77,7 @@ export function Header() {
         <MenuBar />
         <input className="title" aria-label="Project name" maxLength={200} title="Rename this antenna" placeholder={UNTITLED} value={s.project.name === UNTITLED ? "" : s.project.name} onBlur={() => endGesture()} onChange={(e) => { const name = e.target.value.trim() ? e.target.value : UNTITLED; beginGesture(false); edit((p) => ({ ...p, name })); }}
           onKeyDown={(e) => { if (e.key === "Enter") endGesture(); if (e.key === "Escape") endGesture(false); }} />
-        {unsaved && <span className="unsaved" title="Save with Ctrl+S">• not saved</span>}
+        {unsaved && <span className="unsaved" title={`Save with ${shown("Ctrl+S")}`}>• not saved</span>}
         <span className="grow" />
         <Engines />
       </div>

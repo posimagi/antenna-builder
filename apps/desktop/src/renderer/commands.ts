@@ -69,7 +69,7 @@ export const MENUS: Menu[] = [
 ];
 
 /** Keys as this computer writes them. */
-export const shown = (keys: string) => (mac ? keys.replace("Alt+F4", "Ctrl+Q").replace("Ctrl+", "⌘").replace("Shift+", "⇧") : keys);
+export const shown = (keys: string) => (mac ? keys.replace("Alt+F4", "Ctrl+Q").replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+", "⌘").replace("Plus", "+").replace("Minus", "−") : keys);
 
 /** What was pressed, written as in the list above. Signs such as / and ? count as they are, whatever it takes to type them. */
 const pressed = (e: KeyboardEvent) => { const k = e.key === "+" ? "Plus" : e.key === "-" ? "Minus" : e.key.length === 1 ? e.key.toUpperCase() : e.key; return e.ctrlKey || e.metaKey ? `Ctrl+${e.shiftKey ? "Shift+" : ""}${k}` : k; };

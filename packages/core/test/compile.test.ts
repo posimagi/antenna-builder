@@ -218,8 +218,11 @@ describe("checks", () => {
     const p = starter("dipole");
     const add = (h: string): Project => ({ ...p, blocks: [...p.blocks, { id: "m2", type: "mast", height: h, mount: { on: "ground", offset: ["-3 m", "2 m", "0 m"] } }, { id: "w", type: "wire", from: { on: "m2", at: "top" }, setBy: "length+slope", length: "6 m", slope: "0 deg", heading: "0 deg" }] });
     expect(codes(run(add("10.05 m")))).toContain("crossing");
-    expect(codes(run(add("10 m")))).toContain("touching");
+    expect(run(add("10 m")).issues.find((i) => i.code === "touching")!.message).toContain("Separate them, or tie one to the other there.");
     expect(codes(run(add("11 m")))).toEqual([]);
+    // an element sits on a boom or a mast, so it can't be tied to another one
+    const two = run({ ...p, blocks: [...p.blocks, { id: "e2", type: "element", orientation: "across", length: "9 m", mount: { on: "mast", at: "top", turn: "90 deg" } }] });
+    expect(two.issues.find((i) => i.code === "touching")!.message).toMatch(/touch where they cross\. Move one of them\.$/);
   });
   it("leaves out what isn't mounted, and says so", () => {
     const c = run(removeBlock(starter("yagi"), "boom"));
@@ -264,6 +267,8 @@ describe("at ground level", () => {
   it("doesn't let a wire touch the soil by accident", () => {
     for (const soil of ["average", "perfect"]) { const c = run(lone(soil)); expect(wires(c, "v")[0].a[2]).toBeCloseTo(0.0125, 6); expect(codes(c)).toContain("ground-end"); }
     expect(wires(run(lone("free-space")), "v")[0].a[2]).toBe(0);
+    const low = run(updateBlock(lone("average"), "v", { orientation: undefined, type: "wire", from: { on: "ground" }, length: "5 m", slope: "30 deg", setBy: "length+slope", mount: undefined }));
+    expect(codes(low)).toContain("below-ground"); expect(codes(low)).not.toContain("ground-end"); // the near end lies on the soil, but that isn't what is wrong
   });
   it("stops the outside of the coax above the soil", () => {
     const p = updateBlock(starter("dipole"), "coax", { outside: "include" }), ends = wires(run(p), "coax").map((q) => q.b[2]);

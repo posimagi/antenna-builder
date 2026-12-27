@@ -106,7 +106,7 @@ export function format(value: number, kind: Kind, system: UnitSystem = "metric")
       return `${value.toFixed(2)} m`;
     case "angle": return `${trim((value * 180) / Math.PI, 1)}°`;
     case "resistance": return a >= 1000 ? `${trim(value / 1000, 2)} kΩ` : `${trim(value, 1)} Ω`;
-    case "power": return a >= 1000 ? `${trim(value / 1000, 2)} kW` : `${trim(value, 1)} W`;
+    case "power": return a >= 1000 ? `${trim(value / 1000, 2)} kW` : `${trim(value, a < 1 ? Math.max(1, digitsOf(a, 2)) : 1)} W`;
     case "loss": return `${trim(value, 2)} dB`;
     case "inductance": return a < 1e-6 ? `${trim(value * 1e9, a < 1e-8 ? digitsOf(a * 1e9, 2) : 0)} nH` : `${trim(value * 1e6, 2)} µH`;
     case "capacitance": return a < 1e-9 ? `${trim(value * 1e12, a < 1e-12 ? digitsOf(a * 1e12, 2) : 1)} pF` : `${trim(value * 1e9, 2)} nF`;

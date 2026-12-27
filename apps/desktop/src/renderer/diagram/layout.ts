@@ -594,7 +594,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         const nth = fans.filter((f) => f.at.x === fan.at.x && Math.abs(f.at.y - fan.at.y) < 30).indexOf(fan), room = Math.floor((fan.at.x - 30) / PAIR.gap); // several on one base
         const wanted = (parent(b) && isUpright(parent(b)!) && parent(b)!.type === "element" ? 1 : -1) * [1, -1, 2, -2][nth % 4], side = room < 2 ? nth + 1 : wanted; // at the left edge, all go to the right
         if (isBonded(b, p, id) && !isWired(p, t.ref)) continue; // it is connected already
-        pin(t.ref, { x: fan.at.x + PAIR.gap * side, y: fan.at.y + 5, dx: 0, dy: 1 }, { text: t.spec.short, x: fan.at.x + PAIR.gap * side + 11 * Math.sign(side), y: fan.at.y + 22, anchor: side > 0 ? "start" : "end" });
+        pin(t.ref, { x: fan.at.x + PAIR.gap * side, y: fan.at.y + 5, dx: 0, dy: 1 }, { text: t.spec.short, x: fan.at.x + PAIR.gap * side + 11 * Math.sign(side), y: fan.at.y + (propText(b, "placement") === "buried" ? 26 : 22), anchor: side > 0 ? "start" : "end" });
       }
       if (!host) continue;
       const a = host.pts[0], z = host.pts[host.pts.length - 1], upright = Math.abs(z.x - a.x) < 4 && host.pts.length === 2;
