@@ -277,3 +277,26 @@ ${lines.map((l) => `  - ${l}`).join("\n")}
     }
   });
 });
+
+describe("connections that are crossed or the wrong way around", () => {
+  const wired = (parts: string[], lines: string[]) => parseProject(`format: 2\nbands: [20m]\nparts:\n  mast: {type: mast, on: ground, height: 10 m}\n  dipole: {type: element, on: mast at top, orientation: across, length: 9.9 m, fed: center}
+${["coax: {type: feedline, length: 20 m}", ...parts, "radio: {type: radio}"].map((x) => `  ${x}`).join("\n")}\nconnections:\n${lines.map((x) => `  - ${x}`).join("\n")}\n`);
+  const at = (s: Scene, ref: string) => s.pins.find((q) => q.ref === ref)!;
+
+  it("shows a crossed pair as two lines that cross, with every terminal in its usual place", () => {
+    for (const [mine, other] of [["coax.radio", "radio.antenna"], ["coax.antenna", "dipole"]]) {
+      const [pin, shield] = other === "dipole" ? ["dipole.arm1", "dipole.arm2"] : [`${other}.pin`, `${other}.shield`], rest = other === "dipole" ? "coax.radio to radio.antenna" : "coax.antenna to dipole.feedpoint";
+      const p = wired([], [rest, `${mine}.pin to ${shield}`, `${mine}.shield to ${pin}`]), s = scene(p);
+      sound(p, s);
+      expect(s.lines.filter((l) => l.look === "wire").length).toBeGreaterThanOrEqual(2);
+      expect((at(s, `${mine}.pin`).x - at(s, `${mine}.shield`).x) * (at(s, shield).x - at(s, pin).x)).toBeLessThan(0);
+    }
+  });
+  it("keeps both connectors of a part apart, whichever way around it is", () => {
+    for (const type of ["{type: transformer, ratio: 4:1}", "{type: L network}", "{type: tuner}", "{type: feedline, length: 3 m}"]) for (const [near, far] of [["antenna", "radio"], ["radio", "antenna"]]) {
+      const p = wired([`part: ${type}`], ["coax.antenna to dipole.feedpoint", `coax.radio to part.${near}`, `part.${far} to radio.antenna`]), s = scene(p), plugs = ["antenna", "radio"].map((x) => s.plugs.find((q) => q.ref === `part.${x}`)!);
+      sound(p, s);
+      expect(Math.hypot(plugs[0].x - plugs[1].x, plugs[0].y - plugs[1].y), `${type}, ${near} first`).toBeGreaterThan(50);
+    }
+  });
+});

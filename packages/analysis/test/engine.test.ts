@@ -4,7 +4,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type Block, compile, emptyProject, mesh, type Project, updateBlock } from "@app/core";
+import { type Block, compile, emptyProject, mesh, type Project, swapSides, updateBlock } from "@app/core";
 import { Cancelled, EngineError, findNec5, type FrequencyResult, NEC5_RULES, Nec5Engine, writeDeck } from "@app/engines";
 import { addPart, bandOf, BANDS, groundOf, STARTERS } from "@app/parts";
 import { combine, figures, reflection, Simulator, solveFeed, type Update } from "../src/index.ts";
@@ -117,11 +117,11 @@ describe.skipIf(!path)("with NEC-5", () => {
     const v = (id: string, x: string): Block => ({ id, type: "element", length: "10.134 m", fed: true, orientation: "upright", diameter: "20 mm", material: "perfect", mount: { on: "ground", offset: [x, "0 m", "0 m"] } });
     const r = (id: string, on: string): Block => ({ id, type: "radials", mount: { on } });
     const l = (id: string, length: string): Block => ({ id, type: "feedline", cable: "Lossless 50 ohm", length });
-    for (const [a, b, re, im] of [["8 m", "12 m", 18.67, 5.82], ["5 m", "14.5 m", 14.21, 4.4]] as const) {
+    for (const [a, b, re, im, crossed] of [["8 m", "12 m", 18.67, 5.82], ["5 m", "14.5 m", 14.21, 4.4], ["8 m", "12 m", 66.34, -33.01, true], ["5 m", "14.5 m", 57.05, -20.84, true]] as const) {
       const p = project([v("v1", "0 m"), v("v2", "10 m"), r("r1", "v1"), r("r2", "v2"), l("l1", a), l("l2", b), radio], [
         ["l1.antenna.pin", "v1.base"], ["l1.antenna.shield", "r1.hub"], ["l2.antenna.pin", "v2.base"], ["l2.antenna.shield", "r2.hub"], ["l1.radio", "radio.antenna"], ["l2.radio", "radio.antenna"],
       ], "perfect", "40m");
-      close((await solve(p, 7.1)).z, re, im, 0.3);
+      close((await solve(crossed ? swapSides(p, "l2.antenna") : p, 7.1)).z, re, im, 0.3);
     }
   });
 

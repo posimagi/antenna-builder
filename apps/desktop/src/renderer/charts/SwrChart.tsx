@@ -1,57 +1,80 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Answer, SweepPoint } from "@app/analysis";
 import { bandOf } from "@app/parts";
 import { swrText } from "../diagram/Diagram.tsx";
 import { axisDigits, mhz, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
 
-const W = 420, H = 218, L = 34, R = 12, T = 14, B = 30;
+const W = 420, TALL = 218, L = 34, R = 12, T = 14, B = 30;
 
-export function SwrChart({ answer, pinned, focus, onFocus }: { answer: Answer; pinned?: Answer; focus: number; onFocus: (f: number) => void }) {
-  const svg = useRef<SVGSVGElement>(null), [hover, setHover] = useState<number | null>(null);
+interface Shown { answer: Answer; pinned?: Answer; focus: number; onFocus: (f: number) => void }
+const untunedOf = (a: Answer) => a.points.filter((p) => p.untuned !== undefined).map((p) => ({ ...p, swr: p.untuned! }));
+const closestTo = (points: SweepPoint[], f: number) => points.reduce((b, p) => (Math.abs(p.f - f) < Math.abs(b.f - f) ? p : b), points[0]);
+
+/** The SWR across a band as a chart, or as a table in its place. */
+export function Swr({ table, onTable, ...shown }: Shown & { table: boolean; onTable: (on: boolean) => void }) {
+  const { answer } = shown, band = bandOf(answer.band), s = summarize(answer.points);
+  return (
+    <figure className="chart">
+      <figcaption><span>
+        {s && (s.usable
+          ? <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz. Under 2:1 from {mhz(s.usable[0])} to {mhz(s.usable[1])}{answer.points.length && s.usable[0] <= band.from + 1e-6 && s.usable[1] >= band.to - 1e-6 ? ", the whole band." : "."}</>
+          : <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz, so nowhere under 2:1 in this band.</>)}{!table && untunedOf(answer).length > 0 && " The dashed line is the SWR in front of the tuner."}
+      </span><button className="swap" onClick={() => onTable(!table)}>{table ? "SWR chart" : "SWR table"}</button></figcaption>
+      {table ? <SwrTable {...shown} /> : <SwrChart {...shown} />}
+    </figure>
+  );
+}
+
+function SwrTable({ answer, pinned, focus, onFocus }: Shown) {
+  const tuned = untunedOf(answer).length > 0, now = closestTo(answer.points, focus);
+  return (
+    <div className="room scroll" tabIndex={0} role="group" aria-label="SWR table"><table aria-label="SWR across the band"><thead><tr><th scope="col">MHz</th><th scope="col">SWR</th>{tuned && <th scope="col">Before the tuner</th>}<th scope="col">R (Ω)</th><th scope="col">X (Ω)</th>{pinned && <th scope="col">Pinned SWR</th>}</tr></thead>
+      <tbody>{answer.points.map((p) => <tr key={p.f} className={p === now ? "on" : ""} onClick={() => onFocus(p.f)}><td>{mhz(p.f)}</td><td>{swrText(p.swr)}</td>{tuned && <td>{swrText(p.untuned ?? NaN)}</td>}<td>{signed(p.z.re)}</td><td>{signed(p.z.im)}</td>{pinned && <td>{swrText(swrAt(pinned.points, p.f))}</td>}</tr>)}</tbody></table></div>
+  );
+}
+const signed = (n: number) => n.toFixed(1).replace("-", "−");
+
+function SwrChart({ answer, pinned, focus, onFocus }: Shown) {
+  const svg = useRef<SVGSVGElement>(null), room = useRef<HTMLDivElement>(null), [hover, setHover] = useState<number | null>(null), [H, setH] = useState(TALL);
+  // As tall as there is room for, up to its usual shape, so that nobody has to scroll to see the frequencies.
+  useEffect(() => {
+    const o = new ResizeObserver(([e]) => { const { width, height } = e.contentRect; if (width > 50) setH(Math.round(Math.max(110, Math.min(TALL, (W * height) / width)))); });
+    o.observe(room.current!);
+    return () => o.disconnect();
+  }, []);
   const band = bandOf(answer.band), top = swrTop([...answer.points, ...(pinned?.points ?? [])].flatMap((p) => [p.swr, p.untuned ?? 1]));
   const x = (f: number) => L + ((f - band.from) / (band.to - band.from)) * (W - L - R), y = (s: number) => T + (1 - (Math.min(s, top) - 1) / (top - 1)) * (H - T - B);
   const path = (p: SweepPoint[]) => p.map((q, i) => `${i ? "L" : "M"}${x(q.f).toFixed(1)} ${y(q.swr).toFixed(1)}`).join("");
-  const closest = (f: number) => answer.points.reduce((b, p) => (Math.abs(p.f - f) < Math.abs(b.f - f) ? p : b), answer.points[0]);
+  const closest = (f: number) => closestTo(answer.points, f);
   const at = (e: React.PointerEvent) => {
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.current!.getScreenCTM()!.inverse());
     return closest(band.from + ((p.x - L) / (W - L - R)) * (band.to - band.from)).f;
   };
   const shown = closest(hover ?? focus), other = pinned && swrAt(pinned.points, shown.f);
-  const s = summarize(answer.points), span = band.to - band.from, digits = axisDigits(span), untuned = answer.points.filter((p) => p.untuned !== undefined).map((p) => ({ ...p, swr: p.untuned! }));
+  const span = band.to - band.from, digits = axisDigits(span), untuned = untunedOf(answer);
   const step = (d: 1 | -1) => { const i = answer.points.indexOf(closest(focus)); const p = answer.points[i + d]; if (p) onFocus(p.f); };
   const tipLeft = x(shown.f) > W - 150;
   return (
-    <figure className="chart">
-      <svg ref={svg} viewBox={`0 0 ${W} ${H}`} role="slider" tabIndex={0} aria-label="SWR across the band. Arrow keys move the frequency." aria-valuemin={band.from} aria-valuemax={band.to} aria-valuenow={shown.f} aria-valuetext={`SWR ${swrText(shown.swr)} at ${mhz(shown.f)} MHz`}
-        onPointerMove={(e) => setHover(at(e))} onPointerLeave={() => setHover(null)} onPointerDown={(e) => onFocus(at(e))}
-        onKeyDown={(e) => { if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); } if (e.key === "ArrowRight") { step(1); e.preventDefault(); } }}>
-        {swrTicks(top).map((t) => <g key={t}><line className="grid" x1={L} x2={W - R} y1={y(t)} y2={y(t)} /><text className="tick" x={L - 7} y={y(t) + 4} textAnchor="end">{t}</text></g>)}
-        {[0, 0.25, 0.5, 0.75, 1].map((k) => <text key={k} className="tick" x={L + k * (W - L - R)} y={H - 11} textAnchor={k === 0 ? "start" : k === 1 ? "end" : "middle"}>{(band.from + k * span).toFixed(digits)}</text>)}
-        <line className="limit" x1={L} x2={W - R} y1={y(2)} y2={y(2)} /><text className="tick" x={W - R} y={y(2) - 5} textAnchor="end">2:1</text>
-        {pinned && <path className="series pinned" d={path(pinned.points)} />}
-        {untuned.length > 0 && <path className="series untuned" d={path(untuned)} />}
-        <path className="series now" d={path(answer.points)} />
-        <line className="cross" x1={x(focus)} x2={x(focus)} y1={T} y2={H - B} />
-        {hover !== null && <line className="cross faint" x1={x(shown.f)} x2={x(shown.f)} y1={T} y2={H - B} />}
-        <circle className="dot now" cx={x(shown.f)} cy={y(shown.swr)} r={5} />
-        {hover !== null && (
-          <g className="tip" transform={`translate(${tipLeft ? x(shown.f) - 146 : x(shown.f) + 10} ${T + 2})`}>
-            <rect width={136} height={other ? 66 : 50} rx={5} />
-            <text x={9} y={17}><tspan className="strong">{swrText(shown.swr)}</tspan><tspan className="small"> SWR at {mhz(shown.f)}</tspan></text>
-            <text x={9} y={35} className="small">{shown.z.re.toFixed(1)} {shown.z.im < 0 ? "−" : "+"} j{Math.abs(shown.z.im).toFixed(1)} Ω</text>
-            {other && <text x={9} y={53} className="small">Pinned: {swrText(other)}</text>}
-          </g>
-        )}
-      </svg>
-      <figcaption>
-        {s && (s.usable
-          ? <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz. Under 2:1 from {mhz(s.usable[0])} to {mhz(s.usable[1])}{answer.points.length && s.usable[0] <= band.from + 1e-6 && s.usable[1] >= band.to - 1e-6 ? ", the whole band." : "."}</>
-          : <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz, so nowhere under 2:1 in this band.</>)}{untuned.length > 0 && " The dashed line is the SWR in front of the tuner."}
-      </figcaption>
-      <details className="table"><summary>Show as a table</summary>
-        <div className="scroll"><table><thead><tr><th>MHz</th><th>SWR</th>{untuned.length > 0 && <th>Before the tuner</th>}<th>R (Ω)</th><th>X (Ω)</th>{pinned && <th>Pinned SWR</th>}</tr></thead>
-          <tbody>{answer.points.map((p) => <tr key={p.f}><td>{mhz(p.f)}</td><td>{swrText(p.swr)}</td>{untuned.length > 0 && <td>{swrText(p.untuned ?? NaN)}</td>}<td>{p.z.re.toFixed(1)}</td><td>{p.z.im.toFixed(1)}</td>{pinned && <td>{swrText(swrAt(pinned.points, p.f))}</td>}</tr>)}</tbody></table></div>
-      </details>
-    </figure>
+    <div className="room" ref={room}><svg ref={svg} viewBox={`0 0 ${W} ${H}`} role="slider" tabIndex={0} aria-label="SWR across the band. Arrow keys move the frequency." aria-valuemin={band.from} aria-valuemax={band.to} aria-valuenow={shown.f} aria-valuetext={`SWR ${swrText(shown.swr)} at ${mhz(shown.f)} MHz`}
+      onPointerMove={(e) => setHover(at(e))} onPointerLeave={() => setHover(null)} onPointerDown={(e) => onFocus(at(e))}
+      onKeyDown={(e) => { if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); } if (e.key === "ArrowRight") { step(1); e.preventDefault(); } }}>
+      {swrTicks(top).map((t) => <g key={t}><line className="grid" x1={L} x2={W - R} y1={y(t)} y2={y(t)} /><text className="tick" x={L - 7} y={y(t) + 4} textAnchor="end">{t}</text></g>)}
+      {[0, 0.25, 0.5, 0.75, 1].map((k) => <text key={k} className="tick" x={L + k * (W - L - R)} y={H - 11} textAnchor={k === 0 ? "start" : k === 1 ? "end" : "middle"}>{(band.from + k * span).toFixed(digits)}</text>)}
+      <line className="limit" x1={L} x2={W - R} y1={y(2)} y2={y(2)} /><text className="tick" x={W - R} y={y(2) - 5} textAnchor="end">2:1</text>
+      {pinned && <path className="series pinned" d={path(pinned.points)} />}
+      {untuned.length > 0 && <path className="series untuned" d={path(untuned)} />}
+      <path className="series now" d={path(answer.points)} />
+      <line className="cross" x1={x(focus)} x2={x(focus)} y1={T} y2={H - B} />
+      {hover !== null && <line className="cross faint" x1={x(shown.f)} x2={x(shown.f)} y1={T} y2={H - B} />}
+      <circle className="dot now" cx={x(shown.f)} cy={y(shown.swr)} r={5} />
+      {hover !== null && (
+        <g className="tip" transform={`translate(${tipLeft ? x(shown.f) - 146 : x(shown.f) + 10} ${T + 2})`}>
+          <rect width={136} height={other ? 66 : 50} rx={5} />
+          <text x={9} y={17}><tspan className="strong">{swrText(shown.swr)}</tspan><tspan className="small"> SWR at {mhz(shown.f)}</tspan></text>
+          <text x={9} y={35} className="small">{shown.z.re.toFixed(1)} {shown.z.im < 0 ? "−" : "+"} j{Math.abs(shown.z.im).toFixed(1)} Ω</text>
+          {other && <text x={9} y={53} className="small">Pinned: {swrText(other)}</text>}
+        </g>
+      )}
+    </svg></div>
   );
 }

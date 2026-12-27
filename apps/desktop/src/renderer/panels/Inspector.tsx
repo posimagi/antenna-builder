@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
   bareUnit, type Block, blockNames, cableAt, canConnect, compile, conducts, connect, endIds, format, isDriven, isLoop, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
-  propText, setByOf, shownTerminals, SPECS, type Terminal, terminalsOf, tiesOf, toInput, updateBlock, wireInputs, wireSetBy,
+  propText, setByOf, shownTerminals, SPECS, swapSides, type Terminal, terminalsOf, tiesOf, toInput, updateBlock, wireInputs, wireSetBy,
 } from "@app/core";
 import { bandOf, CABLES, cableOf, designMHz, frequencyIn, groundOf, middleOf, sectionsOf } from "@app/parts";
 import { mhz } from "../charts/scale.ts";
@@ -221,11 +221,11 @@ function Connections({ b }: { b: Block }) {
     <div className="connections"><h3>Connections</h3>
       {plugsOf(b).map((ref) => {
         const mine = plugOf(b, project, ref.slice(b.id.length + 1))!, first = linesAt(mine[0])[0], both = first ? cableAt(project, first.i) : [], whole = both.length === 2 && mine.every((t) => linesAt(t).length === 1);
-        const open = mine.every((t) => !linesAt(t).length), title = terms.find((t) => t.ref === mine[0])!.spec.plug!.label;
+        const open = mine.every((t) => !linesAt(t).length), title = terms.find((t) => t.ref === mine[0])!.spec.plug!.label, two = terms.filter((t) => mine.includes(t.ref)).map((t) => t.spec.short).join(" and ");
         return (
-          <div key={ref} className="plug-group"><h4>{title}{open && <em> open</em>}</h4>
-            {whole ? <div className="terminal"><span>{capital(terms.filter((t) => mine.includes(t.ref)).map((t) => t.spec.short).join(" and "))}</span><ul><li>{plugLabel(first.to.slice(0, first.to.lastIndexOf(".")))}<button aria-label={`Disconnect ${title}`} title="Disconnect both" onClick={() => cut(both)}>×</button></li></ul></div>
-              : <>{open && <div className="terminal"><span>Both</span><ul><li>{pick(ref, title, others.flatMap(plugsOf).map((r) => [r, plugLabel(r)]), "Connect both to…")}</li></ul></div>}{terms.filter((t) => mine.includes(t.ref)).map((t) => row(t, open))}</>}
+          <div key={ref} className="plug-group"><h4>{title}{open ? <em> open</em> : <button className="link" aria-label={`Swap ${two} of ${title}`} title={`Swap what ${two} are connected to`} onClick={() => edit((p) => swapSides(p, ref))}>Swap</button>}</h4>
+            {whole ? <div className="terminal"><span>{capital(two)}</span><ul><li>{plugLabel(first.to.slice(0, first.to.lastIndexOf(".")))}<button aria-label={`Disconnect ${title}`} title="Disconnect both" onClick={() => cut(both)}>×</button></li></ul></div>
+              : <>{open && <div className="terminal"><span>Both</span><ul><li>{pick(ref, title, others.flatMap(plugsOf).filter((r) => canConnect(project, ref, r)).map((r) => [r, plugLabel(r)]), "Connect both to…")}</li></ul></div>}{terms.filter((t) => mine.includes(t.ref)).map((t) => row(t, open))}</>}
           </div>
         );
       })}

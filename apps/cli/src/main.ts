@@ -51,7 +51,7 @@ try {
           console.log(`  At ${x.f} MHz: ${x.figures.gain.toFixed(2)} dBi at ${x.figures.elevation}° up, bearing ${x.figures.bearing}°, front-to-back ${x.figures.frontToBack.toFixed(1)} dB`);
           const far = reach(x.figures), r = REACH[far];
           console.log(`  ${r.label}: ${x.figures[far].toFixed(2)} dBi, averaged from ${r.from}° to ${r.to}° up`);
-          for (const l of x.losses) console.log(`    ${l.label.padEnd(18)} ${format(l.watts, "power")}`);
+          for (const l of x.losses) console.log(`    ${l.label.padEnd(28)} ${format(l.watts, "power")}`);
         }
         const sure = o.quick ? null : await sim.stability(project, band, focus, new AbortController().signal);
         if (sure) console.log(`  ${sure.stable ? "Stable" : "NOT STABLE"}. ${sure.reason}`);

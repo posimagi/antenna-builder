@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Loss, Side as SideReading } from "@app/analysis";
-import { cableAt, canConnect, connect, endIds, format, isWired, type Project, references, removeBlock, SPECS, toInput, updateBlock } from "@app/core";
+import { cableAt, canConnect, connect, endIds, format, isWired, mateOf, type Project, references, removeBlock, SPECS, terminalsAt, toInput, updateBlock } from "@app/core";
 import { addPart, duplicatePart, mountOn, type PartId, partOf } from "@app/parts";
 import { beginGesture, edit, endGesture, MOST_ZOOM, select, selectLine, units, useApp } from "../store.ts";
-import { BOX, curve, type End, layout, PAIR, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
+import { BOX, curve, type End, layout, PAIR, type Pin, type Plug, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
 
 type Drag =
   | { t: "slide"; id: string; on: string; grab: number; from: Pt; moved: boolean }
@@ -43,13 +43,14 @@ function useReadings() {
     return out;
   }, [answer, project]);
 }
-/** The SWR at each connector of the feed system, where something is connected. */
+/** The SWR at each connector of the feed system, where something is connected. `toward` is what it faces, which is not its name if the part is the other way around. */
 function useSides() {
-  const answer = useApp((s) => s.answers[s.band]), project = useApp((s) => s.project);
-  return useMemo(() => (id: string, side: Side): { text: string; about: string } | null => {
+  const answer = useApp((s) => s.answers[s.band]), project = useApp((s) => s.project), turned = useApp((s) => s.compiled.turned);
+  return useMemo(() => (id: string, side: Side): { text: string; about: string; toward: Side } | null => {
     const f = answer?.focus, r = f && (typeOf(project, id) === "radio" ? { z: f.z, swr: f.swr, z0: answer.z0, line: false } : f.parts[id]?.sides?.[side]);
-    return r && isWired(project, `${id}.${side}`) ? { text: `SWR ${sideText(r.swr)}`, about: sideAbout(project, id, side, r) } : null;
-  }, [answer, project]);
+    const toward = !turned.includes(id) ? side : side === "antenna" ? "radio" : "antenna";
+    return r && isWired(project, `${id}.${side}`) ? { text: `SWR ${sideText(r.swr)}`, about: sideAbout(project, id, toward, r), toward } : null;
+  }, [answer, project, turned]);
 }
 /** Power that goes somewhere other than into a block: `null` until there is an answer, or if it is next to nothing. */
 const useWatts = (kind: Loss["kind"]) => useApp((s) => { const f = s.answers[s.band]?.focus, l = f?.losses.find((x) => x.kind === kind); return f && l && l.watts > f.power * 1e-3 ? format(l.watts, "power", "metric") : null; });
@@ -134,6 +135,23 @@ export function Diagram() {
     return () => { dropZone.find = null; };
   });
 
+  // ---------- drawing lines ----------
+  const link = live?.t === "link" ? live : null, from = link?.from.ref;
+  /** Everything that a line could go to: single terminals from a single terminal, and whole connectors from a whole one, which also goes to single points such as the end of a wire. */
+  const ends = useMemo(() => {
+    const whole = scene.plugs.some((q) => q.ref === from), list = [...(whole ? scene.plugs : []), ...scene.pins.filter((q) => !whole || !mateOf(q.ref))].filter((q) => q.ref !== from);
+    return from === undefined ? [] : list.map((q) => ({ q, fits: canConnect(project, from, q.ref) }));
+  }, [from, project, scene]);
+  /** The closest one, if the line can go there. */
+  const landing = (p: Pt): string | null => {
+    const away = (q: Pin | Plug) => ("left" in q ? Math.hypot(Math.max(q.left - p.x, 0, p.x - q.left - q.w), Math.max(q.top - p.y, 0, p.y - q.top - q.h)) : Math.hypot(q.x - p.x, q.y - p.y));
+    const near = ends.map((x) => ({ ...x, away: away(x.q) })).sort((x, y) => x.away - y.away)[0];
+    return near && near.fits && near.away < 26 ? near.q.ref : null;
+  };
+  const target = link && landing(link.to), possible = useMemo(() => new Set(ends.flatMap((x) => (x.fits ? [x.q.ref, ...terminalsAt(project, x.q.ref)] : []))), [ends, project]);
+  /** How a terminal or connector looks while a line is being drawn. A connector goes with its terminals. */
+  const look = (ref: string) => { const all = terminalsAt(project, ref), mine = (r: string | null | undefined) => !!r && (r === ref || terminalsAt(project, r).includes(ref)); return !link ? "" : mine(target) ? "target" : !mine(from) && !all.some((r) => possible.has(r) || r === from) ? "dim" : ""; };
+
   const start = (e: React.PointerEvent, d: Drag, id?: string) => {
     if (e.button !== 0) return;
     e.stopPropagation();
@@ -170,11 +188,7 @@ export function Diagram() {
     if (!d) return;
     if (d.t === "pan") { if (d.moved) goTo(mid); else select(null); return; }
     const p = at(e);
-    if (d.t === "link") {
-      const to = [...scene.pins, ...scene.plugs].filter((q) => canConnect(project, d.from.ref, q.ref)).map((q) => ({ q, away: "left" in q ? Math.hypot(Math.max(q.left - p.x, 0, p.x - q.left - q.w), Math.max(q.top - p.y, 0, p.y - q.top - q.h)) : Math.hypot(q.x - p.x, q.y - p.y) })).sort((x, y) => x.away - y.away)[0];
-      if (to && to.away < 26) edit((q) => connect(q, d.from.ref, to.q.ref));
-      return;
-    }
+    if (d.t === "link") { const to = landing(p); if (to) edit((q) => connect(q, d.from.ref, to)); return; }
     if (d.t === "box" && d.loose && d.moved) {
       const target = railAt(p, accepted(project, d.id), d.id);
       if (target) edit((q) => mountOn(q, d.id, target.on, target.at));
@@ -199,17 +213,17 @@ export function Diagram() {
     select(id);
   };
 
-  const link = live?.t === "link" ? live : null, ghost = live?.t === "box" && live.loose && live.moved ? live : null;
+  const ghost = live?.t === "box" && live.loose && live.moved ? live : null;
   const on = (id: string) => selected === id;
   return (
     <svg ref={svg} className={`diagram ${fresh ? "" : "stale"} ${view.zoom > 1 ? "zoomed" : ""}`} viewBox={view.zoom > 1 ? `${mid.x - seen.w / 2} ${mid.y - seen.h / 2} ${seen.w} ${seen.h}` : `0 0 ${scene.width} ${scene.height}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Block diagram"
       onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onFocus={(e) => { if (e.target.matches(":focus-visible")) reveal(e.target); }}
       onPointerDown={(e) => { if (e.button === 0) { if (view.zoom > 1) start(e, { t: "pan", from: { x: e.clientX, y: e.clientY }, mid, moved: false }); else select(null); } }}>
       {scene.zones.map((z, i) => (
-        <g key={z.id} className="zone">{i > 0 && <line x1={8} x2={scene.width - 8} y1={z.top} y2={z.top} />}<text x={14} y={z.top + 20}>{z.label}</text>{z.id === "antenna" && sky && <text className="reading" x={scene.width - 14} y={z.top + 20} textAnchor="end">{sky} radiated{wire && `, ${wire} lost in wire and tubing`}</text>}</g>
+        <g key={z.id} className="zone">{i > 0 && <line x1={8} x2={scene.width - 8} y1={z.top} y2={z.top} />}<text x={14} y={z.top + 20}>{z.label}</text>{z.id === "antenna" && sky && <text className="reading" x={scene.width - 14} y={z.top + 20} textAnchor="end">{sky} radiated{wire && `, ${wire} resistive losses`}</text>}</g>
       ))}
       <line className="soil" x1={8} x2={scene.width - 8} y1={scene.ground} y2={scene.ground} />
-      {soil && <text className="reading" x={scene.soil.x} y={scene.soil.y} textAnchor="end">{soil} lost in the ground</text>}
+      {soil && <text className="reading" x={scene.soil.x} y={scene.soil.y} textAnchor="end">{soil} ground losses</text>}
       {project.blocks.length === 0 && <text className="hint" x={scene.width / 2} y={scene.ground - 70} textAnchor="middle">Click a part to add it, or drag it here.</text>}
       {scene.fans.map((f) => (
         <g key={f.block} className={`fan ${on(f.block) ? "sel" : ""}`} data-block={f.block} tabIndex={0} role="button" aria-label={`${f.title}, ${f.sub}`} onKeyDown={(e) => nudge(e, f.block)} onPointerDown={(e) => { e.stopPropagation(); select(f.block); }}>
@@ -251,7 +265,7 @@ export function Diagram() {
         const chip = !!b.chip, onto = chip ? project.blocks.find((q) => q.id === b.block)?.mount?.on : undefined;
         return (
           <g key={b.block} className={`box ${b.kind} ${on(b.block) ? "sel" : ""} ${b.loose ? "loose" : ""} ${chip ? "chip" : ""} ${glow === b.block ? "glow" : ""}`} data-block={b.block} tabIndex={0} role="button"
-            aria-label={[b.title, b.sub, ...(b.readings ?? []), ...marks.map((m) => `${m.text} toward the ${m.side}`)].filter(Boolean).join(", ")} onKeyDown={(e) => nudge(e, b.block, onto)}
+            aria-label={[b.title, b.sub, ...(b.readings ?? []), ...marks.map((m) => `${m.text} toward the ${m.toward}`)].filter(Boolean).join(", ")} onKeyDown={(e) => nudge(e, b.block, onto)}
             transform={ghost?.id === b.block ? `translate(${ghost.from.x - b.x - ghost.grab.x} ${ghost.from.y - b.y - ghost.grab.y})` : undefined}
             onPointerDown={(e) => {
               const p = at(e), host = onto && scene.bars.find((q) => q.block === onto);
@@ -271,36 +285,29 @@ export function Diagram() {
         );
       })}
       {link && <path className="wire-draft" d={curve(link.from, { ...link.to, dx: 0, dy: 0 })} />}
-      {scene.plugs.map((q) => {
-        const fits = link && canConnect(project, link.from.ref, q.ref);
-        return (
-          <g key={q.ref} className={`plug ${q.kind} ${fits ? "fits" : ""}`} data-plug={q.ref} onPointerDown={(e) => start(e, { t: "link", from: q, to: { x: q.x, y: q.y } })}>
-            <title>{q.label}. Drag from between the two terminals to connect both.</title>
-            <rect className="hit" x={q.left + Math.min(0, q.dx * 9)} y={q.top + Math.min(0, q.dy * 9)} width={q.w + Math.abs(q.dx * 9)} height={q.h + Math.abs(q.dy * 9)} /><rect x={q.left} y={q.top} width={q.w} height={q.h} rx={PAIR.r} />
-          </g>
-        );
-      })}
-      {scene.pins.map((q) => {
-        const fits = link && q.ref !== link.from.ref && canConnect(project, link.from.ref, q.ref);
-        return (
-          <g key={q.ref} className={`pin ${q.kind} ${q.open ? "open" : ""} ${q.wired ? "" : "bare"} ${fits ? "fits" : ""} ${link && !fits && q.ref !== link.from.ref ? "dim" : ""}`} data-pin={q.ref}
-            onPointerDown={(e) => start(e, { t: "link", from: q, to: { x: q.x, y: q.y } })}>
-            <title>{q.label}{q.open ? " (open)" : ""}. Drag to another terminal to connect.</title>
-            <circle className="hit" cx={q.x} cy={q.y} r={q.hit ?? (q.tag ? 9 : 13)} /><circle cx={q.x} cy={q.y} r={q.open ? 6.5 : q.wired || q.required ? 5 : 4} />
-            {q.tag && <text x={q.tag.x} y={q.tag.y} textAnchor={q.tag.anchor}>{q.tag.text}</text>}
-          </g>
-        );
-      })}
+      {scene.plugs.map((q) => (
+        <g key={q.ref} className={`plug ${q.kind} ${look(q.ref)}`} data-plug={q.ref} onPointerDown={(e) => start(e, { t: "link", from: q, to: { x: q.x, y: q.y } })}>
+          <title>{q.label}. Drag from between the two terminals to connect both.</title>
+          <rect className="hit" x={q.left + Math.min(0, q.dx * 9)} y={q.top + Math.min(0, q.dy * 9)} width={q.w + Math.abs(q.dx * 9)} height={q.h + Math.abs(q.dy * 9)} /><rect x={q.left} y={q.top} width={q.w} height={q.h} rx={PAIR.r} />
+        </g>
+      ))}
+      {scene.pins.map((q) => (
+        <g key={q.ref} className={`pin ${q.kind} ${q.open ? "open" : ""} ${q.wired ? "" : "bare"} ${look(q.ref)}`} data-pin={q.ref} onPointerDown={(e) => start(e, { t: "link", from: q, to: { x: q.x, y: q.y } })}>
+          <title>{q.label}{q.open ? " (open)" : ""}. Drag to another terminal to connect.</title>
+          <circle className="hit" cx={q.x} cy={q.y} r={q.hit ?? (q.tag ? 9 : 13)} /><circle cx={q.x} cy={q.y} r={q.open ? 6.5 : q.wired || q.required ? 5 : 4} />
+          {q.tag && <text x={q.tag.x} y={q.tag.y} textAnchor={q.tag.anchor}>{q.tag.text}</text>}
+        </g>
+      ))}
     </svg>
   );
 }
 
 /** What an SWR in the drawing is for. There can be several lines, each with an impedance of its own. */
-function sideAbout(p: Project, id: string, side: Side, r: SideReading): string {
-  const type = typeOf(p, id), at = `SWR at the end toward the ${side}`, ohms = `${+r.z0.toFixed(1)} Ω`;
+function sideAbout(p: Project, id: string, toward: Side, r: SideReading): string {
+  const type = typeOf(p, id), at = `SWR at the end toward the ${toward}`, ohms = `${+r.z0.toFixed(1)} Ω`;
   if (type === "radio") return `SWR at the radio, for its ${ohms}.`;
   if (type === "feedline") return `${at}, for the ${ohms} of this line. It is lower toward the radio if the line has losses.`;
-  return `${at}, for the ${ohms} ${r.line ? "of the line that is connected there" : "that the radio is made for"}${!r.line && type === "transformer" && side === "antenna" ? ", as seen through the transformer" : ""}.`;
+  return `${at}, for the ${ohms} ${r.line ? "of the line that is connected there" : "that the radio is made for"}${!r.line && type === "transformer" && toward === "antenna" ? ", as seen through the transformer" : ""}.`;
 }
 const pen = document.createElement("canvas").getContext("2d")!, cuts = new Map<string, string>();
 /** A text cut to a width in pixels, if it is longer. */

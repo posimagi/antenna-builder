@@ -46,6 +46,8 @@ export interface Answer {
 }
 export interface Update { issues: Issue[]; answer: Answer | null; done: boolean }
 
+const NO_ANSWER: Issue = { level: "error", code: "no-answer", message: "There is no answer: wired like this, the radio can't deliver any power. Look for something that shorts it, or takes nothing.", fixes: [] };
+
 type Known = Map<number, FrequencyResult>;
 /** Never trades a better pattern for a worse one, or for none. */
 function keep(known: Known, r: FrequencyResult) { if (!known.get(r.f)?.fields || (r.fields && !r.rough)) known.set(r.f, r); }
@@ -142,7 +144,10 @@ export class Simulator {
     const enough = (k?: FrequencyResult) => !!k?.fields && (q.quality === "coarse" || !k.rough);
     const have = (f: number) => (f === focus ? enough(known.get(f)) : known.has(f));
     const t0 = performance.now();
-    const say = (done: boolean) => emit({ issues, answer: assemble(c, m, known, wanted, focus, q, done ? (performance.now() - t0) / 1000 : 0), done });
+    const say = (done: boolean) => {
+      const answer = assemble(c, m, known, wanted, focus, q, done ? (performance.now() - t0) / 1000 : 0);
+      emit({ issues: done && !answer.points.length ? [NO_ANSWER, ...issues] : issues, answer, done });
+    };
     if (wanted.every(have)) { say(true); return; }
     if (known.size) say(false);
 
@@ -282,18 +287,19 @@ function assemble(c: Compiled, m: Mesh, known: Known, wanted: number[], focus: n
 }
 
 /**
- * Where the power goes. The parts of the feed system and the conductors are worked out one by one. Over real ground, everything that is left warms the soil.
- * The rows always add up to the power from the radio.
+ * Where the power goes, from the radio outward. The parts of the feed system and the conductors are computed one by one. Over real ground, everything
+ * that is left warms the soil. The rows always add up to the power from the radio.
  */
 function powerOf(c: Compiled, s: FeedSolution, f: PatternFigures, wire: number | null, soil: boolean): { figures: PatternFigures; losses: Loss[] } {
   const parts = Object.entries(s.parts).filter(([, r]) => r.lost > 0).map(([block, r]): Loss => ({ kind: "part", block, label: c.names[block] ?? block, watts: r.lost }));
   const sky = Math.max(0, Math.min(f.radiated * s.powerIn, s.powerAntenna - (wire ?? 0))), rest = s.powerIn - sky - (wire ?? 0) - parts.reduce((t, l) => t + l.watts, 0);
+  const nth = (l: Loss) => { const i = c.outward.indexOf(l.block!); return i < 0 ? c.outward.length : i; }; // coils and the like are on the antenna, after everything else
   const losses: Loss[] = [
-    ...parts.sort((a, b) => b.watts - a.watts),
-    { kind: "wire", block: null, label: "Wire and tubing", watts: wire ?? 0 },
-    { kind: soil ? "ground" : "error", block: null, label: soil ? (wire === null ? "Ground and wire" : "Ground") : "Not accounted for", watts: rest },
+    ...parts.sort((a, b) => nth(a) - nth(b) || b.watts - a.watts),
+    { kind: "wire", block: null, label: "Resistive losses", watts: wire ?? 0 },
+    { kind: soil ? "ground" : "error", block: null, label: soil ? (wire === null ? "Ground and resistive losses" : "Ground losses") : "Not accounted for", watts: rest },
   ];
-  return { figures: { ...f, radiated: sky / s.powerIn }, losses: [{ kind: "radiated", block: null, label: "Radiated", watts: sky }, ...losses.filter((l) => l.watts > s.powerIn * 5e-4)] };
+  return { figures: { ...f, radiated: sky / s.powerIn }, losses: [...losses.filter((l) => l.watts > s.powerIn * 5e-4), { kind: "radiated", block: null, label: "Radiated", watts: sky }] };
 }
 
 /** The current in each segment, and the power lost in the resistance of all of them. */

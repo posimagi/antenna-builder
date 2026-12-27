@@ -69,12 +69,12 @@ function inner(look: Look, block: string, knobs: Knob[], f: number, seeds: numbe
   return { values: x.map((v, i) => Math.min(knobs[i].to, Math.max(knobs[i].from, Math.exp(v)))), low };
 }
 
-/** What a part sees on its antenna side, with everything on its radio side taken away. */
+/** What an L network sees toward the antenna, with everything on its other side taken away. */
 function seenBy(look: Look, block: string, f: number): Cx | null {
   const mine = look.parts.filter((p) => p.kind === "load" && p.block === block) as Extract<CircuitPart, { kind: "load" }>[], source = look.parts.find((p) => p.kind === "source");
   if (!mine.length || !source) return null;
   const rest = look.parts.filter((p) => !(p.kind === "load" && p.block === block) && p.kind !== "source");
-  return solveFeed([...rest, { ...source, hot: mine[0].p, ret: mine[1].q }], look.ports, look.y, f)?.z ?? null;
+  return solveFeed([...rest, { ...source, hot: mine[0].turned ? mine[0].q : mine[0].p, ret: mine[1].q }], look.ports, look.y, f)?.z ?? null;
 }
 
 const HOLD: Record<string, string> = { capacitance: "100 pF", inductance: "1 uH", length: "0.1 m" };
@@ -99,7 +99,8 @@ export async function match(project: Project, block: string, f: number, units: U
     for (const kind of ["lowpass", "highpass"]) for (const across of ["antenna", "line"]) {
       const p = updateBlock(ready, block, { kind, across }), mine = await peek(p);
       if (!mine) continue;
-      const seeds = matchingL(z, z0, q, f).filter((n) => n.kind === kind && n.across === across).map((n) => [Math.log(n.l), Math.log(n.c)]);
+      const facing = mine.parts.some((x) => x.block === block && x.kind === "load" && x.turned) ? (across === "antenna" ? "line" : "antenna") : across; // one that is the other way around
+      const seeds = matchingL(z, z0, q, f).filter((n) => n.kind === kind && n.across === facing).map((n) => [Math.log(n.l), Math.log(n.c)]);
       const r = inner(mine, block, knobs, f, seeds);
       if (!best || r.low < best.low - 0.005) best = { p, found: r.values, low: r.low }; // a coil in series also stops harmonics, so it wins a tie
     }

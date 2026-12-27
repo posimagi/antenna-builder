@@ -1,7 +1,8 @@
 // Changes to a project, as pure functions. The interface, the fixes, and the tests all go through these.
 
 import type { Block, BlockType, Mount, Project } from "./project.ts";
-import { parseTerminal, plugOf, SPECS, terminalsOf } from "./specs.ts";
+import { SPECS, terminalsOf } from "./specs.ts";
+import { mateOf, shortsAt, terminalsAt } from "./wiring.ts";
 
 const ID_BASE: Partial<Record<BlockType, string>> = { feedline: "coax" };
 
@@ -63,42 +64,66 @@ export const addLine = (p: Project, a: string, b: string): Project =>
 
 export const removeLine = (p: Project, a: string, b: string): Project => ({ ...p, wires: p.wires.filter((w) => !same(w, a, b)) });
 
-/** The terminals behind a reference: one, or both of a whole plug such as `coax.antenna`. None if there is no such thing. */
-export function terminalsAt(p: Project, ref: string): string[] {
-  const t = parseTerminal(ref), b = t && p.blocks.find((x) => x.id === t.block);
-  if (!b) return [];
-  return terminalsOf(b, p).some((x) => x.ref === ref) ? [ref] : plugOf(b, p, t.terminal) ?? [];
-}
 /** Whether a line goes to a terminal, or to either side of a plug. */
 export const isWired = (p: Project, ref: string) => { const mine = terminalsAt(p, ref); return p.wires.some((w) => w.some((t) => mine.includes(t))); };
 
-/** Whether a line may be drawn between two terminals. */
-export function canConnect(p: Project, a: string, b: string): boolean {
-  return a.split(".")[0] !== b.split(".")[0] && terminalsAt(p, a).length > 0 && terminalsAt(p, b).length > 0;
-}
+const hasLine = (p: Project, a: string, b: string) => p.wires.some((w) => same(w, a, b));
 
-/** The other terminal of the same plug, with the position of the one given: 0 for the pin, 1 for the shield. */
-function partner(p: Project, ref: string): { other: string; at: number } | null {
-  const b = p.blocks.find((x) => ref.startsWith(`${x.id}.`)), plug = b && terminalsOf(b, p).find((x) => x.ref === ref)?.spec.plug;
-  const both = plug && SPECS[b.type].family === "feed" ? plugOf(b, p, plug.id) : null;
-  return both && { other: both[ref === both[0] ? 1 : 0], at: both.indexOf(ref) };
-}
+/** Whether drawing a line between two terminals or connectors would change anything. */
+export const canConnect = (p: Project, a: string, b: string) => connect(p, a, b) !== p;
 
 /**
- * Draw a line the way a person means it. A whole plug goes to another plug, or to both arms of a feedpoint, in one go. Between two feed
- * parts, connecting the pins also connects the shields, as a real plug would. A plug dropped on a single point brings its pin first, then
- * its shield.
+ * Draws a line the way a person means it:
+ * - A whole connector goes to another one, or to both arms of a feedpoint, in one go. That takes the place of any other lines between the two.
+ * - Between two feed parts, connecting the pins also connects the shields if both are free, as a real plug would.
+ * - A terminal goes to one side of another connector only, because lines to both would be a short circuit. Drawing a pin to a shield where the
+ *   two connectors are already joined turns the connection over, and drawing it back to the pin turns it back.
+ * - The same goes for single points, such as the end of a wire: if the shield is there already, pin and shield change places.
+ * - A whole connector on a single point brings its pin first, then its shield.
+ * - What would join the two sides of a connector in some other way, such as through a third part, isn't drawn at all.
  */
 export function connect(p: Project, a: string, b: string): Project {
-  if (!canConnect(p, a, b)) return p;
   const x = terminalsAt(p, a), y = terminalsAt(p, b);
-  if (x.length === 2 && y.length === 2) return addLine(addLine(p, x[0], y[0]), x[1], y[1]);
-  if (x.length === 1 && y.length === 1) {
-    const m = partner(p, a), n = partner(p, b), next = addLine(p, a, b);
-    return m && n && m.at === n.at && !isWired(p, m.other) && !isWired(p, n.other) ? addLine(next, m.other, n.other) : next;
+  if (a.split(".")[0] === b.split(".")[0] || !x.length || !y.length) return p;
+  const ends = [...x, ...y].flatMap((t) => [t, mateOf(t)?.other ?? t]), before = shortsAt(p, ends);
+  for (const plugs of [true, false]) { const next = drawn(p, x, y, plugs); if ([...shortsAt(next, ends)].every((t) => before.has(t))) return next; }
+  return p;
+}
+
+/** `plugs`: whether shields follow their pins. */
+function drawn(p: Project, x: string[], y: string[], plugs: boolean): Project {
+  if (x.length === 2 && y.length === 2) {
+    if (hasLine(p, x[0], y[0]) && hasLine(p, x[1], y[1])) return p;
+    return addLine(addLine(x.reduce((q, s) => y.reduce((r, t) => removeLine(r, s, t), q), p), x[0], y[0]), x[1], y[1]);
   }
-  const [pair, one] = x.length === 2 ? [x, y[0]] : [y, x[0]];
-  return addLine(p, isWired(p, pair[0]) ? pair[1] : pair[0], one);
+  if (x.length !== y.length) {
+    const [pair, one] = x.length === 2 ? [x, y[0]] : [y, x[0]];
+    return pair.some((t) => hasLine(p, t, one)) ? p : addLine(p, isWired(p, pair[0]) ? pair[1] : pair[0], one);
+  }
+  const [a, b] = [x[0], y[0]], m = mateOf(a), n = mateOf(b);
+  if (hasLine(p, a, b)) return p;
+  if (m && n) {
+    const against = ([[a, n.other], [m.other, b]] as const).filter(([s, t]) => hasLine(p, s, t)), next = addLine(against.reduce((q, [s, t]) => removeLine(q, s, t), p), a, b);
+    const plugged = plugs && m.plug && n.plug && m.first && n.first && !isWired(next, m.other) && !isWired(next, n.other);
+    return against.length === 2 || plugged ? addLine(next, m.other, n.other) : next;
+  }
+  const mate = m ?? n, [mine, point] = m ? [a, b] : [b, a];
+  if (!mate || !hasLine(p, mate.other, point)) return addLine(p, a, b);
+  // Only what goes to single points changes places. A cable that is on the same connector stays as it is.
+  const swap = (t: string) => (t === mine ? mate.other : t === mate.other ? mine : t);
+  return { ...p, wires: p.wires.map((w) => (w.some((t) => t === mine || t === mate.other) && w.some((t) => !mateOf(t)) ? [swap(w[0]), swap(w[1])] as [string, string] : w)) };
+}
+
+/** Turns a connector over: what its pin is connected to goes to its shield, and the other way around. */
+export function swapSides(p: Project, ref: string): Project {
+  const [a, b] = terminalsAt(p, ref), swap = (t: string) => (t === a ? b : t === b ? a : t);
+  return b ? { ...p, wires: p.wires.map((w) => (w.includes(a) || w.includes(b) ? [swap(w[0]), swap(w[1])] as [string, string] : w)) } : p;
+}
+
+/** Changes the two sides of a part with each other, for one that was put in the wrong way around. */
+export function turnAround(p: Project, id: string): Project {
+  const swap = (t: string) => (t.startsWith(`${id}.antenna.`) ? t.replace(`${id}.antenna.`, `${id}.radio.`) : t.startsWith(`${id}.radio.`) ? t.replace(`${id}.radio.`, `${id}.antenna.`) : t);
+  return { ...p, wires: p.wires.map(([a, b]) => [swap(a), swap(b)] as [string, string]) };
 }
 
 /** The plug a terminal belongs to, if a cable can go there. */

@@ -1,4 +1,6 @@
-// Shared arithmetic for the charts.
+// Shared arithmetic for the charts and the tables beside them.
+
+import type { Loss } from "@app/analysis";
 
 /** Radius for a gain on the scale antenna books use: about a third of the way in at 20 dB down, zero never quite reached. */
 export const logRadius = (gain: number, outer: number) => 0.89 ** ((outer - Math.max(gain, outer - 60)) / 2);
@@ -11,12 +13,28 @@ export const swrTop = (values: number[]) => {
 };
 export const swrTicks = (top: number) => (top === 3 ? [1, 1.5, 2, 2.5, 3] : top === 5 ? [1, 2, 3, 4, 5] : [1, 2, 4, 6, 8, 10]);
 
-export interface SwrSummary { best: { f: number; swr: number }; usable: [number, number] | null }
-
-/** Lowest point, and the stretch around it below a limit, with edges read between the calculated points. */
 /** A share as people read it. A little isn't the same as nothing. */
 export const percent = (share: number) => (share > 0 && share < 0.005 ? "under 1%" : `${Math.round(Math.max(0, share) * 100)}%`);
 
+export interface PowerRow { label: string; kind: Loss["kind"] | "output"; watts: string; level: string; unit: "dB" | "dBm"; share: string; bar: number }
+/**
+ * The power from the radio to the sky as a calculation: what goes out, minus each loss, is what is radiated. Every loss in dB is counted from
+ * what is left at that point, so that they add up as well.
+ */
+export function powerTable(power: number, losses: Loss[]): PowerRow[] {
+  const digits = power >= 1000 ? 0 : power >= 100 ? 1 : power >= 1 ? 2 : 3, dbm = (w: number) => (w > 0 ? (10 * Math.log10(w * 1000)).toFixed(2).replace("-", "−") : "–");
+  const row = (label: string, kind: PowerRow["kind"], w: number, level: string, sign: string): PowerRow => ({ label, kind, watts: `${sign}${w.toFixed(digits)} W`, level: sign + level, unit: sign ? "dB" : "dBm", share: `${sign}${((w / power) * 100).toFixed(1)}%`, bar: Math.min(1, Math.max(0, w / power)) });
+  let left = power;
+  return [row("Output", "output", power, dbm(power), ""), ...losses.map((l) => {
+    if (l.kind === "radiated") return row(l.label, l.kind, l.watts, dbm(l.watts), "");
+    const before = left;
+    left = Math.max(0, left - l.watts);
+    return row(l.label, l.kind, l.watts, left > 0 ? (10 * Math.log10(before / left)).toFixed(2) : "∞", "−");
+  })];
+}
+
+export interface SwrSummary { best: { f: number; swr: number }; usable: [number, number] | null }
+/** Lowest point, and the stretch around it below a limit, with edges read between the calculated points. */
 export function summarize(points: { f: number; swr: number }[], limit = 2): SwrSummary | null {
   if (!points.length) return null;
   const i = points.reduce((b, p, k) => (p.swr < points[b].swr ? k : b), 0);

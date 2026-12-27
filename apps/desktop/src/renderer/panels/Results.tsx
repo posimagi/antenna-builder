@@ -2,9 +2,9 @@ import { type ReactNode, useState } from "react";
 import { azimuthCut, elevationCut, gainAt, REACH, reach } from "@app/analysis/pattern";
 import { format } from "@app/core";
 import { middleOf, bandOf } from "@app/parts";
-import { mhz, summarize, swrAt, percent } from "../charts/scale.ts";
+import { mhz, powerTable, summarize, swrAt } from "../charts/scale.ts";
 import { PolarChart } from "../charts/PolarChart.tsx";
-import { SwrChart } from "../charts/SwrChart.tsx";
+import { Swr } from "../charts/SwrChart.tsx";
 import { swrText } from "../diagram/Diagram.tsx";
 import { showEngines } from "./Engines.tsx";
 import { compareWithDipole } from "../solver.ts";
@@ -17,7 +17,7 @@ const Tile = ({ label, value, note, about, good }: { label: string; value: React
 /** An SWR below this and a radiated share above this, as they are shown, are green. */
 const GOOD = { swr: 1.5, radiated: 60 };
 
-/** How each number is worked out. Shown only as tooltips. */
+/** How each number is computed. Shown only as tooltips. */
 const ABOUT = {
   gain: "The strongest direction, compared with an antenna that radiates equally in all directions. All losses after the radio are counted, the coax included.",
   angle: "The angle above the horizon at which the gain is highest.",
@@ -25,9 +25,11 @@ const ABOUT = {
   nvis: "Average gain at 76–88° above the horizon, in the direction of the highest gain, when the antenna's main lobe is above 45°.",
   back: "The highest gain, compared with the gain in the opposite direction at the same angle above the horizon.",
   radiated: "The part of the radio's power that leaves as radio waves, added up over the whole sky.",
-  part: "Lost in this part of the feed system, worked out from the voltage and current at its terminals.",
-  wire: "Lost in the resistance of the antenna's own conductors, worked out from the current in every piece of them.",
+  output: "What the radio delivers. It is a setting of the radio.",
+  part: "Lost in this part of the feed system, computed from the voltage and current at its terminals.",
+  wire: "Lost in the resistance of the antenna's own conductors, computed from the current in every piece of them.",
   ground: "What is left after everything else on this list. It warms the soil.",
+  step: "Compared with the power that is left at this point.",
   error: "Nothing in this model can take this power, so it shows how exact the calculation is.",
 };
 
@@ -47,7 +49,7 @@ function AllBands() {
 }
 
 export function Results({ tools }: { tools: ReactNode }) {
-  const [picked, setTab] = useState<Tab>("swr");
+  const [picked, setTab] = useState<Tab>("swr"), [table, setTable] = useState(false);
   const s = useApp(), tab = picked === "bands" && s.project.bands.length < 2 ? "swr" : picked, answer = s.answers[s.band], focus = answer?.focus;
   const errors = s.compiled.issues.some((i) => i.level === "error");
   const lost = s.engine !== undefined && !s.engine?.ok, any = s.settings.engines.length > 0;
@@ -102,7 +104,7 @@ export function Results({ tools }: { tools: ReactNode }) {
       {s.pinned && <div className="legend"><span><i className="now" />Now</span><span><i className="pinned" />{s.pinned.label[0].toUpperCase() + s.pinned.label.slice(1)}</span>{!pin && <em>{s.pinned.word === "dipole" ? "No results for the dipole on this band yet." : "The pinned version has no results for this band."}</em>}
         {old && Math.abs(old.f - focus.f) > 1e-6 && <em>Its gain and pattern are for {mhz(old.f)} MHz.</em>}</div>}
       <div className="body" role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
-        {tab === "swr" && <SwrChart answer={answer} pinned={pin} focus={s.focus ?? middleOf(bandOf(s.band))} onFocus={setFocus} />}
+        {tab === "swr" && <Swr table={table} onTable={setTable} answer={answer} pinned={pin} focus={s.focus ?? middleOf(bandOf(s.band))} onFocus={setFocus} />}
         {tab === "pattern" && <>
           <div className="polars">
             <PolarChart up title={`From the side, toward ${f.bearing}°`} rays={elevationCut(focus.pattern, f.bearing)} pinned={old ? elevationCut(old.pattern, f.bearing) : undefined} outer={outer} />
@@ -116,9 +118,10 @@ export function Results({ tools }: { tools: ReactNode }) {
         </>}
         {tab === "bands" && <AllBands />}
         {tab === "power" && <>
-          <table className="losses"><caption>Of {format(focus.power, "power")} from the radio</caption>
-            <tbody>{focus.losses.map((l) => { const k = Math.max(0, l.watts / focus.power); return (
-              <tr key={l.label + l.block} className={l.kind === "radiated" ? "good" : ""} title={ABOUT[l.kind]}><td>{l.label}</td><td className="bar"><i style={{ width: `${Math.min(100, k * 100)}%` }} /></td><td>{format(l.watts, "power")}</td><td>{percent(k)}</td></tr>); })}</tbody></table>
+          <table className="losses" aria-label="Where the power goes">
+            <tbody>{powerTable(focus.power, focus.losses).map((r, i) => (
+              <tr key={i} className={`from-${r.kind}`} title={ABOUT[r.kind]}><th scope="row">{r.label}</th><td className="bar"><i style={{ width: `${r.bar * 100}%` }} /></td><td>{r.watts}</td>
+                <td title={r.unit === "dB" ? ABOUT.step : undefined}>{r.level}<span>{r.unit}</span></td><td>{r.share}</td></tr>))}</tbody></table>
           <p className="note">A tuner in the radio can hide a high SWR from the transmitter, but not the extra loss in the coax.</p>
         </>}
       </div>

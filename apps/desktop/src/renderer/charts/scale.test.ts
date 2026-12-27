@@ -1,5 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { logRadius, mhz, summarize, swrAt, swrTop } from "./scale.ts";
+import { logRadius, mhz, powerTable, summarize, swrAt, swrTop } from "./scale.ts";
+
+describe("the power table", () => {
+  const lost = (watts: number[], sky: number) => [...watts.map((w, i) => ({ kind: "part" as const, block: `p${i}`, label: `Part ${i}`, watts: w })), { kind: "radiated" as const, block: null, label: "Radiated", watts: sky }];
+  it("reads as a calculation, in watts, in decibels, and in percent", () => {
+    for (const [power, ...parts] of [[100, 11.8, 0.6, 21.7], [1500, 400, 3, 299], [5, 0.6, 1.2, 0.01], [0.2, 0.05, 0.05, 0.02]]) {
+      const rows = powerTable(power, lost(parts, power - parts.reduce((a, b) => a + b, 0))), n = (t: string) => Number(t.replace("−", "-").replace(/[^-\d.]/g, ""));
+      expect(rows.map((r) => r.unit)).toEqual(["dBm", "dB", "dB", "dB", "dBm"]);
+      for (const r of rows.slice(1, -1)) for (const t of [r.watts, r.level, r.share]) expect(t).toMatch(/^−/);
+      for (const key of ["watts", "level", "share"] as const) {
+        const all = rows.map((r) => n(r[key])), step = 10 ** -(rows[0][key].match(/\.(\d+)/)?.[1].length ?? 0);
+        expect(Math.abs(all.slice(0, -1).reduce((a, b) => a + b, 0) - all[4]), `${key} of ${power} W`).toBeLessThanOrEqual(2.6 * step); // each of five numbers is rounded by half a step at most
+      }
+    }
+    expect(powerTable(100, lost([50], 50)).map((r) => `${r.label} ${r.watts} ${r.level} ${r.unit} ${r.share}`)).toEqual(["Output 100.0 W 50.00 dBm 100.0%", "Part 0 −50.0 W −3.01 dB −50.0%", "Radiated 50.0 W 46.99 dBm 50.0%"]);
+  });
+  it("copes with nothing radiated, and with less than a milliwatt", () => {
+    expect(powerTable(100, lost([100], 0)).map((r) => r.level)).toEqual(["50.00", "−∞", "–"]);
+    expect(powerTable(0.001, lost([0.0005], 0.0005)).map((r) => r.level)).toEqual(["0.00", "−3.01", "−3.01"]);
+  });
+});
 
 describe("chart arithmetic", () => {
   it("finds the lowest SWR and the edges of the usable band", () => {

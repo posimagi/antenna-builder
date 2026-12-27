@@ -4,7 +4,7 @@
 // The feed system runs from left, the antenna, to right, the radio. Only wires and cables cross from one area to another.
 
 import {
-  type Area, areasOf, type Block, cableAt, type Compiled, frontOf, isBalanced, isBonded, isDriven, isLoop, isUpright, isWired, kindOf, type Mount, plugOf, type Project, propText, reach, shownTerminals, SPECS, terminalsOf, tiesOf, type Vec3,
+  type Area, areasOf, type Block, cableAt, type Compiled, frontOf, isBalanced, isBonded, isDriven, isLoop, isUpright, isWired, kindOf, mateOf, type Mount, plugOf, type Project, propText, reach, shownTerminals, SPECS, terminalsOf, tiesOf, type Vec3,
 } from "@app/core";
 
 export interface Pt { x: number; y: number }
@@ -179,16 +179,19 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const riders = (hostId: string) => p.blocks.filter((b) => (b.type === "load" || b.type === "choke") && b.mount?.on === hostId).sort((a, b) => (c.along[a.id] ?? 0) - (c.along[b.id] ?? 0));
   const tall = (b: Block) => Math.max(BOX.least, BOX.h + results(b).length * BOX.line + 6) + (b.type === "feedline" && riders(b.id).length ? 34 : 0);
   const upside = (b: Block) => (b.type === "stub" ? "across" : "antenna");
+  // From here on, a side is what it faces. Only a part that is connected the other way around has a connector with another name there.
+  /** The name of the connector on a side, or the side that a connector is on. */
+  const swap = (b: Block, side: string) => (!c.turned.includes(b.id) || side === "across" ? side : side === "antenna" ? "radio" : "antenna");
   const joined = new Map<string, { block: Block; plug: string }[]>();
   /** Everything a connector leads to, nearest first: from its pin if it can, or from its shield. Several lines can meet at one point. */
   const others = (b: Block, plug: string): { block: Block; plug: string }[] => {
     const key = `${b.id}.${plug}`, known = joined.get(key);
     if (known) return known;
     let out: { block: Block; plug: string }[] = [];
-    for (const ref of plugOf(b, p, plug) ?? []) {
+    for (const ref of plugOf(b, p, swap(b, plug)) ?? []) {
       const found = [ref];
       for (let i = 0; i < found.length; i++) for (const w of p.wires) { const to = w[0] === found[i] ? w[1] : w[1] === found[i] ? w[0] : null; if (to && !found.includes(to)) found.push(to); }
-      out = found.flatMap((r) => { const q = blockAt(r); return q && q !== b ? [{ block: q, plug: r.slice(q.id.length + 1).split(".")[0] }] : []; });
+      out = found.flatMap((r) => { const q = blockAt(r); return q && q !== b ? [{ block: q, plug: swap(q, r.slice(q.id.length + 1).split(".")[0]) }] : []; });
       if (out.length) break;
     }
     joined.set(key, out);
@@ -237,9 +240,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   };
   /** The box that a stub hangs from: below the cable there, or below the space beside the box. A stub across an antenna, or across the top of a box, stands next to it. */
   const hostOf = (s: Block): { host: Block; side: "below" | Side } | null => {
-    const near = (plugOf(s, p, "across") ?? []).flatMap((r) => p.wires.flatMap(([a, b]) => (a === r ? [b] : b === r ? [a] : []))), to = near.find((r) => blockAt(r)?.type !== "stub"), host = blockAt(to), side: Side = to?.includes(".antenna.") ? "antenna" : "radio";
+    const near = (plugOf(s, p, "across") ?? []).flatMap((r) => p.wires.flatMap(([a, b]) => (a === r ? [b] : b === r ? [a] : []))), to = near.find((r) => blockAt(r)?.type !== "stub"), host = blockAt(to);
     if (!host || areas.get(host.id) !== areas.get(s.id)) return null;
-    const way = wayOf(host, side);
+    const side = swap(host, to!.includes(".antenna.") ? "antenna" : "radio") as Side, way = wayOf(host, side);
     return way < 0 ? null : { host, side: way ? "below" : side };
   };
   /** The way that a connector faces: up or down to another area, or 0 for sideways. */
@@ -462,13 +465,15 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     pins.push({ ref, block: b.id, ...at, wired, required, open: required && !wired, kind: SPECS[b.type].family === "conductor" ? "metal" : "elec", label: `${name(b)}: ${t.spec.label.toLowerCase()}`, ...(tag ? { tag } : {}) });
   };
   /**
-   * Both sides of a plug, with their names. The side that is wired to something on the right goes on the right, so that lines don't cross.
-   * If they lead to two places that are farther apart, such as a wire and its radials, they move apart too, so that both lines run straight.
+   * Both sides of a plug, with their names. The side that is wired to something on the right goes on the right, so that lines don't cross,
+   * except between two connectors where the pin really goes to the shield. If they lead to two places that are farther apart, such as a wire
+   * and its radials, they move apart too, so that both lines run straight.
    */
   const plug = (b: Block, id: string, at: End, tags = true, kind: "metal" | "elec" = "elec") => {
     const refs = plugOf(b, p, id);
     if (!refs) return;
-    const flat = at.dy !== 0, terms = terminalsOf(b, p), where = refs.map((r) => pins.find((q) => q.ref === partner(r))), flip = flat && !!where[0] && !!where[1] && (where[0].x > where[1].x + 4 || (where[0].dx < 0 && where[0].dx === where[1].dx && where[0].y > where[1].y)); // of two that leave to the left, the upper one goes around the lower one
+    const flat = at.dy !== 0, terms = terminalsOf(b, p), [u, w] = refs.map(partner), over = !!u && mateOf(u)?.other === w && !mateOf(u)!.first;
+    const where = (over ? [w, u] : [u, w]).map((r) => pins.find((q) => q.ref === r)), flip = flat && !!where[0] && !!where[1] && (where[0].x > where[1].x + 4 || (where[0].dx < 0 && where[0].dx === where[1].dx && where[0].y > where[1].y)); // of two that leave to the left, the upper one goes around the lower one
     const gap = flat && where[0] && where[1] ? clamp(Math.abs(where[0].x - where[1].x), PAIR.gap, PAIR.widest) : PAIR.gap;
     (flip ? [refs[1], refs[0]] : refs).forEach((ref, i) => {
       const s = i ? 1 : -1, x = at.x + (flat ? (s * gap) / 2 : 0), py = at.y + (flat ? 0 : (s * gap) / 2), text = terms.find((t) => t.ref === ref)!.spec.short;
@@ -595,7 +600,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     const { groups, rows, height, wide } = plans[id], top = bottom, y0 = top + AIR.above;
     // The first box of each group hangs right below what it is connected to, so that its cable runs straight down.
     const wishes = new Map(groups.map((g) => {
-      const b = g.spots[0].b, hits = (plugOf(b, p, upside(b)) ?? []).flatMap((r) => p.wires.flatMap(([m, n]) => (m === r ? [n] : n === r ? [m] : []))).flatMap((r) => pins.find((q) => q.ref === r) ?? []);
+      const b = g.spots[0].b, hits = (plugOf(b, p, swap(b, upside(b))) ?? []).flatMap((r) => p.wires.flatMap(([m, n]) => (m === r ? [n] : n === r ? [m] : []))).flatMap((r) => pins.find((q) => q.ref === r) ?? []);
       return [g, hits.length ? hits.reduce((n, q) => n + (q.via?.x ?? q.x), 0) / hits.length - g.widths[0] / 2 : null]; // between them, if there are several
     }));
     const order = [...groups].sort((a, b) => (wishes.get(a) ?? Infinity) - (wishes.get(b) ?? Infinity) || 0), one = order[0], wish = one ? wishes.get(one)! : null;
@@ -625,9 +630,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     /** A connector of a box, and where the SWR on that side is written: along the edge, just inside the box. */
     const connect = (b: Block, it: Box, side: string, way: number, via?: { up: boolean; out: number }) => {
       const right = side !== "across" && (side === "radio") === !back, dx = way ? 0 : right ? 1 : -1, x = way ? it.x + it.w / 2 : right ? it.x + it.w : it.x, y = way < 0 ? it.y : way > 0 ? it.y + it.h : it.y + it.h / 2;
-      plug(b, side, { x, y, dx, dy: way, ...(via ? { via: { x: x + dx * via.out, y: via.up ? y0 - 8 : y0 + height + 8 } } : {}) }, b.type !== "stub"); // the sides of a stub are the same
+      plug(b, swap(b, side), { x, y, dx, dy: way, ...(via ? { via: { x: x + dx * via.out, y: via.up ? y0 - 8 : y0 + height + 8 } } : {}) }, b.type !== "stub"); // the sides of a stub are the same
       if (!sidesOf(b).includes(side as Side)) return;
-      (it.sides ??= {})[side as Side] = way ? { x, y: way < 0 ? y + PAIR.r + 12 : y - PAIR.r - 5, turned: false } : { x: right ? x - PAIR.r - 5 : x + PAIR.r + 13, y, turned: true };
+      (it.sides ??= {})[swap(b, side) as Side] = way ? { x, y: way < 0 ? y + PAIR.r + 12 : y - PAIR.r - 5, turned: false } : { x: right ? x - PAIR.r - 5 : x + PAIR.r + 13, y, turned: true };
       if (!way && it.text) { it.text.w -= BOX.mark - 4; if (!right) it.text.x += BOX.mark - 4; }
     };
     const jobs: (() => void)[] = []; // connectors come after all boxes, because they look at where the others are

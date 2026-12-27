@@ -153,7 +153,8 @@ Each line joins two terminals: `coax.antenna.pin to dipole.arm1`. A terminal is 
 
 A whole plug can be named instead of its two sides: `coax.radio to radio.antenna` joins pin to pin and shield to shield. To split a coax, give each side a line of
 its own, as in the examples. The names of the first side (`pin`, `hot`, `wire1`, `side1`, and `rod`) are interchangeable, and so are those of the second (`shield`,
-`return`, `wire2`, `side2`, and `element`).
+`return`, `wire2`, `side2`, and `element`). A crossed connection is two lines as well: `coax.radio.pin to radio.antenna.shield` and
+`coax.radio.shield to radio.antenna.pin`.
 
 ## JSON inside
 

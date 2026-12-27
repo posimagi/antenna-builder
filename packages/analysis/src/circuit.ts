@@ -1,16 +1,19 @@
 // The feed system as a circuit. The engine supplies the antenna as a matrix of admittances between its terminal pairs;
 // coax, transformers, coils, and chokes are added here. Changing any of them therefore needs no engine run.
 
-import type { CircuitPart, LineConstants, LoadSpec, Port } from "@app/core";
-import { LIGHT } from "@app/core";
+import { type CircuitPart, Groups, LIGHT, type LineConstants, type LoadSpec, type Port } from "@app/core";
 import { cableOf } from "@app/parts";
 import { type LNetwork, tune } from "./lnet.ts";
 import { cabs, cadd, cdiv, cmul, cscale, csub, type Cx, cx, rdot, solveLinear } from "./complex.ts";
 
 export const reflection = (z: Cx, z0: number) => cdiv(csub(z, cx(z0)), cadd(z, cx(z0)));
+/**
+ * The ratio of the highest to the lowest voltage along a line. It is the same whichever way the power goes: in an array, one element can take
+ * power from the air and send it back down its cable, and then its impedance has a negative resistance.
+ */
 export const swrOf = (z: Cx, z0: number) => {
-  const g = cabs(reflection(z, z0));
-  return g >= 1 - 1e-9 ? Infinity : (1 + g) / (1 - g);
+  const there = cabs(cadd(z, cx(z0))), back = cabs(csub(z, cx(z0))), off = Math.abs(there - back);
+  return off > 1e-9 * (there + back) ? (there + back) / off : Infinity;
 };
 
 /** Matched loss in dB. */
@@ -89,7 +92,7 @@ function settleTuners(parts: CircuitPart[], ports: Port[], y: Float64Array, f: n
   for (const t of tuners) {
     const rest = now.filter((p) => p !== t && p.kind !== "source" && (p.kind !== "tuner"));
     const seenThere = solveFeed([...rest, { kind: "source", block: "", hot: t.a, ret: t.ret, power: 1, z0: source.z0 }], ports, y, f);
-    const z = seenThere?.z ?? cx(1e9), net = tune(z, source.z0, t, f), w = 2 * Math.PI * f * 1e6;
+    const z = seenThere?.z ?? cx(t.a === t.ret ? 0 : 1e9), net = tune(z, source.z0, t, f), w = 2 * Math.PI * f * 1e6;
     tuned.set(t.block, { net, z, swr: swrOf(z, source.z0) });
     now = now.flatMap((p): CircuitPart[] => p !== t ? [p] : [
       { kind: "load", block: t.block, p: t.a, q: t.hot, ret: t.ret, load: { kind: "coil", l: Math.max(net.l, 1e-3 / w), q: t.q } },
@@ -100,17 +103,6 @@ function settleTuners(parts: CircuitPart[], ports: Port[], y: Float64Array, f: n
 }
 
 /**
- * Groups points into islands: sets that have some part between them, and so a voltage relative to each other. This merges nothing.
- * Every point keeps its own voltage, and the groups only decide which points are taken as zero.
- */
-class Islands {
-  private up = new Map<string, string>();
-  of(a: string): string { const u = this.up.get(a); if (u === undefined) { this.up.set(a, a); return a; } if (u === a) return a; const r = this.of(u); this.up.set(a, r); return r; }
-  sameIsland(a: string, b: string) { this.up.set(this.of(b), this.of(a)); }
-  points() { return [...this.up.keys()]; }
-}
-
-/**
  * Nodal analysis. Every part here is balanced within itself (what flows into one side flows out of the other), so groups of
  * points joined only through a line or transformer float against each other. One point of each group is taken as zero.
  */
@@ -118,16 +110,17 @@ export function solveFeed(given: CircuitPart[], ports: Port[], y: Float64Array, 
   const source = given.find((p) => p.kind === "source");
   if (!source) return null;
   const { parts, tuned } = given.some((p) => p.kind === "tuner") ? settleTuners(given, ports, y, f) : { parts: given, tuned: null };
-  const islands = new Islands();
-  for (const p of ports) islands.sameIsland(p.node, p.ref);
+  // Points that have some part between them, and so a voltage relative to each other. This joins nothing electrically.
+  const islands = new Groups();
+  for (const p of ports) islands.join(p.node, p.ref);
   for (const p of parts) {
-    if (p.kind === "line") { islands.sameIsland(p.near[0], p.near[1]); islands.sameIsland(p.far[0], p.far[1]); }
-    else if (p.kind === "transformer") { islands.sameIsland(p.a, p.b); islands.sameIsland(p.hot, p.ret); }
-    else if (p.kind === "load") islands.sameIsland(p.p, p.q);
-    else if (p.kind === "source") islands.sameIsland(p.hot, p.ret);
+    if (p.kind === "line") { islands.join(p.near[0], p.near[1]); islands.join(p.far[0], p.far[1]); }
+    else if (p.kind === "transformer") { islands.join(p.a, p.b); islands.join(p.hot, p.ret); }
+    else if (p.kind === "load") islands.join(p.p, p.q);
+    else if (p.kind === "source") islands.join(p.hot, p.ret);
   }
   const index = new Map<string, number>(), zero = new Set<string>();
-  for (const n of islands.points()) { const r = islands.of(n); if (!zero.has(r)) { zero.add(r); index.set(r, -1); } }
+  for (const n of islands.points()) { const r = islands.find(n); if (!zero.has(r)) { zero.add(r); index.set(r, -1); } }
   let size = 0;
   for (const n of islands.points()) if (!index.has(n)) index.set(n, size++);
   const at = (n: string) => index.get(n) ?? -1;
@@ -152,7 +145,7 @@ export function solveFeed(given: CircuitPart[], ports: Port[], y: Float64Array, 
       lines.set(p.block, { self, mutual, z0: c.z0 });
       stamp(p.near, p.near, self); stamp(p.far, p.far, self); stamp(p.near, p.far, mutual); stamp(p.far, p.near, mutual);
     } else if (p.kind === "load") stamp([p.p, p.q], [p.p, p.q], cdiv(cx(1), loadImpedance(p.load, f)));
-    else if (p.kind === "transformer") stamp([p.hot, p.ret], [p.hot, p.ret], cx(shunt(p.lossDb)));
+    else if (p.kind === "transformer") stamp([p.hot, p.ret], [p.hot, p.ret], cx(shunt(p)));
   }
   xf.forEach((p, i) => {
     const row = size + i, k = Math.sqrt(p.ratio); // turns
@@ -175,7 +168,8 @@ export function solveFeed(given: CircuitPart[], ports: Port[], y: Float64Array, 
 
   /** Impedance of the line that is connected at a point, if there is one. */
   const lineAt = (node: string) => { for (const p of parts) if (p.kind === "line" && (p.near.includes(node) || p.far.includes(node))) return lines.get(p.block)!.z0; return undefined; };
-  const side = (z: Cx, line: number | undefined, z0 = source.z0): Side => ({ z, swr: swrOf(z, line ?? z0), z0: line ?? z0, line: line !== undefined });
+  /** What is on one side of a part, looking toward the antenna. A part that is the other way around has its names, but not its directions, changed. */
+  const side = (z: Cx, line: number | undefined, z0 = source.z0, turned = false): Side => ({ z: turned ? cscale(z, -1) : z, swr: swrOf(z, line ?? z0), z0: line ?? z0, line: line !== undefined });
   /** Current that a part takes from a point through its coils and capacitors. */
   const drawn = (block: string, node: string) => {
     let i = cx(0);
@@ -187,20 +181,21 @@ export function solveFeed(given: CircuitPart[], ports: Port[], y: Float64Array, 
     if (p.kind === "line") {
       const l = lines.get(p.block)!, vn = across(p.near[0], p.near[1]), vf = across(p.far[0], p.far[1]);
       const inNear = cadd(cmul(l.self, vn), cmul(l.mutual, vf)), inFar = cadd(cmul(l.self, vf), cmul(l.mutual, vn));
-      const load = cdiv(vn, cscale(inNear, -1));
-      readings[p.block] = { lost: 0.5 * k2 * (rdot(vn, inNear) + rdot(vf, inFar)), z: load, swr: swrOf(load, l.z0), volts: cabs(vn) * k, sides: { antenna: side(load, l.z0), radio: side(cdiv(vf, inFar), l.z0) } };
+      const sides = { antenna: side(cdiv(vn, cscale(inNear, -1)), l.z0, l.z0, p.turned), radio: side(cdiv(vf, inFar), l.z0, l.z0, p.turned) }, end = p.turned ? sides.radio : sides.antenna;
+      readings[p.block] = { lost: 0.5 * k2 * (rdot(vn, inNear) + rdot(vf, inFar)), z: end.z, swr: end.swr, volts: cabs(p.turned ? vf : vn) * k, sides };
     } else if (p.kind === "load") {
       const u = across(p.p, p.q), i = cdiv(u, loadImpedance(p.load, f)), other = readings[p.block]; // a matching part can have two of these
       readings[p.block] = { lost: 0.5 * k2 * rdot(u, i) + (other?.lost ?? 0), volts: Math.max(cabs(u) * k, other?.volts ?? 0), amps: Math.max((cabs(i) * k) / Math.SQRT2, other?.amps ?? 0), ...(other?.sides ? { sides: other.sides } : {}) };
       if (p.ret !== undefined) readings[p.block].sides = {
-        antenna: side(cdiv(across(p.p, p.ret), cscale(drawn(p.block, p.p), -1)), lineAt(p.p)),
-        radio: side(cdiv(across(p.q, p.ret), drawn(p.block, p.q)), lineAt(p.q)),
+        antenna: side(cdiv(across(p.p, p.ret), cscale(drawn(p.block, p.p), -1)), lineAt(p.p), source.z0, p.turned),
+        radio: side(cdiv(across(p.q, p.ret), drawn(p.block, p.q)), lineAt(p.q), source.z0, p.turned),
       };
     } else if (p.kind === "transformer") {
       const u = across(p.hot, p.ret), va = across(p.a, p.b), hot = x[size + xf.indexOf(p)], i = cscale(hot, 1 / Math.sqrt(p.ratio));
-      // Without a line, the antenna side counts for what the ratio makes of the radio's impedance: 200 ohms for 4:1.
-      const sides = { antenna: side(cdiv(va, i), lineAt(p.a), source.z0 * p.ratio), radio: side(cdiv(u, cadd(hot, cscale(u, shunt(p.lossDb)))), lineAt(p.hot)) };
-      readings[p.block] = { sides, lost: 0.5 * k2 * shunt(p.lossDb) * (u.re * u.re + u.im * u.im), z: cdiv(va, i), volts: cabs(va) * k };
+      // Without a line, the side toward the antenna counts for what the ratio makes of the radio's impedance: 200 ohms for 4:1.
+      const [za, zr] = p.turned ? [source.z0, source.z0 / p.ratio] : [source.z0 * p.ratio, source.z0];
+      const sides = { antenna: side(cdiv(va, i), lineAt(p.a), za, p.turned), radio: side(cdiv(u, cadd(hot, cscale(u, shunt(p)))), lineAt(p.hot), zr, p.turned) };
+      readings[p.block] = { sides, lost: 0.5 * k2 * shunt(p) * (u.re * u.re + u.im * u.im), z: (p.turned ? sides.radio : sides.antenna).z, volts: cabs(p.turned ? u : va) * k };
     }
   }
   let untuned: number | undefined;
@@ -215,5 +210,5 @@ export function solveFeed(given: CircuitPart[], ports: Port[], y: Float64Array, 
   return { z, swr: swrOf(z, source.z0), ports: drive.map((d) => cscale(d, k)), powerIn: source.power, powerAntenna: antenna, parts: readings, ...(untuned === undefined ? {} : { untuned }) };
 }
 
-/** Transformer loss as a resistance across its 50 ohm side, sized to give the stated loss into a matched load. */
-const shunt = (db: number) => (10 ** (db / 10) - 1) / 50;
+/** Transformer loss as a resistance across its low side, sized to give the stated loss into a matched load. That side has 50 ohms, or less if it is turned toward the antenna. */
+const shunt = (p: { lossDb: number; ratio: number; turned?: boolean }) => (10 ** (p.lossDb / 10) - 1) / (p.turned ? 50 / p.ratio : 50);

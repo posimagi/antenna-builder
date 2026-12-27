@@ -88,7 +88,7 @@ test("the power adds up, in the drawing as well, and explanations are only in to
   await open(page, "Dipole");
   await settled(page);
   const watts = async (text: RegExp) => parseFloat(text.exec((await page.locator("svg.diagram .reading").allTextContents()).join(" | "))![1]);
-  const parts = [await watts(/([\d.]+) W radiated/), await watts(/([\d.]+) W lost in wire/), await watts(/([\d.]+) W lost in the ground/), await watts(/([\d.]+) W lost(?: \||$)/)];
+  const parts = [await watts(/([\d.]+) W radiated/), await watts(/([\d.]+) W resistive losses/), await watts(/([\d.]+) W ground losses/), await watts(/([\d.]+) W lost(?: \||$)/)];
   expect(parts.reduce((t, w) => t + w, 0)).toBeCloseTo(100, 0);
   expect(Math.round(parts[0])).toBe(await number(page, "Radiated"));
   expect(await number(page, "Best angle")).toBeLessThanOrEqual(45);
@@ -97,7 +97,11 @@ test("the power adds up, in the drawing as well, and explanations are only in to
   await expect(page.locator(".results")).not.toContainText("Average");
   await page.getByRole("tab", { name: "Power" }).click();
   await expect(page.locator(".losses tr", { hasText: "Ground" })).toHaveAttribute("title", /warms the soil/);
-  await expect(page.locator(".losses tr", { hasText: "Wire and tubing" })).toBeVisible();
+  const rows = await page.locator(".losses tr").evaluateAll((all) => all.map((r) => [...r.querySelectorAll("th, td:not(.bar)")].map((c) => c.textContent!)));
+  expect(rows.map((r) => r[0])).toEqual(["Output", "Coax", "Resistive losses", "Ground losses", "Radiated"]); // from the radio to the sky
+  expect(rows[0]).toEqual(["Output", "100.0 W", "50.00dBm", "100.0%"]);
+  for (const r of rows.slice(1, -1)) expect(r.slice(1).join(" ")).toMatch(/^−[\d.]+ W −[\d.]+dB −[\d.]+%$/);
+  for (const k of [1, 2, 3]) { const n = rows.map((r) => parseFloat(r[k].replace("−", "-"))); expect(n.slice(0, -1).reduce((a, b) => a + b, 0)).toBeCloseTo(n.at(-1)!, 0); }
   await shot(page, "power");
   await open(page, "Inverted V");
   await settled(page);
@@ -648,6 +652,55 @@ test("files start in Documents, and then wherever the user went last", async ({ 
   await expect.poll(asked).toEqual([join(usual, name), join(usual, name), join(usual, name), one, join(two, name)]);
   await answer(null); await rm(two, { recursive: true }); await openFile.click();
   await expect.poll(async () => (await asked()).at(-1)).toBe(usual); // the folder is gone
+});
+
+test("the SWR is also there as a table, in place of the chart", async ({ page }) => {
+  await open(page, "Dipole");
+  await settled(page);
+  const table = page.getByRole("table", { name: "SWR across the band" }), chart = page.locator(".chart svg"), place = async (name: string) => { const b = (await page.getByRole("button", { name, exact: true }).boundingBox())!; return [b.x + b.width, b.y].map(Math.round); };
+  const before = await place("SWR table");
+  await page.getByRole("button", { name: "SWR table", exact: true }).click();
+  await expect(chart).toHaveCount(0); await expect(table.locator("tbody tr")).toHaveCount(21);
+  expect(await place("SWR chart")).toEqual(before); // the button stays under the pointer
+  await table.locator("tbody tr").nth(3).click();
+  await expect(table.locator("tr.on")).toContainText(await table.locator("tbody tr").nth(3).locator("td").first().innerText()); await settled(page);
+  await expect(page.locator(".results h2")).toContainText(await table.locator("tr.on td").first().innerText());
+  await shot(page, "swr-table");
+  await page.getByRole("tab", { name: "Power" }).click(); await page.getByRole("tab", { name: "SWR" }).click();
+  await expect(table).toBeVisible(); // it stays that way
+  await page.getByRole("button", { name: "SWR chart", exact: true }).click(); await expect(chart).toBeVisible(); await expect(table).toHaveCount(0);
+});
+
+test("a pin can go to a shield, which turns the connection over, and a short circuit can't be drawn", async ({ page }) => {
+  await open(page, "Dipole");
+  await settled(page);
+  const line = (a: string, b: string) => page.evaluate(([x, y]) => [...document.querySelectorAll<SVGGElement>(".wire")].some((g) => { const d = g.querySelector<SVGPathElement>(".edge")!, m = d.getScreenCTM()!, n = d.getTotalLength(), ends = [0, n].map((t) => d.getPointAtLength(t).matrixTransform(m)); const near = (ref: string, q: DOMPoint) => { const r = document.querySelector(`[data-pin="${ref}"] circle:last-of-type`)!.getBoundingClientRect(); return Math.hypot(r.x + r.width / 2 - q.x, r.y + r.height / 2 - q.y) < 4; }; return (near(x, ends[0]) && near(y, ends[1])) || (near(y, ends[0]) && near(x, ends[1])); }), [a, b]);
+  const swr = await number(page, "SWR"), lines = await page.locator(".wire").count(), targets = () => page.locator(".pin.target, .plug.target").evaluateAll((all) => all.map((g) => (g as SVGElement).dataset.pin ?? (g as SVGElement).dataset.plug));
+  const [tip, ring] = [await middle(spot(page, "radio.antenna.pin")), await middle(spot(page, "coax.radio.shield"))];
+  await page.mouse.move(tip.x, tip.y); await page.mouse.down(); await page.mouse.move(ring.x, ring.y, { steps: 10 });
+  expect(await targets()).toEqual(["coax.radio.shield"]); // only that one, not its whole connector
+  await shot(page, "drag-line");
+  await page.mouse.up();
+  await expect(page.locator(".wire")).toHaveCount(lines + 1); // the cable has become two lines
+  expect(await line("radio.antenna.pin", "coax.radio.shield")).toBe(true); expect(await line("radio.antenna.shield", "coax.radio.pin")).toBe(true);
+  await settled(page);
+  await expect(page.locator(".check.error, .check.warn")).toHaveCount(0); expect(await number(page, "SWR")).toBeCloseTo(swr, 1); // it makes no difference to one antenna
+  await shot(page, "crossed");
+  await drag(page, await middle(spot(page, "coax.radio.pin")), await middle(spot(page, "radio.antenna.pin")));
+  await expect(page.locator(".wire")).toHaveCount(lines);
+  // The same with a button.
+  await block(page, "coax").click();
+  const swap = page.getByRole("button", { name: "Swap pin and shield of Radio end" });
+  await swap.click(); await expect(page.locator(".wire")).toHaveCount(lines + 1);
+  await expect(page.locator(".connections")).toContainText("Radio, shield, antenna jack");
+  await swap.click(); await expect(page.locator(".wire")).toHaveCount(lines);
+  // From the middle of a connector, whole connectors light up.
+  const from = await middle(page.locator('[data-plug="coax.radio"]')), to = await middle(page.locator('[data-plug="balun.radio"]'));
+  await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(to.x, to.y, { steps: 10 });
+  expect(await targets()).toEqual(["balun.radio", "balun.radio.pin", "balun.radio.shield"]);
+  await page.mouse.move(from.x, from.y - 200, { steps: 5 }); expect(await targets()).toEqual([]);
+  await page.mouse.up();
+  await expect(page.locator(".wire")).toHaveCount(lines);
 });
 
 test("a coax plugs into a radio as a whole, or splits to the two sides of an antenna", async ({ page }) => {

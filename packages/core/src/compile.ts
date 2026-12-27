@@ -4,11 +4,12 @@
 import { addCounterpoiseFix, addRadialsFix, bondFix, connectFix, feedFix, type Fix, includeShieldFix, radioFix, setPropFix, setPropsFix } from "./fixes.ts";
 import { evaluate, FormulaError, type Quantity } from "./formula.ts";
 import { INSULATION } from "./materials.ts";
-import { terminalsAt } from "./edits.ts";
+import { removeLine, turnAround } from "./edits.ts";
 import type { Block, Mount, Project } from "./project.ts";
-import { conducts, endIds, feedPlace, isBalanced, isBonded, isDriven, isLoop, isUpright, propSpec, propText, setByOf, SPECS, type Terminal, terminalsOf, wireInputs } from "./specs.ts";
+import { conducts, endIds, feedPlace, isBalanced, isBonded, isDriven, isLoop, isUpright, plugOf, propSpec, propText, setByOf, SPECS, type Terminal, terminalsOf, wireInputs } from "./specs.ts";
 import { DIMS, format, type Kind, LIGHT, type UnitSystem } from "./units.ts";
 import { add, approach, clean, cross, dist, dot, fromBearing, lerp, norm, reach, rotate, scale, sub, toBearing, UP, type Vec3 } from "./vec.ts";
+import { Groups, outward, sharesReturn, sideOf, terminalsAt, TWO_SIDED } from "./wiring.ts";
 
 export type Ground = { kind: "free" } | { kind: "perfect" } | { kind: "real"; er: number; sigma: number };
 
@@ -57,11 +58,12 @@ export type LoadSpec =
   | { kind: "resistor"; r: number }
   | { kind: "stub"; line: string | LineConstants; length: number; open: boolean };
 
+/** `turned` is set where a part is connected the other way around, so that its antenna side leads to the radio. */
 export type CircuitPart =
-  | { kind: "transformer"; block: string; a: string; b: string; hot: string; ret: string; ratio: number; lossDb: number }
-  | { kind: "line"; block: string; near: [string, string]; far: [string, string]; cable: string; length: number }
+  | { kind: "transformer"; block: string; a: string; b: string; hot: string; ret: string; ratio: number; lossDb: number; turned?: boolean }
+  | { kind: "line"; block: string; near: [string, string]; far: [string, string]; cable: string; length: number; turned?: boolean }
   /** `prop` is the setting that a value comes from, for parts that can be matched. `ret` is given for the part of an L network that lies between its antenna side `p` and its radio side `q`: the point that both sides share. */
-  | { kind: "load"; block: string; p: string; q: string; load: LoadSpec; prop?: string; ret?: string }
+  | { kind: "load"; block: string; p: string; q: string; load: LoadSpec; prop?: string; ret?: string; turned?: boolean }
   /** An L network that sets itself. `ret` is common to both sides. */
   | { kind: "tuner"; block: string; a: string; hot: string; ret: string; l: number; c: number; q: number }
   | { kind: "source"; block: string; hot: string; ret: string; power: number; z0: number };
@@ -82,6 +84,10 @@ export interface Compiled {
   ties: Tie[];
   rails: Record<string, Rail>;
   names: Record<string, string>;
+  /** Parts that are connected the other way around, with their antenna side toward the radio. */
+  turned: string[];
+  /** Parts of the feed system, in the order in which power gets to them. */
+  outward: string[];
   /** Ends closer than this are one point, and anything lower than `touch` lies on the soil. In meters. */
   same: number;
   touch: number;
@@ -150,7 +156,9 @@ class Compiler {
   private ties = new Map<string, Tie>(); // by `block.key`
   private cuts = new Map<string, Cut[]>();
   private asides = new Map<string, Vec3>();
-  private parent = new Map<string, string>(); // union-find over electrical points
+  private points = new Groups(); // terminals and conductor ends that are one electrical point
+  private turned = new Set<string>();
+  private order: string[] = [];
   private p: Project;
   private o: CompileOptions;
 
@@ -199,7 +207,7 @@ class Compiler {
     this.issues.sort((a, b) => order[a.level] - order[b.level]);
     return {
       strands: this.strands, supports: this.supports, ports, parts, values: this.values, places: this.places, along: this.along, ties: [...this.ties.values()],
-      rails: this.rails, names: this.names, same: this.same, touch: this.touch, issues: this.issues, ok: !this.issues.some((i) => i.level === "error"),
+      rails: this.rails, names: this.names, turned: [...this.turned], outward: this.order, same: this.same, touch: this.touch, issues: this.issues, ok: !this.issues.some((i) => i.level === "error"),
     };
   }
 
@@ -493,35 +501,37 @@ class Compiler {
 
   // ---------- conductors ----------
 
-  private find(node: string): string {
-    const up = this.parent.get(node);
-    if (up === undefined || up === node) return node;
-    const root = this.find(up);
-    this.parent.set(node, root);
-    return root;
-  }
-  private join(a: string, b: string) { const x = this.find(a), y = this.find(b); if (x !== y) this.parent.set(y, x); }
+  private find(node: string) { return this.points.find(node); }
+  private join(a: string, b: string) { this.points.join(a, b); }
 
   private connectLines() {
     for (const [a, b] of this.p.wires) {
       const x = terminalsAt(this.p, a), y = terminalsAt(this.p, b);
-      if (!x.length || x.length !== y.length) {
-        this.issue("warn", "bad-line", `A line joins ${a} to ${b}, which don't fit together. It is ignored.`);
-        continue;
-      }
-      x.forEach((n, i) => this.join(n, y[i]));
+      if (!x.length || x.length !== y.length) this.issue("warn", "bad-line", `A line joins ${a} to ${b}, which don't fit together. It is ignored.`);
+    }
+    this.points = this.joined(this.p.wires);
+    ({ turned: this.turned, order: this.order } = outward(this.p, this.points));
+  }
+
+  /** What these lines join, together with what is joined inside of parts. */
+  private joined(lines: [string, string][]): Groups {
+    const out = new Groups();
+    for (const [a, b] of lines) {
+      const x = terminalsAt(this.p, a), y = terminalsAt(this.p, b);
+      if (x.length === y.length) x.forEach((n, i) => out.join(n, y[i]));
     }
     for (const b of this.p.blocks) {
       const at = (t: string) => `${b.id}.${t}`;
-      if (b.type === "network" || b.type === "tuner") this.join(at("antenna.shield"), at("radio.shield"));
-      if (isLoop(b) && b.to!.bonded) this.join(at("near"), at("far"));
+      if (sharesReturn(b)) out.join(at("antenna.shield"), at("radio.shield"));
+      if (isLoop(b) && b.to!.bonded) out.join(at("near"), at("far"));
       if (b.type !== "gamma") continue;
       const tee = propText(b, "kind") === "tee";
-      if (!tee) this.join(at("lead"), at("radio.shield"));
+      if (!tee) out.join(at("lead"), at("radio.shield"));
       if (propText(b, "series")) continue;
-      this.join(at("rod1"), at("radio.pin"));
-      if (tee) this.join(at("rod2"), at("radio.shield"));
+      out.join(at("rod1"), at("radio.pin"));
+      if (tee) out.join(at("rod2"), at("radio.shield"));
     }
+    return out;
   }
 
   private terminal(ref: string): Terminal | undefined {
@@ -864,9 +874,11 @@ class Compiler {
     if (at) this.places[b.id] = at;
     const chokes = this.p.blocks.filter((x) => x.type === "choke" && x.mount?.on === b.id);
     for (const c of chokes) this.along[c.id] = this.placeOn(c.mount!.at ?? "0.3 m", rail([[0, 0, 0], [this.val(b, "length"), 0, 0]], UP), c, "mount");
+    const [pin, shield] = this.side(b, "antenna");
     if (propText(b, "outside") !== "include" || isBalanced(b)) {
-      const mine = `${b.id}.antenna.shield`, leads = (t: string) => this.p.wires.some((w) => w.includes(mine) && w.includes(t));
-      if (!this.reachesConductor(mine) && this.p.blocks.some((x) => ["transformer", "network", "tuner"].includes(x.type) && leads(`${x.id}.antenna.shield`))) {
+      // Something between the coax and the antenna has its return on this shield, and nothing else is there.
+      const returns = this.p.blocks.some((x) => x.type !== "feedline" && TWO_SIDED.includes(x.type) && this.side(x, "antenna").some((t) => this.hasLine(t) && this.find(t) === this.find(shield)) && !this.side(x, "antenna").some((t) => this.find(t) === this.find(pin)));
+      if (returns && !this.reachesConductor(shield)) {
         this.issue("error", "shield-ignored", `The shield of ${this.name(b.id)} is used as a return path, but its outside is set to be ignored.`, { block: b.id, prop: "outside", fixes: isBalanced(b) ? [] : [includeShieldFix(b.id)] });
       }
       for (const c of chokes) {
@@ -894,7 +906,7 @@ class Compiler {
     }
     cuts.sort((x, y) => x.d - y.d);
     const whole = [{ a: at, b: end, radius: COAX.shield }];
-    let start = `${b.id}.antenna.shield`, from = 0;
+    let start = shield, from = 0;
     for (const c of cuts) {
       if (c.d < 0.02) { this.join(start, c.left); start = c.right; continue; }
       if (c.d - from < 0.02) this.issue("error", "crowded", `Two chokes sit at the same place on ${this.name(b.id)}.`, { block: b.id });
@@ -904,10 +916,9 @@ class Compiler {
     this.strand(b, slice(whole, from, r.length), [start, `${b.id}.bottom`], "copper", "none");
   }
 
-  /** The two points of a feed part on its antenna side. */
-  private antennaSide(b: Block): [string, string] | null {
-    const plug = b.type === "stub" ? "across" : ["feedline", "transformer", "network", "tuner", "radio"].includes(b.type) ? "antenna" : null;
-    return plug && [`${b.id}.${plug}.pin`, `${b.id}.${plug}.shield`];
+  /** The two terminals of a feed part that face the antenna, or the radio. For a part that is connected the other way around, those have the opposite name. */
+  private side(b: Block, toward: "antenna" | "radio"): [string, string] {
+    return sideOf(b.id, b.type === "stub" ? "across" : !this.turned.has(b.id) ? toward : toward === "antenna" ? "radio" : "antenna");
   }
 
   /** Feed blocks sit where they are connected: straight to a conductor, or through a transformer or something else that matches. */
@@ -915,11 +926,11 @@ class Compiler {
     if (seen.has(b.id)) return null;
     seen.add(b.id);
     if (b.type === "gamma") return this.places[b.id] ?? null;
-    const roots = this.antennaSide(b)!.map((n) => this.find(n));
+    const roots = this.side(b, "antenna").map((n) => this.find(n));
     for (const root of roots) for (const e of this.ends()) if (this.find(e.node) === root) return e.at;
     for (const t of this.p.blocks) {
       if (!["transformer", "network", "tuner", "gamma"].includes(t.type) || t.id === b.id) continue;
-      if ([`${t.id}.radio.pin`, `${t.id}.radio.shield`].some((n) => roots.includes(this.find(n)))) {
+      if (this.side(t, "radio").some((n) => roots.includes(this.find(n)))) {
         const at = this.locate(t, seen);
         if (at) return at;
       }
@@ -984,7 +995,7 @@ class Compiler {
   }
 
   private circuit(): CircuitPart[] {
-    const parts: CircuitPart[] = [], n = (s: string) => this.find(s);
+    const parts: CircuitPart[] = [], n = (s: string) => this.find(s), turned = (b: Block) => (this.turned.has(b.id) ? { turned: true } : {});
     for (const b of this.p.blocks) {
       if (SPECS[b.type].family !== "feed" || this.left.has(b.id)) continue;
       const terms = terminalsOf(b, this.p);
@@ -996,11 +1007,11 @@ class Compiler {
       switch (b.type) {
         case "transformer": {
           const [x, y] = propText(b, "ratio").split(":").map(Number);
-          parts.push({ kind: "transformer", block: b.id, a: n(`${b.id}.antenna.pin`), b: n(`${b.id}.antenna.shield`), hot: n(`${b.id}.radio.pin`), ret: n(`${b.id}.radio.shield`), ratio: x / y || 1, lossDb: this.val(b, "loss") });
+          parts.push({ kind: "transformer", block: b.id, a: n(`${b.id}.antenna.pin`), b: n(`${b.id}.antenna.shield`), hot: n(`${b.id}.radio.pin`), ret: n(`${b.id}.radio.shield`), ratio: x / y || 1, lossDb: this.val(b, "loss"), ...turned(b) });
           break;
         }
         case "feedline":
-          parts.push({ kind: "line", block: b.id, near: [n(`${b.id}.antenna.pin`), n(`${b.id}.antenna.shield`)], far: [n(`${b.id}.radio.pin`), n(`${b.id}.radio.shield`)], cable: propText(b, "cable"), length: this.val(b, "length") });
+          parts.push({ kind: "line", block: b.id, near: [n(`${b.id}.antenna.pin`), n(`${b.id}.antenna.shield`)], far: [n(`${b.id}.radio.pin`), n(`${b.id}.radio.shield`)], cable: propText(b, "cable"), length: this.val(b, "length"), ...turned(b) });
           break;
         case "load": {
           if (!b.mount?.on || !this.places[b.id]) { this.issue("warn", "unmounted", `${this.name(b.id)} isn't on a conductor, so it is left out.`, { block: b.id }); break; }
@@ -1018,7 +1029,7 @@ class Compiler {
         case "network": {
           const coil: LoadSpec = { kind: "coil", l: this.val(b, "inductance"), q: this.val(b, "q") }, capacitor: LoadSpec = { kind: "capacitor", c: this.val(b, "capacitance") };
           const [series, across] = propText(b, "kind") === "highpass" ? [capacitor, coil] : [coil, capacitor], from = (x: LoadSpec) => (x === coil ? "inductance" : "capacitance");
-          parts.push({ kind: "load", block: b.id, p: n(`${b.id}.antenna.pin`), q: n(`${b.id}.radio.pin`), load: series, prop: from(series), ret: n(`${b.id}.antenna.shield`) });
+          parts.push({ kind: "load", block: b.id, p: n(`${b.id}.antenna.pin`), q: n(`${b.id}.radio.pin`), load: series, prop: from(series), ret: n(`${b.id}.antenna.shield`), ...turned(b) });
           parts.push({ kind: "load", block: b.id, p: n(`${b.id}.${propText(b, "across") === "line" ? "radio.pin" : "antenna.pin"}`), q: n(`${b.id}.antenna.shield`), load: across, prop: from(across) });
           break;
         }
@@ -1075,10 +1086,10 @@ class Compiler {
           if (radios.length === 1) this.issue("error", "open-terminal", whole ? "Nothing is connected to the radio." : `The ${first.spec.short} of ${this.name(b.id)} isn't connected.`, { ...more, fixes: whole ? this.feedFixes() : [] });
         } else if (b.type === "radials" || b.type === "counterpoise") {
           this.issue("warn", "open-terminal", `${this.name(b.id)} ${b.type === "radials" ? "aren't" : "isn't"} connected to anything.`, { ...more, fixes: this.returnFixesFor(first.ref) });
-        } else if (!whole && first.spec.id === "antenna.shield") {
+        } else if (!whole && TWO_SIDED.includes(b.type) && first.ref === this.side(b, "antenna")[1]) {
           if (b.type !== "transformer" && this.reachesConductor(first.ref)) continue; // the coax shield does it, or something else on the common side
           this.issue("error", "open-terminal", b.type === "feedline" ? `The ${first.spec.short} of ${this.name(b.id)} is open at the antenna. The return current needs somewhere to flow.`
-            : `The return terminal of ${this.name(b.id)} is open. An end-fed wire needs somewhere for the return current to flow.`, { ...more, fixes: this.returnFixes(`${b.id}.antenna.pin`, first.ref, b) });
+            : `The return terminal of ${this.name(b.id)} is open. An end-fed wire needs somewhere for the return current to flow.`, { ...more, fixes: this.returnFixes(this.side(b, "antenna")[0], first.ref, b) });
         } else {
           this.issue("error", "open-terminal", whole ? `${this.name(b.id)}: nothing is connected to the ${t.spec.plug!.label.toLowerCase()}.` : `${this.name(b.id)}: “${first.spec.label.toLowerCase()}” isn't connected.`,
             { ...more, fixes: SPECS[b.type].family === "conductor" || b.type === "gamma" ? this.feedFixes() : [] });
@@ -1086,12 +1097,12 @@ class Compiler {
       }
     }
 
+    this.checkSides();
     // A line has no length. Both sides of a feedpoint have to be in the same place, or a radiating lead would be left out.
     const at = (node: string) => ends.filter((e) => this.find(e.node) === this.find(node));
-    for (const b of this.p.blocks) {
-      const sides = this.left.has(b.id) ? null : this.antennaSide(b);
-      if (!sides) continue;
-      const [x, y] = sides.map(at);
+    for (const { b, both } of this.connectors()) {
+      if (SPECS[b.type].family !== "feed" || b.type === "gamma") continue;
+      const [x, y] = both.map(at);
       if (!x.length || !y.length || x.some((e) => y.some((f) => dist(e.at, f.at) < this.same))) continue;
       this.issue("error", "apart", `The two sides of ${this.name(b.id)} connect to points ${this.show(dist(x[0].at, y[0].at))} apart. Lines here have no length, so move one part to the other or add a wire.`, { block: b.id });
     }
@@ -1103,6 +1114,40 @@ class Compiler {
     }
     if (!this.issues.some((i) => i.level === "error") && !this.reaches(ports, parts)) {
       this.issue("error", "not-driven", "The radio isn't connected through to the antenna.", { block: radios[0]?.id, fixes: [] });
+    }
+  }
+
+  /** Every connector and feedpoint, with its two terminals. */
+  private connectors(): { b: Block; both: [string, string]; at: string }[] {
+    return this.p.blocks.flatMap((b) => (this.left.has(b.id) ? [] : [...new Map(terminalsOf(b, this.p).flatMap((t) => (t.spec.plug ? [[t.spec.plug.id, t.spec.plug.label] as const] : [])))].flatMap(([id, label]) => {
+      const both = plugOf(b, this.p, id);
+      return both ? [{ b, both, at: TWO_SIDED.includes(b.type) ? ` at its ${label.toLowerCase()}` : "" }] : [];
+    })));
+  }
+
+  /** Connections that short something, go past a part, or go through it the wrong way. All of them can be calculated, but nobody wants them. */
+  private checkSides() {
+    const short = new Set<string>(), sided = this.connectors(), said = (ref: string) => this.terminal(ref)!.spec.short;
+    const named = (ref: string) => { const t = said(ref); return `${/\d$/.test(t) ? t : t === "hot" ? "the hot side" : `the ${t}`} of ${this.name(ref.split(".")[0])}`; };
+    for (const { b, both: [x, y], at } of [...sided.filter((s) => s.b.type !== "stub"), ...sided.filter((s) => s.b.type === "stub")]) { // a stub that is shorted along with the rest needs no message of its own
+      const node = this.find(x);
+      if (node !== this.find(y) || short.has(node)) continue;
+      const lines = this.p.wires.filter((w) => w.some((t) => terminalsAt(this.p, t).some((r) => this.find(r) === node)));
+      if (lines.every((w) => w.every((t) => t === x || t === y)) && b.type !== "stub") continue; // joined on purpose, such as at the end of a shorted piece of coax
+      const line = lines.slice(-50).findLast((w) => { const g = this.joined(this.p.wires.filter((q) => q !== w)); return g.find(x) !== g.find(y); }), loop = this.p.blocks.find((q) => isLoop(q) && q.to!.bonded && this.find(`${q.id}.near`) === node);
+      const fixes = line && line.every((t) => this.terminal(t)) ? [{ label: `Remove the line from ${named(line[0])} to ${named(line[1])}`, apply: (p: Project) => removeLine(p, ...line) }] : loop ? [setPropsFix(`Open ${this.name(loop.id)} at its start`, loop.id, { to: { on: loop.id, at: loop.to!.at } })] : [];
+      if (b.type === "stub") { this.issue("warn", "shorted", `Both sides of ${this.name(b.id)} are connected to the same point, so it does nothing.`, { block: b.id, fixes }); continue; }
+      short.add(node);
+      this.issue("error", "shorted", `${said(x)[0].toUpperCase()}${said(x).slice(1)} and ${said(y)} of ${this.name(b.id)} are connected to each other${at}, which is a short circuit.`, { block: b.id, fixes });
+    }
+    for (const b of this.p.blocks) {
+      if (!TWO_SIDED.includes(b.type) || this.left.has(b.id)) continue;
+      const [near, far] = (["antenna", "radio"] as const).map((s) => this.side(b, s).map((t) => this.find(t)));
+      if (near[0] !== near[1] && near.every((n) => far.includes(n))) this.issue("error", "bypassed", `Both sides of ${this.name(b.id)} are connected to the same two points, so it is bypassed.`, { block: b.id });
+      if (!this.turned.has(b.id) || b.type === "feedline") continue; // a cable works both ways
+      const fixes = [{ label: "Turn it around", apply: (p: Project) => turnAround(p, b.id) }];
+      if (b.type === "tuner") this.issue("error", "turned", `${this.name(b.id)} is the wrong way around: its antenna side leads to the radio.`, { block: b.id, fixes });
+      else if (b.type === "network" || propText(b, "ratio") !== "1:1") this.issue("info", "turned", `${this.name(b.id)} is the other way around: its antenna side leads to the radio${b.type === "transformer" ? ", so its ratio works backward" : ""}.`, { block: b.id, fixes });
     }
   }
 
@@ -1143,15 +1188,16 @@ class Compiler {
       if (e.height > 0.3 && !(e.block.type === "element" && isUpright(e.block))) out.push(addCounterpoiseFix(e.block.id, e.at, open, toBearing(scale(e.away, -1)), lam, this.o.units));
     }
     if (b.type !== "feedline") {
-      const line = this.p.blocks.find((x) => x.type === "feedline" && !isBalanced(x) && this.find(`${x.id}.antenna.shield`) === this.find(`${b.id}.radio.shield`));
-      if (line && (!e || e.height > 0.3)) out.push(connectFix("Use the coax shield", open, `${line.id}.antenna.shield`, line.id));
+      const line = this.p.blocks.find((x) => x.type === "feedline" && !isBalanced(x) && this.find(this.side(x, "antenna")[1]) === this.find(this.side(b, "radio")[1]));
+      if (line && (!e || e.height > 0.3)) out.push(connectFix("Use the coax shield", open, this.side(line, "antenna")[1], line.id));
     }
     return out;
   }
 
   private returnFixesFor(terminal: string): Fix[] {
     for (const x of this.p.blocks) {
-      if (["transformer", "network", "tuner", "feedline"].includes(x.type) && this.hasLine(`${x.id}.antenna.pin`) && !this.hasLine(`${x.id}.antenna.shield`)) return [connectFix(`Connect to ${this.name(x.id)}`, terminal, `${x.id}.antenna.shield`)];
+      const [live, back] = this.side(x, "antenna");
+      if (TWO_SIDED.includes(x.type) && this.hasLine(live) && !this.hasLine(back)) return [connectFix(`Connect to ${this.name(x.id)}`, terminal, back)];
     }
     return [];
   }
