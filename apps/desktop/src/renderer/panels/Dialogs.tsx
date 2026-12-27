@@ -88,7 +88,7 @@ function About({ checking = false }) {
   const check = async () => { const r = await window.app.checkUpdates(); setSaid(r.state === "unsupported" ? "This version can't check for updates yet." : ""); };
   useEffect(() => { if (checking) void check(); }, [checking]);
   return <Shell title={`About ${APP_NAME}`}>
-    <p>Version {version}. Copyright (C) 2026 K9EO.<br /><a href={REPOSITORY} target="_blank" rel="noreferrer">{APP_NAME} on GitHub</a></p>
+    <p>Version {version}. Copyright © 2026 Elliot Daniel, K9EO.<br /><a href={REPOSITORY} target="_blank" rel="noreferrer">{APP_NAME} on GitHub</a></p>
     <div className="actions"><button onClick={() => void check()}>Check for updates</button><label><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label><span role="status">{said}</span></div>
     <p>This software comes with <b>absolutely no warranty</b>. <button className="link" onClick={() => openDialog("disclaimer")}>Read the full disclaimer</button></p>
     <p>It is free software. You may share and change it under the terms of the GNU General Public License, version 3 or any later version. <button className="link" onClick={() => openDialog("license")}>Read the full license</button></p>

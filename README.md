@@ -35,7 +35,7 @@ NEC-2 is [nec2c](https://github.com/charlieh0tel/nec2-js) by Neoklis Kyriazis (5
 
 ## License
 
-Copyright (C) 2026 K9EO
+Copyright © 2026 Elliot Daniel, K9EO
 
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software
 Foundation, either version 3 of the License, or (at your option) any later version.
