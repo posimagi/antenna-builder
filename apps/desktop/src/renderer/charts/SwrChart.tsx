@@ -18,7 +18,7 @@ export function Swr({ table, onTable, ...shown }: Shown & { table: boolean; onTa
       <figcaption><span>
         {s && (s.usable
           ? <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz. Under 2:1 from {mhz(s.usable[0])} to {mhz(s.usable[1])}{answer.points.length && s.usable[0] <= band.from + 1e-6 && s.usable[1] >= band.to - 1e-6 ? ", the whole band." : "."}</>
-          : <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz, so nowhere under 2:1 in this band.</>)}{!table && untunedOf(answer).length > 0 && " The dashed line is the SWR in front of the tuner."}
+          : <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz, so nowhere under 2:1 in this band.</>)}{!table && untunedOf(answer).length > 0 && " The dashed line is the SWR on the antenna side of the tuner."}
       </span><button className="swap" onClick={() => onTable(!table)}>{table ? "SWR chart" : "SWR table"}</button></figcaption>
       {table ? <SwrTable {...shown} /> : <SwrChart {...shown} />}
     </figure>
@@ -28,7 +28,7 @@ export function Swr({ table, onTable, ...shown }: Shown & { table: boolean; onTa
 function SwrTable({ answer, pinned, focus, onFocus }: Shown) {
   const tuned = untunedOf(answer).length > 0, now = closestTo(answer.points, focus);
   return (
-    <div className="room scroll" tabIndex={0} role="group" aria-label="SWR table"><table aria-label="SWR across the band"><thead><tr><th scope="col">MHz</th><th scope="col">SWR</th>{tuned && <th scope="col">Before the tuner</th>}<th scope="col">R (Ω)</th><th scope="col">X (Ω)</th>{pinned && <th scope="col">Pinned SWR</th>}</tr></thead>
+    <div className="room scroll" tabIndex={0} role="group" aria-label="SWR table"><table aria-label="SWR across the band"><thead><tr><th scope="col">MHz</th><th scope="col">SWR</th>{tuned && <th scope="col">Antenna side of tuner</th>}<th scope="col">R (Ω)</th><th scope="col">X (Ω)</th>{pinned && <th scope="col">Pinned SWR</th>}</tr></thead>
       <tbody>{answer.points.map((p) => <tr key={p.f} className={p === now ? "on" : ""} onClick={() => onFocus(p.f)}><td><button className="plain" aria-pressed={p === now}>{mhz(p.f)}</button></td><td>{swrText(p.swr)}</td>{tuned && <td>{swrText(p.untuned ?? NaN)}</td>}<td>{signed(p.z.re)}</td><td>{signed(p.z.im)}</td>{pinned && <td>{swrText(swrAt(pinned.points, p.f))}</td>}</tr>)}</tbody></table></div>
   );
 }

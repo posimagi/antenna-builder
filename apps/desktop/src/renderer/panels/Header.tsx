@@ -58,7 +58,7 @@ function Ground() {
   const lost = focus?.losses.find((l) => l.kind === "ground"), share = focus && lost ? percent(lost.watts / focus.power) : null, label = soil?.label ?? "Custom soil";
   const choose = (id: string) => edit((p) => ({ ...p, site: id === "custom" ? { ...soilNumbers(p), soil: id } : { soil: id } }));
   return <>
-    <ListButton id="ground-list" name={`Ground: ${label}${share ? ` ${share} lost` : ""}`} about={`The ground below the antenna.${share ? ` ${share[0].toUpperCase()}${share.slice(1)} of the radio's power warms it at ${focus!.f.toFixed(3)} MHz.` : ""}`} choose="Choose the ground"
+    <ListButton id="ground-list" name={`Ground: ${label}${share ? ` ${share} lost` : ""}`} about={`The ground below the antenna.${share ? ` It absorbs ${share} of the radio's power at ${focus!.f.toFixed(3)} MHz.` : ""}`} choose="Choose the ground"
       list={[...SOILS, { id: "custom", label: "Custom soil", about: "Give its conductivity and dielectric constant yourself" }].map((x) => (
         <label key={x.id} title={x.about}><input type="radio" name="ground" checked={x.id === project.site.soil} onChange={() => choose(x.id)} onClick={(e) => { if (e.detail) e.currentTarget.closest<HTMLElement>("[popover]")!.hidePopover(); }} />{x.label}</label>))}>{label}{share && <> <small>{share} lost</small></>}</ListButton>
     {!soil && <>

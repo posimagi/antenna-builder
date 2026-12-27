@@ -64,7 +64,7 @@ function DetailSettings() {
       {lengths("tips", "Segments at open ends")}{lengths("feeds", "Segments beside feedpoints")}
     </div>
     <p className="help">The usual number is {rules.density}. Adding segments has diminishing returns.</p>
-    <p className="help">{own ? `With a number of their own: ${own}.` : "A single part can have its own number of segments. Select it, and look for Segments among its settings."}</p>
+    <p className="help">{own ? `Parts with their own number of segments: ${own}.` : "A single part can have its own number of segments. Select it, and look for Segments among its settings."}</p>
     <div className="actions"><button className="primary" onClick={() => openDialog(null)}>Done</button><button disabled={!detail} onClick={() => put({ segments: undefined, tips: undefined, feeds: undefined })}>Use the usual settings</button></div>
   </Shell>;
 }
@@ -80,7 +80,7 @@ function About({ checking = false }) {
   const auto = useApp((s) => s.settings.autoUpdate), [said, setSaid] = useState("");
   const check = async () => { const r = await window.app.checkUpdates(); setSaid(r.state === "unsupported" ? "This version can't check for updates yet." : ""); };
   useEffect(() => { if (checking) void check(); }, [checking]);
-  return <Shell title={`About ${APP_NAME}`}>
+  return <Shell title={APP_NAME}>
     <p>Version {version}. Copyright © 2026 Elliot Daniel, K9EO.<br /><a href={REPOSITORY} target="_blank" rel="noreferrer">{APP_NAME} on GitHub</a></p>
     <div className="actions"><button onClick={() => void check()}>Check for updates</button><label><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label><span role="status">{said}</span></div>
     <p>This software comes with <b>absolutely no warranty</b>. <button className="link" onClick={() => openDialog("disclaimer")}>Read the full disclaimer</button></p>
@@ -117,7 +117,7 @@ function ReportIssue() {
 
 function Keys() {
   const list = [
-    ...MENUS.flatMap((m) => m.sections.flatMap((x) => x.items)).flatMap((c): [string, string][] => (c.keys ? [[[c.keys, ...(c.also ?? [])].map(shown).join(", "), c.label.replace("…", "")]] : [])),
+    ...MENUS.flatMap((m) => m.sections.flatMap((x) => x.items)).flatMap((c): [string, string][] => (c.keys ? [[[c.keys, ...(c.also ?? []).filter((k) => !/(Plus|=)$/.test(k))].map(shown).join(", "), c.label.replace("…", "")]] : [])),
     ["Alt, F10", "Go to the menus"], ["Tab, Enter", "Move between parts and select one"], ["Enter, Esc", "Go from the selected part to its settings, and back"], ["Arrow keys", "Slide the selected part along its support, or step a number in a field"], ["Esc", "Close what is open, or select nothing"],
   ];
   return <Shell title="Keyboard">{<table className="keys"><tbody>{list.map(([k, d]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{d}</td></tr>)}</tbody></table>}</Shell>;

@@ -168,13 +168,13 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
   const bad = (p: Project) => complaint(p, b.id, which, "turn");
   const turns = which === "mount" && b.type === "element" && !!host && !isUpright(b), canBond = !!host && !loop && conducts(host) && conducts(b);
   const options: [string, string][] = [["", which === "to" ? "Nothing (free end)" : which.startsWith("via") ? "Remove this bend" : "Nothing yet"], ...(spec.mountsOn.includes("ground") ? [["ground", "The ground"] as [string, string]] : []),
-    ...(which === "to" && ((b.via?.length ?? 0) > 1 || loop) ? [[b.id, "Its start (closed loop)"] as [string, string]] : []), ...hosts.map((h): [string, string] => [h.id, names[h.id] ?? h.id])];
+    ...(which === "to" && ((b.via?.length ?? 0) > 1 || loop) ? [[b.id, "Its start (loop)"] as [string, string]] : []), ...hosts.map((h): [string, string] => [h.id, names[h.id] ?? h.id])];
   return (
     <>
       <Choice label={label} value={m?.on ?? ""} onPick={pick} options={options} />
       {host && !loop && <Field label={host.type === "feedline" ? "From antenna end" : "Position on it"} help={host.type === "feedline" ? "Distance along the coax from its antenna end." : "A place such as its center, a distance along it, or a percentage."} kind="place" value={m?.at ?? ""} computed={which === "mount" ? along : undefined} places={placesOn(host)} put={(p, t) => change({ at: t || undefined })(p)} check={bad} />}
       {canBond && <Choice label="Electrically" value={String(m?.bonded === true)} options={[["true", "Connected to it"], ["false", "Insulated from it"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
-      {loop && <Choice label="At the start" value={String(m?.bonded === true)} options={[["false", "Open, as a feedpoint"], ["true", "Joined"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
+      {loop && <Choice label="At the start" value={String(m?.bonded === true)} options={[["false", "Open (feedpoint)"], ["true", "Joined"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
       {turns && <Field label={host!.type === "boom" ? "Rolled by" : "Broadside toward"} kind="angle" value={m?.turn ?? "0 deg"} put={(p, t) => change({ turn: t || undefined })(p)} check={bad} help={host!.type === "boom" ? "Turns it about the boom. 90° makes it vertical." : "Compass bearing: 0° is north, 90° is east."} />}
       {ground && (b.type === "element" ? ["North", "West", "Height of base"] : wire ? ["North", "West", "Height"] : ["North", "West"]).map((l, i) => (
         <Field key={l} label={l} kind="length" value={m?.offset?.[i] ?? "0 m"} put={(p, t) => offset(i, t)(p)} check={bad} />))}
@@ -199,7 +199,7 @@ function Bends({ b }: { b: Block }) {
 function terminalNames(project: Project, names: Record<string, string>) {
   const named = (q: Block) => names[q.id] ?? q.id, find = (ref: string) => { const q = project.blocks.find((x) => ref.startsWith(`${x.id}.`)); return { q, t: q && terminalsOf(q, project).find((x) => x.ref === ref) }; };
   return {
-    label: (ref: string) => { const { q, t } = find(ref); return q && t ? `${named(q)}, ${t.spec.label.toLowerCase()}` : ref; },
+    label: (ref: string) => { const { q, t } = find(ref); return q && t ? `${named(q)}, ${t.spec.label.toLowerCase().replace(/ (\d)$/, "\u00a0$1")}` : ref; }, // the number of an arm stays beside it
     plugLabel: (ref: string) => { const { q, t } = find(`${ref}.pin`), arm = find(ref.replace(/feedpoint$/, "arm1")), s = t ?? arm.t, on = q ?? arm.q; return on && s ? `${named(on)}, ${s.spec.plug!.label.toLowerCase()}` : ref; },
   };
 }

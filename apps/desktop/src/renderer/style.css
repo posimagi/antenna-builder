@@ -96,9 +96,9 @@ header label select{color:var(--ink)}
 .ghost{position:fixed;z-index:9;pointer-events:none;padding:5px 11px;border-radius:7px;border:1.5px solid var(--support);background:var(--support-fill)}
 .ghost.metal{border-color:var(--metal);background:var(--metal-fill)}.ghost.elec{border-color:var(--elec);background:var(--elec-fill)}
 
-.blocks{grid-area:blocks}
-/* In a narrow window, whatever doesn't fit goes to a second line, which is hidden. */
-.key{font-weight:400;display:flex;flex-wrap:wrap;gap:0 5px;height:1.45em;min-width:0;overflow:hidden}.key>span{display:flex;align-items:center;gap:5px;white-space:nowrap}.key i{width:14px;border-top:4px solid var(--support);margin-left:8px}.app h2 .link{flex:none;white-space:nowrap}.key i.metal{border-color:var(--metal)}.key i.elec{border-color:var(--elec)}
+.blocks{grid-area:blocks;container:blocks/inline-size}
+/* In a narrow window, the legend is hidden as a whole. */
+@container blocks (max-width:499px){.key{display:none!important}}.key{font-weight:400;display:flex;gap:0 5px;min-width:0}.key>span{display:flex;align-items:center;gap:5px;white-space:nowrap}.key i{width:14px;border-top:4px solid var(--support);margin-left:8px}.app h2 .link{flex:none;white-space:nowrap}.key i.metal{border-color:var(--metal)}.key i.elec{border-color:var(--elec)}
 .diagram{flex:1;min-height:0;width:100%;display:block;user-select:none;touch-action:none}
 svg text{fill:var(--ink);font-size:13px}
 svg .small,svg .tick,svg .ring{fill:var(--muted);font-size:11.5px}
@@ -109,7 +109,7 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 .soil{stroke:var(--soil);stroke-width:2}
 .bar{cursor:pointer;outline:none}.bar.slides,.chip{cursor:grab}
 .bar path{fill:none;stroke-linecap:round;stroke-linejoin:round}
-.bar.support .edge{stroke:var(--support)}.bar.support .core{stroke:var(--support-fill)}.bar.metal .edge{stroke:var(--metal)}
+.bar.support .edge{stroke:var(--support)}.bar.support .core{stroke:var(--support-fill)}.bar.metal .edge{stroke:var(--metal)}.bar.metal .core{stroke:var(--panel)}
 .bar.metal path.edge.solid{fill:var(--metal);stroke:none}.bar path.core.solid{fill:var(--panel);stroke:none}.bar.metal:focus-visible path.edge.solid{stroke:var(--focus);stroke-width:2}
 .bar .tick{stroke:var(--muted)}.grip{fill:var(--metal-fill);stroke:var(--metal);stroke-width:1.5}
 .bar.sel .edge{stroke:var(--sel)}.bar.sel .grip{stroke:var(--sel);stroke-width:2.2}.bar.metal.sel .edge{stroke:var(--metal);filter:drop-shadow(0 0 1.5px var(--sel)) drop-shadow(0 0 1.5px var(--sel))}
@@ -141,7 +141,7 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 .results{grid-area:res;container-type:inline-size}.results.stale .tiles,.results.stale .body{opacity:.55}
 .busy{font-weight:400}.busy::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--now);margin-right:6px}
 /* The columns are as wide as the longest value each of them can hold, so that nothing moves when the values change. */
-.tiles{display:grid;grid-template-columns:minmax(0,56fr) minmax(0,75fr) minmax(0,63fr) minmax(0,75fr) minmax(0,73fr) minmax(0,60fr);gap:2px 6px;padding:2px 10px 6px;flex:none;font-variant-numeric:tabular-nums}
+.tiles{display:grid;grid-template-columns:minmax(0,54fr) minmax(0,73fr) minmax(0,64fr) minmax(0,72fr) minmax(0,80fr) minmax(0,54fr);gap:2px 6px;padding:2px 10px 6px;flex:none;font-variant-numeric:tabular-nums}
 @container (max-width:439px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .tile{display:flex;flex-direction:column;min-width:0}.tile span{color:var(--muted);font-size:12px}.tile{cursor:help}.losses tr[title],.all-bands small[title]{cursor:help}.tile b{font-size:17px;font-weight:600;white-space:nowrap}.tile .good{color:var(--good)}.tile small{font-size:11.5px;white-space:nowrap}
 /* Tabs over the full width: the open one belongs to what is below it, and the others lie behind. */
@@ -202,7 +202,7 @@ dialog::backdrop{background:rgb(0 0 0/.35)}.sheet{padding:16px 20px 20px;display
 
 .search{font-size:16px;padding:8px 10px}.hits{list-style:none;margin:0;padding:0;max-height:320px;overflow:auto}.hits button{width:100%;text-align:left;border:0;display:flex;gap:10px;align-items:baseline}.hits span{color:var(--muted);font-size:13px}.hits [aria-selected=true] button{background:var(--hover)}
 .sheet details{flex:none}.sheet summary{cursor:pointer}.sheet .actions label{display:flex;align-items:center;gap:6px}
-.sheet p .link{font-size:inherit;padding:0}.sheet a{color:var(--elec)}.legal{max-height:62vh;overflow:auto;background:var(--bg);border-radius:6px;padding:10px 14px;font-size:12.5px;line-height:1.5}.legal p{margin:0 0 8px}.app .legal h2{margin:12px 0 4px;font-size:13px}.legal pre{white-space:pre-wrap;margin:0;font-size:12px}
+:is(.sheet,.engines) p .link{font-size:inherit;padding:0}.sheet a{color:var(--elec)}.legal{max-height:62vh;overflow:auto;background:var(--bg);border-radius:6px;padding:10px 14px;font-size:12.5px;line-height:1.5}.legal p{margin:0 0 8px}.app .legal h2{margin:12px 0 4px;font-size:13px}.legal pre{white-space:pre-wrap;margin:0;font-size:12px}
 .deck{max-height:46vh;overflow:auto;background:var(--bg);border-radius:6px;padding:10px;white-space:pre}.keys td:last-child{text-align:left;white-space:normal}.keys td{padding:5px 6px}
 @media (max-height:960px){.part{padding-block:1px}}
 @media (max-height:720px){.app{grid-template-rows:auto minmax(150px,1fr) minmax(250px,1.28fr) auto}}

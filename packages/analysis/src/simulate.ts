@@ -18,7 +18,7 @@ export interface SolveRequest {
   units?: UnitSystem;
 }
 
-/** `untuned` is the SWR in front of the tuner, if there is one. */
+/** `untuned` is the SWR on the antenna side of the tuner, if there is one. */
 export interface SweepPoint { f: number; z: Cx; swr: number; untuned?: number }
 /** `wire` is the resistance of the antenna's own conductors. `error` is power that nothing in the model can have taken. */
 export interface Loss { kind: "radiated" | "part" | "wire" | "ground" | "error"; block: string | null; label: string; watts: number }

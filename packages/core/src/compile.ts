@@ -7,7 +7,7 @@ import { evaluate, FormulaError, type Quantity } from "./formula.ts";
 import { INSULATION } from "./materials.ts";
 import { removeLine, turnAround } from "./edits.ts";
 import type { Block, Mount, Project } from "./project.ts";
-import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isBonded, isDriven, isLoop, isUpright, plugOf, propSpec, propText, setByOf, SPECS, type Terminal, terminalsOf, wireInputs } from "./specs.ts";
+import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isBonded, isDriven, isFolded, isLoop, isUpright, plugOf, propSpec, propText, setByOf, SPECS, type Terminal, terminalsOf, wireInputs } from "./specs.ts";
 import { DIMS, format, type Kind, LIGHT, type UnitSystem } from "./units.ts";
 import { add, approach, clean, cross, dist, dot, fromBearing, lerp, norm, reach, rotate, scale, sub, toBearing, UP, type Vec3 } from "./vec.ts";
 import { Groups, outward, sharesReturn, sideOf, terminalsAt, TWO_SIDED } from "./wiring.ts";
@@ -663,7 +663,7 @@ class Compiler {
     if (b.type === "mast" || b.type === "boom") { const off = this.aside(b); this.divide(b, [{ a: add(r.points[0], off), b: add(r.points[1], off), radius }], "aluminum", "none"); return; }
     if (b.type === "radials") { this.radials(b, r, radius); return; }
     this.divide(b, this.pieces(b, r, radius));
-    if (b.folded === true && propSpec(b, "folded")?.when!(b, this.p)) this.fold(b, r);
+    if (isFolded(b, this.p)) this.fold(b, r);
   }
 
   private strand(b: Block, pieces: Piece[], ends: [string, string], material = propText(b, "material"), insulation = propText(b, "insulation")) {
@@ -1394,7 +1394,7 @@ export function blockNames(p: Project, along: Record<string, number> = {}, rails
     if (b.type === "element") {
       const mates = p.blocks.filter((x) => x.type === "element" && x.mount?.on === b.mount?.on && isDriven(x, p));
       const boom = p.blocks.find((x) => x.id === b.mount?.on)?.type === "boom";
-      if (isDriven(b, p)) put(isUpright(b) ? "Vertical" : boom ? "Driven element" : "Dipole", b);
+      if (isDriven(b, p)) put(isUpright(b) ? "Vertical" : boom ? "Driven element" : isFolded(b, p) ? "Folded dipole" : "Dipole", b);
       else if (boom && mates.length === 1) put(ahead(b, mates[0]) < 0 ? "Reflector" : "Director", b);
       else put("Parasitic element", b);
     } else if (b.type === "transformer") put(propText(b, "ratio") === "1:1" ? "Balun" : "Transformer", b);

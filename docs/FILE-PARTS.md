@@ -149,9 +149,9 @@ Can be on: an element, a wire, a counterpoise.
 |---|---|---|---|
 | `set by` | Coil defined by | `inductance`<br>`size`: turns and size | `inductance` |
 | `inductance` | Inductance | inductance | `10 uH` |
-| `turns` | Turns | number | `10` |
+| `turns` | Turns. Can be a fraction, such as 18.5. | number | `10` |
 | `coil diameter` | Coil diameter. From the center of the wire on one side to that on the other. | length | `50 mm` |
-| `coil length` | Coil length. From the first turn to the last. | length | `35 mm` |
+| `coil length` | Coil length. The number of turns times the distance between the centers of two neighboring turns. | length | `35 mm` |
 | `coil wire` | Coil wire. A wire gauge such as 14 AWG, or a diameter such as 2 mm. | length | `14 AWG` |
 | `q` | Coil Q | number | `200` |
 | `capacitance` | Capacitance | capacitance | `50 pF` |
@@ -199,9 +199,9 @@ A hairpin, coil, capacitor, or short piece of cable across a feedpoint. It is ca
 | `cable` | Type | a cable from the list below | `RG-213` |
 | `set by` | Coil defined by | `inductance`<br>`size`: turns and size | `inductance` |
 | `inductance` | Inductance | inductance | `1 uH` |
-| `turns` | Turns | number | `10` |
+| `turns` | Turns. Can be a fraction, such as 18.5. | number | `10` |
 | `coil diameter` | Coil diameter. From the center of the wire on one side to that on the other. | length | `50 mm` |
-| `coil length` | Coil length. From the first turn to the last. | length | `35 mm` |
+| `coil length` | Coil length. The number of turns times the distance between the centers of two neighboring turns. | length | `35 mm` |
 | `coil wire` | Coil wire. A wire gauge such as 14 AWG, or a diameter such as 2 mm. | length | `14 AWG` |
 | `q` | Coil Q | number | `200` |
 | `capacitance` | Capacitance | capacitance | `100 pF` |
@@ -218,9 +218,9 @@ A coil and a capacitor that match an antenna at one frequency.
 | `across` | Part across is on. On the antenna side for a high impedance, and on the radio side for a low one. | `antenna`: antenna side<br>`line`: radio side | `antenna` |
 | `set by` | Coil defined by | `inductance`<br>`size`: turns and size | `inductance` |
 | `inductance` | Inductance | inductance | `1 uH` |
-| `turns` | Turns | number | `10` |
+| `turns` | Turns. Can be a fraction, such as 18.5. | number | `10` |
 | `coil diameter` | Coil diameter. From the center of the wire on one side to that on the other. | length | `50 mm` |
-| `coil length` | Coil length. From the first turn to the last. | length | `35 mm` |
+| `coil length` | Coil length. The number of turns times the distance between the centers of two neighboring turns. | length | `35 mm` |
 | `coil wire` | Coil wire. A wire gauge such as 14 AWG, or a diameter such as 2 mm. | length | `14 AWG` |
 | `q` | Coil Q | number | `200` |
 | `capacitance` | Capacitance | capacitance | `100 pF` |

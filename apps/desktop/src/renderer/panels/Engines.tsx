@@ -80,7 +80,7 @@ export function Engines() {
 
       {none && !later && !open && !busy && <div className="add-engine">
         <svg viewBox="0 0 48 66" aria-hidden="true"><path d="M24 61V9M8 26 24 8l16 18" /><path d="M24 61V9M8 26 24 8l16 18" /></svg>
-        <div role="status"><b>Add an engine</b><p>It does the calculation, so there are no results without one.</p>
+        <div role="status"><b>Add an engine</b><p>You need to connect an engine to get results.</p>
           <div className="actions">{found && <button className="primary" onClick={() => add(found)}>Add {label(found)}</button>}<button className={found ? "" : "primary"} onClick={() => void getNec2()}>Install NEC-2</button></div><p><button className="link" onClick={() => setLater(true)}>Continue without an engine</button></p></div>
       </div>}
 
@@ -96,10 +96,9 @@ export function Engines() {
 
         {none && (found ? <div className="found"><p><b>{label(found)}</b> is on this computer.</p><p className="path">{found.path}</p><button className="primary" onClick={() => add(found)}>Add it</button></div>
           : found === undefined && <p>Looking on this computer…</p>)}
-        {none && <div className="found"><p><b>NEC-2</b> is free, and suits most antennas above the ground. The app can fetch it from npm, a public software library, and install it for you. That is 0.6 MB.</p>
-          <button className={found ? "" : "primary"} disabled={trying !== null} onClick={() => void getNec2()}>Install NEC-2</button></div>}
-        {none && <p className="help"><b>NEC-5</b> is more exact, and can calculate buried radials. It is licensed separately by Lawrence Livermore National Laboratory, so this app can't include it.{found ? "" : " If you have it, choose the program file. Its name is usually NEC5CL_x13.exe."}</p>}
-        <div className="actions"><button disabled={trying !== null} onClick={() => void browse()}>{engines.length ? "Add another engine" : "Choose the program file"}</button>
+        {none && <p><b>NEC-2:</b> free. <button className="link" disabled={trying !== null} title="0.6 MB, from npm" onClick={() => void getNec2()}>Click here to download and install it.</button></p>}
+        {none && <p><b>NEC-5:</b> paid, from Lawrence Livermore National Laboratory. If you have it, <button className="link" disabled={trying !== null} title="Choose the program file, which is usually NEC5CL_x13.exe" onClick={() => void browse()}>click here to connect it.</button></p>}
+        <div className="actions">{engines.length > 0 && <button disabled={trying !== null} onClick={() => void browse()}>Add another engine</button>}
           {engines.length > 0 && !engines.some((e) => /nec2c\.wasm$/i.test(e.path)) && <button disabled={trying !== null} onClick={() => void getNec2()}>Install NEC-2</button>}
           <span role="status" className={problem ? "wrong" : ""}>{trying === "NEC-2" ? "Fetching NEC-2…" : trying ? `Trying ${trying}…` : problem}</span></div>
       </div>

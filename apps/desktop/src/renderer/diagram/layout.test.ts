@@ -222,6 +222,11 @@ ${parts.trim().split("\n").map((l) => `  ${l.trim()}`).join("\n")}
 connections:
 ${lines.map((l) => `  - ${l}`).join("\n")}
 `);
+  it("shows a folded dipole as two conductors", () => {
+    const p = STARTERS.find((x) => x.id === "folded")!.project, bar = (q: Project) => scene(q).bars.find((b) => b.block === "driven")!;
+    expect(bar(p)).toMatchObject({ hollow: true, title: "Folded dipole" }); expect(bar(p).sub).toMatch(/, folded$/);
+    const single = bar(updateBlock(p, "driven", { folded: false })); expect(single.hollow).toBeUndefined(); expect(single.title).toBe("Dipole");
+  });
   it("draws every design with any one of its lines missing", () => {
     for (const { project: q } of STARTERS) for (let i = 0; i < q.wires.length; i++) for (const only of [false, true]) {
       const p = { ...q, wires: only ? [q.wires[i]] : q.wires.filter((_, k) => k !== i) };

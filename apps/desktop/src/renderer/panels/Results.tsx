@@ -30,7 +30,7 @@ const ABOUT = {
   wire: "Lost in the resistance of the antenna's own conductors, computed from the current in every piece of them.",
   ground: "Power absorbed by the ground.",
   step: "Compared with the power that is left at this point.",
-  error: "Nothing in this model can take this power, so it shows how exact the calculation is.",
+  error: "Power that this model can't account for.",
 };
 
 /** One line for each band, so that a compromise on one of them doesn't stay hidden. */
@@ -55,7 +55,7 @@ export function Results({ tools }: { tools: ReactNode }) {
   const lost = s.engine !== undefined && !s.engine?.ok, any = s.settings.engines.length > 0;
   if (!answer || !focus) {
     const why = lost ? `Nothing can be calculated, because ${any ? "no engine is connected" : "there is no engine yet"}. ${s.engine?.problem ?? ""}` : s.failure ? s.failure.message
-      : s.project.blocks.length === 0 ? "Add an antenna and a radio to see results." : errors ? "Results appear once the problems at the bottom of the window are solved."
+      : s.project.blocks.length === 0 ? "Add an antenna and a radio to see results." : errors ? "Fix the problems at the bottom of the window to see results."
         : s.engine === undefined ? "Connecting to the engine…" : s.engineIssues.some((i) => i.level === "error") ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is at the bottom of the window.` : "Calculating…";
     return (
       <section className="results" aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>

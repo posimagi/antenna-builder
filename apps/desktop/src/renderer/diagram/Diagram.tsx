@@ -244,7 +244,7 @@ export function Diagram() {
             }}>
             <path className="hit" d={d} strokeWidth={Math.max(28, b.width)} />
             {b.near ? <path className="edge solid" d={tapered(b)} /> : <path className="edge" d={d} strokeWidth={b.width} />}
-            {b.near ? b.hollow && <path className="core solid" d={tapered(b, 5)} /> : (b.kind === "support" || b.hollow) && <path className="core" d={d} strokeWidth={b.width - 4} />}
+            {b.near ? b.hollow && <path className="core solid" d={tapered(b, 5)} /> : (b.kind === "support" || b.hollow) && <path className="core" d={d} strokeWidth={b.width - (b.hollow ? 9 : 4)} />}
             {b.ticks?.map((q, i) => <line key={i} className="tick" x1={q.x} x2={q.x} y1={q.y - 4} y2={q.y + 4} />)}
             {b.at && b.kind === "metal" && <rect className="grip" x={b.at.x - 12} y={b.at.y - 10} width={24} height={20} rx={5} />}
             {b.title && <text x={b.label.x} y={b.label.y} textAnchor={b.anchor}><tspan>{b.title}</tspan><tspan className="small" x={b.label.x} dy={15}>{b.sub}</tspan></text>}

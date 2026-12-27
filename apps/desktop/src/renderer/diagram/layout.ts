@@ -4,7 +4,7 @@
 // The feed system runs from left, the antenna, to right, the radio. Only wires and cables cross from one area to another.
 
 import {
-  type Area, areasOf, type Block, cableAt, type Compiled, frontOf, isBalanced, isBonded, isDriven, isLoop, isUpright, isWired, kindOf, mateOf, type Mount, plugOf, type Project, propText, reach, shownTerminals, SPECS, terminalsOf, tiesOf, type Vec3,
+  type Area, areasOf, type Block, cableAt, type Compiled, frontOf, isBalanced, isBonded, isDriven, isFolded, isLoop, isUpright, isWired, kindOf, mateOf, type Mount, plugOf, type Project, propText, reach, shownTerminals, SPECS, terminalsOf, tiesOf, type Vec3,
 } from "@app/core";
 
 export interface Pt { x: number; y: number }
@@ -388,20 +388,28 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         break;
       }
       case "boom": {
-        // Its name goes to the end where no feedline comes down.
+        // Its name goes below it, into the first gap that is wide enough. If there is none, it goes farther down, at the end where no feedline comes down.
         const way = fronts[b.id], share = (d: number) => (way > 0 ? d : 1 - d);
         const fedRight = inner.some((q) => q.mount?.on === b.id && isDriven(q, p) && boomPx * (1 - share((c.along[q.id] ?? 0) / (rail.length || 1))) < 130);
         const by = Math.min(at.y, ground - 110), x0 = at.x - boomPx * share(hold(b)), x1 = x0 + boomPx, n = rail.length, step = [1, 2.5, 5, 10, 20, 50, 100].map((s) => s * 10 ** (Math.floor(Math.log10(n)) - 1)).find((s) => n / s <= 14) ?? n;
+        const sub = `${o.show(n)}${b.metal === true ? ", metal" : ""}`, need = Math.max(7.4 * name(b).length, 6.2 * sub.length) + 16;
+        const busy = [[x0, x0], [at.x - 14, at.x + 14], ...inner.filter((q) => q.mount?.on === b.id).map((q) => {
+          const x = x0 + boomPx * share((c.along[q.id] ?? 0) / (n || 1)), more = isUpright(q) || hasStub(q) || inner.some((z) => z.mount?.on === q.id) ? 110 : 0;
+          const bent = Math.min((v(q, "bendLength") * boomPx) / n, 150), [back, ahead] = ["back", "forward"].map((k) => (propText(q, "bend") === k ? bent : 0));
+          return [x - DEPTH.x - 12 - Math.max(more, back), x + Math.max(isDriven(q, p) ? 130 : 14 + more, ahead)];
+        }), [x1, x1]].sort((q, r) => q[0] - r[0]);
+        let end = x0, spot: number | null = null;
+        for (const [from, to] of busy) { if (spot === null && from - end >= need) spot = (end + from) / 2; end = Math.max(end, to); }
         put({
           block: b.id, kind: b.metal === true ? "metal" : "support", pts: way > 0 ? [{ x: x0, y: by }, { x: x1, y: by }] : [{ x: x1, y: by }, { x: x0, y: by }], length: n, width: 11, title: name(b),
-          sub: `${o.show(n)}${b.metal === true ? ", metal" : ""}`, ...(stacked(b) ? { label: { x: fedRight ? x0 - 18 : x1 + 18, y: by + (fedRight ? -18 : 14) }, anchor: fedRight ? "end" as const : "start" as const } // beside its end, where no element is in the way
-            : { label: { x: fedRight ? x0 : x1, y: by + 92 }, anchor: fedRight ? "start" as const : "end" as const }), ...slide,
+          sub, ...(stacked(b) ? { label: { x: fedRight ? x0 - 18 : x1 + 18, y: by + (fedRight ? -18 : 14) }, anchor: fedRight ? "end" as const : "start" as const } // beside its end, where no element is in the way
+            : spot !== null ? { label: { x: spot, y: by + 24 }, anchor: "middle" as const } : { label: { x: fedRight ? x0 : x1, y: by + 92 }, anchor: fedRight ? "start" as const : "end" as const }), ...slide,
           ticks: Array.from({ length: Math.floor(n / step + 1e-6) + 1 }, (_, i) => ({ x: (way > 0 ? x0 : x1) + (way * boomPx * i * step) / n, y: by })),
         });
         break;
       }
       case "element": {
-        const n = rail.length, tail = propText(b, "bend") === "none" ? 0 : v(b, "bendLength"), hollow = propText(b, "folded") === "true" ? { hollow: true } : {};
+        const n = rail.length, tail = propText(b, "bend") === "none" ? 0 : v(b, "bendLength"), two = isFolded(b, p), hollow = two ? { hollow: true } : {}, thick = two ? 16 : 12, also = two ? ", folded" : "";
         if (up?.type === "boom" && host) {
           const mates = inner.filter((q) => q.type === "element" && q.mount?.on === up.id).sort((q, r) => (c.along[q.id] ?? 0) - (c.along[r.id] ?? 0));
           const pxPerM = boomPx / host.length, way = { forward: 1, back: -1 }[propText(b, "bend")] ?? 0, span = (q: Block) => c.rails[q.id].length - (["forward", "back"].includes(propText(q, "bend")) ? 2 * v(q, "bendLength") : 0);
@@ -411,14 +419,14 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
           const level = !isUpright(b), [fx, fy] = c.rails[up.id].points.slice(-1)[0].map((q, j) => (q - c.rails[up.id].points[0][j]) * ahead), [ex, ey] = [last[0] - base[0], last[1] - base[1]];
           const starts = fx * ey - fy * ex > 0, far = level ? { x: deep.x * size, y: deep.y * size } : { x: 0, y: -HALF * size }, s = level && !starts ? -1 : 1; // whether the element starts at its near end
           const tips = [{ x: x - far.x * s, y: y0 - far.y * s }, { x: x + far.x * s, y: y0 + far.y * s }], tail1 = (q: Pt) => (way ? [{ x: q.x + out, y: q.y }] : []);
-          put({ block: b.id, kind: "metal", ...hollow, pts: [...tail1(tips[0]), ...tips, ...tail1(tips[1])], length: n, width: 12, ...(level ? { near: starts ? "start" as const : "end" as const } : {}), title: name(b), sub: `${o.show(n)}, at ${o.show(d)}`, label: clear({ x: x + far.x, y: y0 + far.y - 24 }), anchor: "middle", on: up.id, at: { x, y: y0 } });
+          put({ block: b.id, kind: "metal", ...hollow, pts: [...tail1(tips[0]), ...tips, ...tail1(tips[1])], length: n, width: thick, ...(level ? { near: starts ? "start" as const : "end" as const } : {}), title: name(b), sub: `${o.show(n)}, at ${o.show(d)}${also}`, label: clear({ x: x + far.x, y: y0 + far.y - 24 }), anchor: "middle", on: up.id, at: { x, y: y0 } });
         } else if (isUpright(b)) {
           const rod = p.blocks.some((q) => q.type === "gamma" && q.mount?.on === b.id); // it has its name on the right
-          put({ block: b.id, kind: "metal", ...hollow, pts: [{ x: at.x, y: y(base[2]) - 8 }, { x: at.x, y: y(last[2]) }], steps: stepsOf(base, last, n), length: n, width: 12, title: name(b), sub: o.show(n), label: { x: at.x + (rod ? -16 : 16), y: (y(base[2]) + y(last[2])) / 2 }, anchor: rod ? "end" : "start", ...slide });
+          put({ block: b.id, kind: "metal", ...hollow, pts: [{ x: at.x, y: y(base[2]) - 8 }, { x: at.x, y: y(last[2]) }], steps: stepsOf(base, last, n), length: n, width: thick, title: name(b), sub: `${o.show(n)}${also}`, label: { x: at.x + (rod ? -16 : 16), y: (y(base[2]) + y(last[2])) / 2 }, anchor: rod ? "end" : "start", ...slide });
         } else {
           const all = fanned(b), k = Math.max(0, all.indexOf(b)), mid = { x: at.x, y: at.y + 42 * k }, hang = { down: 26, up: -26 }[propText(b, "bend")] ?? 0;
           const drop = v(b, "droop"), half = Math.max(50, (170 * n) / c.rails[all[0]?.id ?? b.id].length), dx = half * Math.cos(drop), dy = Math.min(half * Math.sin(drop), ground - mid.y - 12);
-          put({ block: b.id, kind: "metal", ...hollow, pts: [...(hang ? [{ x: mid.x - dx, y: mid.y + dy + hang }] : []), { x: mid.x - dx, y: mid.y + dy }, mid, { x: mid.x + dx, y: mid.y + dy }, ...(hang ? [{ x: mid.x + dx, y: mid.y + dy + hang }] : [])], length: n, width: hollow.hollow ? 10 : 8, title: name(b), sub: o.show(n), label: { x: at.x, y: at.y - 30 - 30 * (all.length - 1 - k) }, anchor: "middle", ...slide, ...(host ? { at: mid } : {}) });
+          put({ block: b.id, kind: "metal", ...hollow, pts: [...(hang ? [{ x: mid.x - dx, y: mid.y + dy + hang }] : []), { x: mid.x - dx, y: mid.y + dy }, mid, { x: mid.x + dx, y: mid.y + dy }, ...(hang ? [{ x: mid.x + dx, y: mid.y + dy + hang }] : [])], length: n, width: two ? 16 : 8, title: name(b), sub: `${o.show(n)}${also}`, label: { x: at.x, y: at.y - 30 - 30 * (all.length - 1 - k) }, anchor: "middle", ...slide, ...(host ? { at: mid } : {}) });
         }
         break;
       }
@@ -515,11 +523,16 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
           const f = pointOf(host, c.values[`${b.id}.feed`] ?? host.length / 2);
           const half = PAIR.gap / 2; // beside the conductor, clear of the handle that it is dragged by
           if (upright) pin(t.ref, { x: f.x - 18, y: f.y - half * side, dx: -1, dy: 0 }, { text: t.spec.short, x: f.x - 9, y: f.y - half * side + (side > 0 ? -14 : 22), anchor: "end" }); // above and below the connector, clear of the lines
-          else pin(t.ref, { x: f.x + half * side, y: f.y + 21, dx: 0, dy: 1 }, tag(f.x + half * side, f.y + 21));
+          else {
+            // The name is beside the connector, or below an arm that slopes down there, unless the lines of another element pass at that place.
+            const x = f.x + half * side, tip = side < 0 === a.x < z.x ? a : z, reach = Math.min(1, (half + 48) / Math.max(1, Math.abs(tip.x - f.x))), low = bars.some((q) => q !== host && q.on === host.on && !!q.at && !!host.at && q.at.y > host.at.y + 1);
+            pin(t.ref, { x, y: f.y + 21, dx: 0, dy: 1 }, tag(x, low ? f.y + 21 : Math.max(f.y + 21, f.y + (tip.y - f.y) * reach + 13)));
+          }
         }
       } else {
         const first = ["base", "end1", "near"].includes(id), q = first ? a : z, base = id === "base", tag = base ? { text: t.spec.short, x: q.x - 12, y: q.y + 12, anchor: "end" as const } : undefined;
-        if (isLoop(b)) pin(t.ref, { x: q.x, y: q.y + 8, dx: 0, dy: 1 }, { text: t.spec.short, x: q.x + 12 * (first === a.x < z.x ? -1 : 1), y: q.y + 13, anchor: first === a.x < z.x ? "end" : "start" });
+        const next = first ? host.pts[1] : host.pts[host.pts.length - 2]; // a name goes above a wire that leads down
+        if (isLoop(b)) pin(t.ref, { x: q.x, y: q.y + 8, dx: 0, dy: 1 }, { text: t.spec.short, x: q.x + 12 * (first === a.x < z.x ? -1 : 1), y: q.y + (next.y > q.y + 4 ? -2 : 13), anchor: first === a.x < z.x ? "end" : "start" });
         else if (base) pin(t.ref, { x: q.x, y: q.y + 5, dx: 0, dy: 1 }, tag);
         else pin(t.ref, { x: q.x, y: q.y + (upright ? 0 : 9), dx: upright ? -1 : 0, dy: upright ? 0 : 1 });
       }

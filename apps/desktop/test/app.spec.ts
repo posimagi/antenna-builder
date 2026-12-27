@@ -169,7 +169,7 @@ test("the detail of the calculation can be changed, for everything and for one p
   await settled(page);
   await page.getByRole("button", { name: "Calculation detail", exact: true }).click();
   await expect.poll(said).toBe(30);
-  await expect(box).toContainText("With a number of their own: Dipole");
+  await expect(box).toContainText("Parts with their own number of segments: Dipole.");
 });
 
 test("the About window has the license, the disclaimer, and the update settings", async ({ app, page }) => {
@@ -853,7 +853,7 @@ test("wires bend, close into loops, and connect to what they meet", async ({ pag
 
   await side.getByLabel("Feedpoint").selectOption({ label: "Along the wire" }); // the balun is still at its start
   await side.getByLabel("Far end", { exact: true }).selectOption({ label: "Nothing (free end)" });
-  await side.getByLabel("Far end", { exact: true }).selectOption({ label: "Its start (closed loop)" });
+  await side.getByLabel("Far end", { exact: true }).selectOption({ label: "Its start (loop)" });
   await expect(side.getByLabel("At the start")).toHaveValue("true");
 
   await open(page, "T vertical");
@@ -1006,7 +1006,7 @@ test("the ground is a chip with its loss, chosen from a list that explains itsel
   await open(page, "Dipole");
   await settled(page);
   const chip = groundChip(page), list = page.locator("#ground-list");
-  await expect(chip).toHaveText(/^Average soil \d+% lost ▾$/); await expect(chip).toHaveAttribute("title", /of the radio's power warms it at 14\.\d+ MHz/);
+  await expect(chip).toHaveText(/^Average soil \d+% lost ▾$/); await expect(chip).toHaveAttribute("title", /It absorbs \d+% of the radio's power at 14\.\d+ MHz/);
   await expect(chip).toHaveAccessibleName(/^Ground: Average soil \d+% lost$/);
   const lines = await chip.evaluate((b) => { // the name and the loss stand on one line of text
     const bottom = (n: Node) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); }, small = b.querySelector("small")!, base = (el: Element) => { const m = document.createElement("span"); m.style.cssText = "display:inline-block;width:0;height:0"; el.append(m); const y = m.getBoundingClientRect().bottom; m.remove(); return y; };
@@ -1077,7 +1077,7 @@ test.describe("on the first launch", () => {
     await expect(menu(page)).toContainText(/NEC-5 x\d+ is on this computer/);
     await shot(page, "engine-found");
     await app.evaluate(({ dialog }) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: ["C:\\Windows\\System32\\where.exe"] })) as never; });
-    await menu(page).getByRole("button", { name: "Choose the program file" }).click();
+    await menu(page).getByRole("button", { name: "click here to connect it" }).click();
     await expect(menu(page)).toContainText("where.exe wasn't added.");
     expect((await page.evaluate(() => window.app.settings())).engines).toEqual([]);
     await page.keyboard.press("Escape");
@@ -1134,10 +1134,10 @@ test.describe("on the first launch", () => {
   test("a failed download says what is wrong, and leaves nothing behind", async ({ app, page, folder }) => {
     await app.evaluate(({ net }) => { net.fetch = (async () => { throw new Error("net::ERR_INTERNET_DISCONNECTED"); }) as never; });
     await selector(page).click(); await shot(page, "engine-offer");
-    await menu(page).getByRole("button", { name: "Install NEC-2" }).click();
+    await menu(page).getByRole("button", { name: "Click here to download" }).click();
     await expect(menu(page)).toContainText("NEC-2 couldn't be fetched. Check the internet connection, and try again.");
     await app.evaluate(({ net }) => { net.fetch = (async () => new Response("something else")) as never; });
-    await menu(page).getByRole("button", { name: "Install NEC-2" }).click();
+    await menu(page).getByRole("button", { name: "Click here to download" }).click();
     await expect(menu(page)).toContainText("so it wasn't installed");
     await shot(page, "nec2-refused");
     expect(await readdir(join(folder, "data", "engines")).catch(() => [])).toEqual([]);

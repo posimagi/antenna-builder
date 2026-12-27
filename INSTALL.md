@@ -34,8 +34,8 @@ The first start also downloads Electron, which is about 120 MB. After that, `npm
 The app needs an engine for the calculation. An arrow points to the engine selector at the top right.
 
 - **NEC-2** is free. Choose "Install NEC-2", and the app fetches it. It has been tried on Windows and Linux.
-- **NEC-5** has to be licensed from Lawrence Livermore National Laboratory. Choose the program file, which is usually called `NEC5CL_x13.exe`. It has only been tried on
-  Windows.
+- **NEC-5** has to be bought from Lawrence Livermore National Laboratory. Open the engine selector, choose "click here to connect it", and then the program file, which is
+  usually called `NEC5CL_x13.exe`. It has only been tried on Windows.
 
 ## Getting a newer version
 

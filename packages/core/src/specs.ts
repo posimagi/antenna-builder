@@ -98,6 +98,8 @@ export const fedEnd = (b: Block, p: Project): "start" | "end" | null =>
   b.fed !== true || !endFed(b) || isMatched(b, p) ? null : /^(end|top|far|end2|100([.,]0*)? ?%)$/i.test(feedPlace(b).trim()) ? "end" : "start";
 /** Whether a feedpoint splits it somewhere along its length. */
 const isSplit = (b: Block, p: Project) => b.fed === true && !endFed(b) && !isMatched(b, p);
+/** An element with a second conductor beside it, joined to it at both ends. */
+export const isFolded = (b: Block, p: Project) => b.type === "element" && b.folded === true && isSplit(b, p);
 
 const MATERIAL: PropSpec = {
   key: "material", label: "Material", kind: "choice", default: "copper",
@@ -123,9 +125,9 @@ const metalProps = (diameter: string): PropSpec[] => [
 const COIL = (inductance: string, min: number): PropSpec[] => [
   { key: "setBy", label: "Coil defined by", kind: "choice", default: "inductance", choices: [["inductance", "Inductance"], ["size", "Turns and size"]], when: hasCoil },
   { key: "inductance", label: "Inductance", kind: "inductance", default: inductance, min, when: hasCoil },
-  { key: "turns", label: "Turns", kind: "number", default: "10", min: 1, max: 10000, when: coilBySize },
+  { key: "turns", label: "Turns", kind: "number", default: "10", min: 1, max: 10000, when: coilBySize, help: "Can be a fraction, such as 18.5." },
   { key: "coilDiameter", label: "Coil diameter", kind: "length", default: "50 mm", min: 1e-4, max: 5, when: coilBySize, help: "From the center of the wire on one side to that on the other." },
-  { key: "coilLength", label: "Coil length", kind: "length", default: "35 mm", min: 1e-4, max: 20, when: coilBySize, help: "From the first turn to the last." },
+  { key: "coilLength", label: "Coil length", kind: "length", default: "35 mm", min: 1e-4, max: 20, when: coilBySize, help: "The number of turns times the distance between the centers of two neighboring turns." },
   { key: "coilWire", label: "Coil wire", kind: "length", default: "#14", min: 1e-6, max: 0.1, when: coilBySize, help: "A wire gauge such as #14, or a diameter such as 2 mm." },
   { key: "q", label: "Coil Q", kind: "number", default: "200", min: 1, max: 5000, when: hasCoil },
 ];

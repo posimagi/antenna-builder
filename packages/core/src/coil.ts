@@ -6,7 +6,7 @@ export interface CoilSize {
   turns: number;
   /** From the center of the wire on one side to that on the other. */
   diameter: number;
-  /** From the first turn to the last, so turns times the distance between two of them. */
+  /** Turns times the distance between the centers of two neighboring ones. */
   length: number;
   wire: number;
 }
