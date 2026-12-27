@@ -1,7 +1,7 @@
 // Adding a part the way a person would: it lands somewhere sensible, at a workable size, connected to the obvious thing.
 
 import {
-  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, dist, evaluate, fedEnd, FEET, FormulaError, frontOf, INCH, isLoop, isPost, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, newHeight, onlyRadials, plugOf, pointAt,
+  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, dist, evaluate, facing, fedEnd, FEET, FormulaError, frontOf, INCH, isLoop, isPost, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, newHeight, onlyRadials, plugOf, pointAt,
   type Project, propText, removeBlock, setByOf, shareOf, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock, usualCoax, type Vec3,
 } from "@app/core";
 import { bandOf, designMHz, groundOf, middleOf } from "./catalog.ts";
@@ -44,8 +44,12 @@ export const partOf = (id: PartId) => PARTS.find((p) => p.id === id)!;
 export interface AddOptions {
   /** Dropped on this rail, at this place. */
   target?: { on: string; at: string };
+  /** Dropped on the ground between these two, or beside one of them. */
+  between?: Between;
   units?: UnitSystem;
 }
+/** What stands on the ground to the left and to the right of a place in the drawing. */
+export interface Between { left?: string; right?: string }
 
 const supports = (p: Project) => p.blocks.filter((b) => isPost(b.type));
 /** The things that a wire is tied to. */
@@ -55,12 +59,16 @@ function onSupport(p: Project, upright = false): Mount[] {
   const free = supports(p).filter((b) => !p.blocks.some((x) => x.mount?.on === b.id)), tied = new Set(p.blocks.flatMap(tiedTo)), bare = free.find((b) => !tied.has(b.id));
   return bare ? [{ on: bare.id, at: "top" }] : free[0] && !upright ? [{ on: free[0].id, at: "75%" }] : [];
 }
-/** Places on the ground: in the middle if nothing stands there, and then north of everything that does. Verticals are far enough apart for their radials. */
-function onGround(p: Project, c: ReturnType<typeof compile>, lam: number, units?: UnitSystem): Mount[] {
-  const there = p.blocks.filter((b) => (isPost(b.type) || (b.type === "element" && isUpright(b))) && c.places[b.id]).map((b) => c.places[b.id][0]);
-  const at = (north: number, west = 0): Mount => ({ on: "ground", offset: [size(north, units), size(west, units), size(0, units)] });
-  const far = Math.max(...there), near = Math.min(...there);
-  return there.length ? [at(far + lam / 2), at(near - lam / 2), at(far, lam / 2), at(far, -lam / 2)] : [{ on: "ground" }, at(lam / 2)];
+/**
+ * Places on the ground: in the middle if nothing stands there, and then beyond everything that does, to the right in the drawing. Something dropped
+ * farther left goes there. Verticals are far enough apart for their radials.
+ */
+function onGround(p: Project, c: ReturnType<typeof compile>, lam: number, { units, between }: AddOptions): Mount[] {
+  const [n, w] = facing(p, c), ahead = (q: readonly number[]) => q[0] * n + q[1] * w, there = p.blocks.filter((b) => (isPost(b.type) || (b.type === "element" && isUpright(b))) && c.places[b.id]).map((b) => ahead(c.places[b.id]));
+  const place = (north: number, west: number): Mount => ({ on: "ground", offset: [size(north, units), size(west, units), size(0, units)] }), at = (along: number, across = 0) => place(n * along - w * across, w * along + n * across);
+  const far = Math.max(...there), near = Math.min(...there), [l, r] = [between?.left, between?.right].map((id) => (id === undefined ? undefined : c.places[id]));
+  const dropped = l && r ? [place((l[0] + r[0]) / 2, (l[1] + r[1]) / 2)] : r ? [at(ahead(r) - lam / 2)] : [];
+  return there.length ? [...dropped, at(far + lam / 2), at(near - lam / 2), at(far, lam / 2), at(far, -lam / 2)] : [{ on: "ground" }, at(lam / 2)];
 }
 /** Where a wire from this place can run: down to a safe height, and to any side. A dipole on the same mast runs toward 90° and 270°. Without a place yet, it gets one on a new mast. */
 function sloping(p: Project, c: ReturnType<typeof compile>, from: Mount | undefined, length: number): Partial<NewBlock>[] {
@@ -150,7 +158,7 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
 
   switch (part) {
     case "mast": case "tree": case "building": case "anchor": {
-      return put({ type: part, height: part === "mast" || part === "tree" ? newHeight(o.units) : feet ? "20 ft" : "6 m", mount: onGround(p, c, lam, o.units)[0] });
+      return put({ type: part, height: part === "mast" || part === "tree" ? newHeight(o.units) : feet ? "20 ft" : "6 m", mount: onGround(p, c, lam, o)[0] });
     }
     case "boom": {
       const free = supports(p).find((b) => !p.blocks.some((x) => x.mount?.on === b.id));
@@ -182,7 +190,7 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
     case "vertical": {
       // Radials that are there already are meant for it.
       const ring = p.blocks.find((b) => b.type === "radials" && !isWired(p, `${b.id}.hub`) && !b.mount?.bonded && (b.mount?.on === "ground" || supports(p).some((s) => s.id === b.mount?.on)));
-      const places = target && targetBlock?.type !== "wire" ? [target] : [...(ring?.mount ? [ring.mount] : []), ...onSupport(p, true), ...onGround(p, c, lam, o.units)];
+      const places = target && targetBlock?.type !== "wire" ? [target] : [...(ring?.mount ? [ring.mount] : []), ...onSupport(p, true), ...onGround(p, c, lam, o)];
       const r = addClear(p, places.map((mount) => ({
         type: "element", ...(targetBlock?.type === "boom" ? { length: L(0.47), feed: "center" } : { length: L(0.24), feed: "base" }), fed: true, orientation: "upright", diameter: thick(small ? "3 mm" : "25 mm"), material: "aluminum", mount,
       })));
@@ -203,7 +211,7 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
         type: "radials", count: high ? "4" : "16", length: L(0.24), placement: first ? propText(first, "placement") : high ? "raised" : "buried", ...(first?.droop ? { droop: first.droop } : {}), diameter: thick("#14"),
         ...(feet && !high && !(first && propText(first, "placement") !== "buried") ? { depth: IN_INCHES["50 mm"] } : {}),
       };
-      return wired(addClear(p, (base ? [{ on: base.id, at: "base" }] : [{ on: "ground" }, ...onGround(p, c, lam, o.units)]).map((mount) => ({ ...it, mount }))));
+      return wired(addClear(p, (base ? [{ on: base.id, at: "base" }] : [{ on: "ground" }, ...onGround(p, c, lam, o)]).map((mount) => ({ ...it, mount }))));
     }
     case "counterpoise": {
       const wires = p.blocks.filter((b) => b.type === "wire" && c.rails[b.id]), waits = (b: Block, end: string) => p.wires.some((l) => l.includes(`${b.id}.${end}`) && l.some((t) => t.endsWith(".antenna.pin") && !isWired(p, t.replace(/pin$/, "shield"))));
@@ -328,9 +336,10 @@ export function duplicatePart(p: Project, id: string, units?: UnitSystem): { pro
   if (!rest.mount) return addBlock(p, copy);
   if (rest.mount.on === "ground") {
     const [x, y] = c.places[id] ?? [0, 0], step = lam / (rest.type === "element" ? 4 : 2), up = rest.mount.offset?.[2] ?? size(0, units);
-    let north = x + step;
-    while (p.blocks.some((b) => b.mount?.on === "ground" && c.places[b.id] && Math.hypot(c.places[b.id][0] - north, c.places[b.id][1] - y) < 0.1)) north += step;
-    return addBlock(p, { ...copy, mount: { ...rest.mount, offset: [size(north, units), toInput(y, "length", units), up] } });
+    const [n, w] = facing(p, c); // to the right in the drawing
+    let k = 1;
+    while (p.blocks.some((b) => b.mount?.on === "ground" && c.places[b.id] && Math.hypot(c.places[b.id][0] - x - k * step * n, c.places[b.id][1] - y - k * step * w) < 0.1)) k++;
+    return addBlock(p, { ...copy, mount: { ...rest.mount, offset: [n ? size(x + k * step * n, units) : toInput(x, "length", units), w ? size(y + k * step * w, units) : toInput(y, "length", units), up] } });
   }
   if (!on) return addBlock(p, copy);
   if (rest.type === "element" && rest.fed === true && !isUpright(rest as Block) && on.type !== "boom") { // a fan: same height, another direction

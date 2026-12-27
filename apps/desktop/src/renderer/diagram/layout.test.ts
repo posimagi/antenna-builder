@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areasOf, canConnect, compile, connect, emptyProject, followFeed, format, parseProject, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
+import { areasOf, canConnect, compile, connect, emptyProject, facing, followFeed, format, parseProject, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
 import { addPart, design, DESIGNS, designMHz, groundOf, PARTS, removePart, STARTERS } from "@app/parts";
 import { along, curve, layout, PAIR, project as nearest, type Scene, sideways, trace } from "./layout.ts";
 
@@ -15,6 +15,7 @@ function sound(p: Project, s: Scene) {
     expect(q.x).toBeGreaterThanOrEqual(-1); expect(q.x).toBeLessThanOrEqual(s.width + 1);
     expect(q.y).toBeGreaterThanOrEqual(-1); expect(q.y).toBeLessThanOrEqual(s.height + 1);
   }
+  expect(s.way.y).toBeLessThan(s.ground); expect(s.way.x).toBeLessThanOrEqual(s.width - 13); expect(s.way.x).toBeGreaterThan(60);
   for (const { tag } of s.pins) if (tag) { const w = 5.6 * tag.text.length, l = tag.anchor === "end" ? tag.x - w : tag.x; expect(l, tag.text).toBeGreaterThan(0); expect(l + w, tag.text).toBeLessThan(s.width); }
   expect(s.lines.reduce((n, l) => n + (l.look === "wire" ? 1 : 2), 0)).toBe(p.wires.length); // a cable stands for two lines
   expect(new Set(s.pins.map((q) => q.ref)).size).toBe(s.pins.length);
@@ -42,6 +43,77 @@ function stack(n: number, how: "boom" | "yagi" | "mast", orientation: "across" |
   return parseProject(`format: 2\nname: Stack\nbands: [2m]\nparts:\n${[...parts, "coax: {type: feedline, length: 10 m}", "radio: {type: radio}"].map((x) => `  ${x}`).join("\n")}\nconnections:\n${[...lines, "coax.radio to radio.antenna"].map((x) => `  - ${x}`).join("\n")}\n`);
 }
 /** The points of a path made of straight lines and curves. */
+describe("left and right", () => {
+  const made = (id: string, bands = ["20m"]) => design(DESIGNS.find((d) => d.id === id)!, bands), of = (s: Scene, id: string) => s.bars.find((b) => b.block === id)!.pts[0].x;
+  const put = (p: Project, id: string, north: number, west = 0) => updateBlock(p, id, { mount: { on: "ground", offset: [`${north} m`, `${west} m`, "0 m"] } });
+  const heads = (p: Project, heading: number) => updateBlock(p, p.blocks.find((b) => b.type === "boom")!.id, { heading: `${heading} deg` });
+  it("shows a dipole or a wire in its full length, and says which way that is", () => {
+    const way = (id: string) => scene(made(id)).way.text;
+    for (const id of ["dipole", "inverted-v", "folded", "off-center", "doublet", "fan"]) expect(way(id), id).toBe("East →"); // broadside to the north
+    for (const id of ["yagi", "gamma-yagi", "hairpin-yagi", "moxon", "efhw", "delta", "vertical", "ground-plane"]) expect(way(id), id).toBe("North →");
+    const p = made("dipole"), el = p.blocks.find((b) => b.type === "element")!, turned = (deg: number) => updateBlock(p, el.id, { mount: { ...el.mount!, turn: `${deg} deg` } });
+    expect([90, 180, 270, 45, 35].map((d) => scene(turned(d)).way.text)).toEqual(["South →", "West →", "North →", "Southeast →", "Toward 125° →"]);
+    for (const d of DESIGNS) { // what is drawn on the right is on that side
+      const q = made(d.id), c = compile(q, { ground: groundOf(q), designMHz: designMHz(q) }), s = scene(q), [n, w] = facing(q, c, s.fronts);
+      for (const b of s.bars) { const of = q.blocks.find((x) => x.id === b.block)!, r = c.rails[b.block]?.points ?? [[0, 0, 0]], to = (r.at(-1)![0] - r[0][0]) * n + (r.at(-1)![1] - r[0][1]) * w, px = b.pts.at(-1)!.x - b.pts[0].x;
+        if ((of.type === "wire" || (of.type === "element" && !b.near)) && Math.abs(to) > 0.1 && Math.abs(px) > 1) expect(Math.sign(px), `${d.id}: ${b.block}`).toBe(Math.sign(to)); }
+    }
+  });
+  it("shows the side on which a support stands, whatever the distance", () => {
+    for (const d of DESIGNS) for (const part of ["mast", "tree", "building", "anchor"] as const) {
+      const { project, id } = addPart(made(d.id), part), own = project.blocks.filter((b) => b.id !== id && b.mount?.on === "ground" && b.type !== "radials").map((b) => b.id);
+      for (const far of [-60, -9, -0.2, 0.2, 9, 60]) for (const [north, west] of [[far, 0], [0, far]]) {
+        const p = put(project, id, north, west), s = scene(p), c = compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), [n, w] = facing(p, c, s.fronts);
+        for (const o of own) {
+          const by = [north - c.places[o][0], west - c.places[o][1]], ahead = by[0] * n + by[1] * w, away = by[1] * n - by[0] * w;
+          expect(Math.sign(of(s, id) - of(s, o)), `${d.id}: ${part} at ${north}, ${west} m and ${o}`).toBe(Math.sign(Math.abs(ahead) > 1e-6 ? ahead : away));
+        }
+      }
+    }
+  });
+  it("says how far in front of the drawing or behind it a support is", () => {
+    const { project, id } = addPart(made("dipole"), "building"), sub = (north: number, west: number) => scene(put(project, id, north, west)).bars.find((b) => b.block === id)!.sub.replace(/^[^,]*,? ?/, "");
+    expect([sub(5, 0), sub(-5, 0), sub(0, 8), sub(0, -8), sub(-0.5, 8)]).toEqual(["5.00 m to the north", "5.00 m to the south", "", "", "50.0 cm to the south"].map((t) => t.replace("50.0 cm", format(0.5, "length"))));
+    const beam = addPart(made("yagi"), "anchor"); expect(scene(put(beam.project, beam.id, 12, 0)).bars.find((b) => b.block === beam.id)!.sub).not.toContain("to the"); expect(scene(put(beam.project, beam.id, 12, 4)).bars.find((b) => b.block === beam.id)!.sub).toMatch(/, 4\.00 m to the west$/);
+  });
+  it("shows the front of a beam on the right, and says where that is", () => {
+    const { project, id } = addPart(made("yagi"), "building"), side = (p: Project) => { const s = scene(p); sound(p, s); return [s.way.text, Math.sign(of(s, id) - of(s, "mast")), Math.sign(s.bars.find((b) => b.block === "boom")!.pts.at(-1)!.x - s.bars.find((b) => b.block === "boom")!.pts[0].x)]; };
+    const north = put(project, id, 12), east = put(project, id, 0.5, -12);
+    expect(side(north)).toEqual(["North →", 1, 1]); expect(side(heads(north, 180))).toEqual(["South →", -1, 1]); expect(side(heads(east, 90))).toEqual(["East →", 1, 1]);
+    expect(side(heads(east, 270))).toEqual(["West →", -1, 1]); expect(side(heads(east, 45))[0]).toBe("Northeast →"); expect(side(heads(north, 30))).toEqual(["Toward 30° →", 1, 1]); expect(side(heads(north, 359.9))[0]).toBe("North →");
+  });
+  it("shows wires on the side to which they run", () => {
+    const base = parseProject("format: 2\nbands: [20m]\nparts:\n  mast: {type: mast, on: ground, height: 12 m}\n"), wire = (heading: number, slope = 45) => `{type: wire, from: mast at top, length: 9 m, slope: ${slope} deg, heading: ${heading} deg}`;
+    const ends = (...all: number[]) => { const p = parseProject(`format: 2\nbands: [20m]\nparts:\n  mast: {type: mast, on: ground, height: 12 m}\n${all.map((h, i) => `  w${i}: ${wire(h)}`).join("\n")}\n`), s = scene(p); sound(p, s); return { way: s.way.text, at: all.map((_, i) => Math.round(s.bars.find((b) => b.block === `w${i}`)!.pts.at(-1)!.x - of(s, "mast"))) }; };
+    expect(base.blocks).toHaveLength(1);
+    expect(ends(0).at[0]).toBeGreaterThan(200); expect(ends(180).at[0]).toBeLessThan(-200); expect(ends(0, 180).at.map(Math.sign)).toEqual([1, -1]); expect(ends(180, 0).at.map(Math.sign)).toEqual([-1, 1]);
+    expect(ends(90)).toMatchObject({ way: "East →" }); expect(ends(90).at[0]).toBeGreaterThan(200); expect(ends(270).at[0]).toBeLessThan(-200);
+    for (const all of [[0, 90, 180, 270], [45, 315, 0], [0, 0.5, 1]]) { const { way, at } = ends(...all), x = [...at].sort((a, b) => a - b); expect(way).toBe(all[0] === 45 ? "Northeast →" : "North →"); x.slice(1).forEach((q, i) => expect(q - x[i], `${all}`).toBeGreaterThan(30)); }
+  });
+  it("puts a counterpoise where it runs, and on the left if that is neither", () => {
+    for (const [heading, side] of [[180, -1], [0, 1], [90, -1], [270, -1]]) {
+      const p = made("efhw"), cp = p.blocks.find((b) => b.type === "counterpoise")!, q = updateBlock(p, cp.id, { heading: `${heading} deg` }), s = scene(q), bar = s.bars.find((b) => b.block === cp.id)!;
+      sound(q, s); expect(Math.sign(bar.pts.at(-1)!.x - bar.pts[0].x), `${heading}°`).toBe(side);
+    }
+  });
+  it("says so if a second dipole or beam points elsewhere", () => {
+    const sub = (p: Project, id: string) => scene(p).bars.find((b) => b.block === id)!.sub, dipole = made("dipole"), first = dipole.blocks.find((b) => b.type === "element")!;
+    const pair = addPart(dipole, "driven", { target: { on: "mast", at: "6 m" } }), turn = (deg: number) => updateBlock(pair.project, pair.id, { mount: { ...pair.project.blocks.find((b) => b.id === pair.id)!.mount!, turn: `${deg} deg` } });
+    for (const id of [first.id, pair.id]) expect(sub(turn(0), id)).not.toContain("toward");
+    expect(sub(turn(35), first.id)).not.toContain("toward"); expect(sub(turn(35), pair.id)).toMatch(/, broadside toward 35°$/); expect(sub(turn(270), pair.id)).toMatch(/, broadside toward 270°$/);
+    const two = addPart(made("yagi"), "boom", { target: { on: "mast", at: "8 m" } }), other = two.project.blocks.find((b) => b.id === two.id)!; expect(sub(two.project, two.id)).not.toContain("toward");
+    expect(sub(updateBlock(two.project, other.id, { heading: "120 deg" }), two.id)).toMatch(/, toward 120°$/);
+  });
+  it("puts a support where it is dropped", () => {
+    const p = made("delta"), c0 = compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), order = scene(p).posts.map((q) => q.block), north = (q: Project, id: string) => compile(q, { ground: groundOf(q), designMHz: designMHz(q) }).places[id][0];
+    expect(order).toEqual(["south", "apex", "north"]);
+    const at = (between: { left?: string; right?: string }) => { const r = addPart(p, "mast", { between }); return north(r.project, r.id); };
+    expect(at({ right: "south" })).toBeLessThan(c0.places.south[0]); expect(at({ left: "north" })).toBeGreaterThan(c0.places.north[0]);
+    expect(at({ left: "south", right: "apex" })).toBeCloseTo(c0.places.south[0] / 2, 1);
+    const beam = heads(made("yagi"), 180), left = addPart(beam, "mast", { between: { right: "mast" } }), right = addPart(beam, "mast"); // its front is to the south
+    expect(north(left.project, left.id)).toBeGreaterThan(5); expect(north(right.project, right.id)).toBeLessThan(-5);
+  });
+});
 describe("the shape of wires", () => {
   const made = (id: string, band: string) => design(DESIGNS.find((d) => d.id === id)!, [band]), wire = (s: Scene, id: string) => s.bars.find((b) => b.block === id)!;
   const tall = (pts: { y: number }[]) => Math.max(...pts.map((q) => q.y)) - Math.min(...pts.map((q) => q.y));
@@ -77,7 +149,7 @@ describe("the shape of wires", () => {
     expect(sideways(at([0, 0], [5, 0], [10, 0]), [100, null, 500])).toEqual([100, 300, 500]);
     expect(sideways(at([0, 0], [-5, 3], [10, 0]), [100, null, 500])).toEqual([100, -100, 500]); // no farther than 200 pixels
     expect(sideways(at([0, 0], [-6, 0], [6, 0]), [100, null, null]).map(Math.round)).toEqual([100, -50, 250]);
-    expect(sideways(at([0, 0], [0, 8]), [100, null])).toEqual([100, -50]); // west is on the left
+    expect(sideways(at([0, 0], [0, 8]), [100, null])).toEqual([100, 250]); // west is away from the viewer, like the far ends on a boom
     expect(sideways(at([0, 0], [0, 0]), [100, null])).toEqual([100, 140]); // a wire that hangs down is beside its mast
     expect(sideways(at([4, 0], [0, 0], [8, 0]), [null, null, null], 300).map(Math.round)).toEqual([300, 150, 450]);
   });

@@ -112,7 +112,7 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 .diagram.zoomed{cursor:grab}.diagram.zoomed:active{cursor:grabbing}
 .zoom{display:inline-flex;flex:none;margin:-4px 0}.zoom button{min-width:26px;padding:0 6px;font-size:12.5px;line-height:22px;border-radius:0;margin-left:-1px}.zoom button:first-child{border-radius:5px 0 0 5px;margin:0}.zoom button:last-child{border-radius:0 5px 5px 0}
 .diagram .hit{fill:none;stroke:transparent;pointer-events:stroke}circle.hit,rect.hit{fill:transparent!important;stroke:none!important;pointer-events:all!important}
-.soil{stroke:var(--soil);stroke-width:2}
+.soil{stroke:var(--soil);stroke-width:2}svg .way{fill:var(--muted);font-size:12px;font-weight:600}
 .bar{cursor:pointer;outline:none}.bar.slides,.chip{cursor:grab}
 .bar path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .bar.support .edge{stroke:var(--support)}.bar.support .core{stroke:var(--support-fill)}.bar.metal .edge{stroke:var(--metal)}.bar.metal .core{stroke:var(--panel)}

@@ -94,6 +94,9 @@ Every part has a `type`. Everything else can be left out and then has its usual 
 
 `north`, `west`, and `up` move it away from there, with negative values for south, east, and down. `turn` turns an element about its support.
 
+Distances along a horizontal element count from its left end in the drawing. On a mast, that is the west end if its broadside is to the north. On a boom, it is the end that
+is on the right when looking along the boom.
+
 Being held by something never connects a part electrically. Only `bonded` and the lines under `connections` do. `bonded` needs a conductor on both sides: a wire,
 an element, or a mast or boom with `metal: true`.
 

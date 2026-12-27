@@ -437,8 +437,9 @@ class Compiler {
           const base = sub(at, [0, 0, lift]);
           return rail([base, add(base, [0, 0, n])], UP, { base: 0, top: n, end1: 0, end2: n });
         }
-        // On a boom, at right angles to it, and `turn` rolls it about the boom. Elsewhere, `turn` is the broadside bearing.
-        const ahead = on?.type === "boom" ? parent!.axis : fromBearing(turn), up = on?.type === "boom" ? rotate(UP, ahead, turn) : UP, across = cross(up, ahead);
+        // On a boom, at right angles to it, and `turn` rolls it about the boom. It starts on the right of someone who looks along the boom, which is the near end in the
+        // drawing. Elsewhere, `turn` is the broadside bearing, and it starts on the left of someone who looks that way, which is the left end in the drawing.
+        const ahead = on?.type === "boom" ? parent!.axis : fromBearing(turn), up = on?.type === "boom" ? rotate(UP, ahead, turn) : UP, across = on?.type === "boom" ? cross(up, ahead) : cross(ahead, up);
         const droop = this.val(b, "droop"), tail = this.tail(b, n), half = n / 2 - tail;
         const way = { down: scale(up, -1), up, forward: ahead, back: scale(ahead, -1) }[propText(b, "bend")] ?? NOWHERE;
         const arm = (side: number): Vec3 => add(at, add(scale(across, side * half * Math.cos(droop)), [0, 0, -half * Math.sin(droop)]));
@@ -1469,6 +1470,31 @@ export function frontOf(p: Project, boom: string, along: Record<string, number>,
   const mean = (k: "d" | "n") => on.reduce((s, q) => s + q[k], 0) / (on.length || 1), d = mean("d"), n = mean("n");
   return on.reduce((s, q) => s + (q.d - d) * (q.n - n), 0) > 1e-9 ? -1 : 1;
 }
+
+/**
+ * What the drawing shows from the side, and the 3D view when it opens. `right` is what goes from left to right there, as a vector of length 1, north
+ * and west: the front of a beam, or the direction in which a dipole, a wire, or a pair of verticals runs, or else north. `through` is a point in that plane.
+ */
+export function sideView(p: Project, c: Pick<Compiled, "along" | "rails" | "places">, fronts: Record<string, 1 | -1> = {}): { right: [north: number, west: number]; through: Vec3 | null } {
+  const unit = (n: number, w: number, k = 1): [number, number] => { const far = Math.hypot(n, w) * k; return [clean(n / far), clean(w / far)]; }, apart = (a: Vec3, z: Vec3) => Math.hypot(z[0] - a[0], z[1] - a[1]);
+  const farthest = (all: Vec3[]) => { let best: [Vec3, Vec3] = [all[0], all[0]]; for (const a of all) for (const z of all) if (apart(a, z) > apart(...best) * (1 + 1e-9)) best = [a, z]; return best; };
+  /** For things without a front, the sense closer to north or to east. */
+  const either = ([a, z]: [Vec3, Vec3]) => { const [n, w] = [z[0] - a[0], z[1] - a[1]]; return unit(n, w, (Math.abs(n) >= Math.abs(w) * (1 - 1e-9) ? n : -w) < 0 ? -1 : 1); };
+  const boom = p.blocks.find((b) => b.type === "boom" && c.rails[b.id]), line = boom && c.rails[boom.id].points;
+  if (boom && line && apart(line[0], line[line.length - 1]) > 0) return { right: unit(line[line.length - 1][0] - line[0][0], line[line.length - 1][1] - line[0][1], fronts[boom.id] ?? frontOf(p, boom.id, c.along, c.rails)), through: line[0] };
+  const lines = p.blocks.flatMap((b) => {
+    const r = c.rails[b.id];
+    if (!r || !(b.type === "wire" || (b.type === "element" && !isUpright(b)))) return [];
+    const pair: [Vec3, Vec3] = b.type === "wire" ? farthest(r.points) : [r.points[0], r.points[r.points.length - 1]], far = apart(...pair);
+    return far > 0.1 * r.length ? [{ b, pair, far, fed: isDriven(b, p) || p.wires.some((w) => w.some((t) => t.startsWith(`${b.id}.`))) }] : [];
+  });
+  const main = lines.find((q) => q.fed) ?? lines.reduce<(typeof lines)[number] | undefined>((m, q) => (m && m.far >= q.far * (1 - 1e-6) ? m : q), undefined);
+  if (main) return { right: main.b.type === "wire" ? either(main.pair) : unit(main.pair[1][0] - main.pair[0][0], main.pair[1][1] - main.pair[0][1]), through: main.pair[0] };
+  const rods = p.blocks.flatMap((b) => (b.type === "element" && c.places[b.id] ? [c.places[b.id]] : [])), two = rods.length > 1 ? farthest(rods) : undefined;
+  return two && apart(...two) > 1e-6 ? { right: either(two), through: two[0] } : { right: [1, 0], through: rods[0] ?? null };
+}
+/** The direction to the right in the drawing, north and west. */
+export const facing = (...of: Parameters<typeof sideView>) => sideView(...of).right;
 
 /** Names people would use. Elements are named by where they sit: a reflector is behind the driven element, directors ahead. */
 export function blockNames(p: Project, along: Record<string, number> = {}, rails: Record<string, { length: number }> = {}): Record<string, string> {

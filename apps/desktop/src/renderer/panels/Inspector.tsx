@@ -71,7 +71,7 @@ function Field({ label, value, kind, help, computed, step, put, check, places, e
   return (
     <div className={`field${kind === "text" ? " roomy" : ""}`}>
       <label htmlFor={id} title={help}>{label}</label>
-      {places?.length ? <span className="combo">{input}<select aria-label={`Usual places for ${label.toLowerCase()}`} title="Usual places" value={places.includes(value) ? value : ""}
+      {places?.length ? <span className="combo">{input}<select aria-label={`Usual places for ${label.toLowerCase()}`} value={places.includes(value) ? value : ""}
         onChange={(e) => { if (apply(e.target.value)) setDraft(null); endGesture(); }}>{!places.includes(value) && <option value="" hidden />}{places.map((p) => <option key={p} value={p}>{placeName(p) ?? p}</option>)}</select></span> : input}
       {shows && !error && <span className="comes-to">= {shows}</span>}
       {error && <p id={`${id}h`} role="alert" className="wrong">{error}</p>}
@@ -79,11 +79,12 @@ function Field({ label, value, kind, help, computed, step, put, check, places, e
   );
 }
 
+/** For the mouse, its tooltip is on its name only. On the list itself, it would come back after a choice and cover what is below. */
 function Choice({ label, value, options, onPick, help }: { label: string; value: string; options: [string, string][]; onPick: (v: string) => void; help?: string }) {
   const id = useId();
   return (
     <div className="field"><label htmlFor={id} title={help}>{label}</label>
-      <select id={id} value={value} title={help} onChange={(e) => onPick(e.target.value)}>{!options.some(([v]) => v === value) && <option value={value}>{value || "–"}</option>}{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+      <select id={id} value={value} aria-description={help} onChange={(e) => onPick(e.target.value)}>{!options.some(([v]) => v === value) && <option value={value}>{value || "–"}</option>}{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
     </div>
   );
 }
@@ -177,7 +178,7 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
       {loop && <Choice label="At the start" value={String(m?.bonded === true)} options={[["false", "Open (feedpoint)"], ["true", "Joined"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
       {turns && <Field label={host!.type === "boom" ? "Rolled by" : "Broadside toward"} kind="angle" value={m?.turn ?? "0 deg"} put={(p, t) => change({ turn: t || undefined })(p)} check={bad} help={host!.type === "boom" ? "Turns it about the boom. 90° makes it vertical." : "Compass bearing: 0° is north, 90° is east."} />}
       {ground && (b.type === "element" ? ["North", "West", isUpright(b) ? "Height of base" : "Height"] : wire ? ["North", "West", "Height"] : ["North", "West"]).map((l, i) => (
-        <Field key={l} label={l} kind="length" value={m?.offset?.[i] ?? zero} put={(p, t) => offset(i, t)(p)} check={bad} />))}
+        <Field key={l} label={l} help={["How far north it is. Negative numbers are to the south.", "How far west it is. Negative numbers are to the east."][i]} kind="length" value={m?.offset?.[i] ?? zero} put={(p, t) => offset(i, t)(p)} check={bad} />))}
       {which === "mount" && host && place && <Computed label="Height" value={format(place[2], "length", units())} from="Above the ground, computed from what it is mounted on" />}
     </>
   );

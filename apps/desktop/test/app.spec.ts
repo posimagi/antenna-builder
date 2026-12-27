@@ -85,6 +85,20 @@ test("the 3D view starts with the antenna and its pattern, and can show the coor
   await expect(view.getByRole("table")).toHaveCount(0); expect(await apart(await picture(), both)).toBeLessThan(10); // seen from the same side as before
 });
 
+test("the drawing says which way is to the right, and shows supports on their own side", async ({ page }) => {
+  const way = page.locator(".diagram .way"), side = page.getByRole("region", { name: "Selected part" }), x = async (name: string) => (await page.locator(`.bar[data-block="${name}"]`).boundingBox())!.x;
+  await open(page, "Dipole"); await settled(page); await expect(way).toContainText("East →"); await expect(way.locator("title")).toHaveText("This direction is to the right in the drawing, and in the 3D view when it opens.");
+  await page.locator(".palette").getByRole("button", { name: "Building", exact: true }).click(); await expect(page.locator('.bar[data-block="building"]')).toBeVisible(); expect(await x("building")).toBeGreaterThan(await x("mast"));
+  await side.getByLabel("West", { exact: true }).fill("8 m"); await expect.poll(async () => (await x("building")) < (await x("mast"))).toBe(true);
+  await side.getByLabel("North", { exact: true }).fill("-5 m"); await expect(page.locator(".diagram")).toContainText("6.00 m, 5.00 m to the south"); await shot(page, "drawing-directions");
+});
+
+test("the direction in the drawing follows the front of a beam", async ({ page }) => {
+  const way = page.locator(".diagram .way"), side = page.getByRole("region", { name: "Selected part" });
+  await open(page, "Three-element Yagi"); await settled(page); await expect(way).toContainText("North →");
+  await page.locator('.bar[data-block="boom"]').focus(); await page.keyboard.press("Enter"); await side.getByLabel("Points toward", { exact: true }).fill("30"); await expect(way).toContainText("Toward 30° →");
+});
+
 test("the power adds up, in the drawing as well, and explanations are only in tooltips", async ({ page }) => {
   await open(page, "Dipole");
   await settled(page);
@@ -589,7 +603,8 @@ test("every setting of every part is on one line, in one column, with its explan
       pen.font = `${s.fontSize} ${s.fontFamily}`;
       const text = c instanceof HTMLSelectElement ? c.selectedOptions[0].text : c instanceof HTMLInputElement ? c.value : "";
       if (pen.measureText(text).width + (c instanceof HTMLSelectElement ? 30 : 16) > b.width) out.push(`${l.textContent} is cut off: ${text}`);
-      if (l.title !== c.title) out.push(`${l.textContent} has two explanations`);
+      if (l.title !== (c.matches("select") ? c.getAttribute("aria-description") ?? "" : c.title)) out.push(`${l.textContent} has two explanations`);
+      if (c.matches("select[title]")) out.push(`${l.textContent} shows its tooltip again after a choice`);
     }
     if (column.size > 1) out.push(`the values start at ${[...column].join(", ")}`);
     return [...out, ...[...el.querySelectorAll(".help")].filter((x) => x.textContent && !x.closest(".trim")).map((x) => `visible: ${x.textContent}`)];
@@ -619,6 +634,14 @@ test("the keyboard goes from a part to its settings and back, and Esc takes back
   // Explanations come up for the keyboard, and the mouse has its own.
   await side.getByLabel("Arms droop by").click(); await page.waitForTimeout(200); await expect(readable).toHaveCount(0);
   await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Tab"); await expect(readable).toHaveText("0° is straight. 45° makes an inverted V.");
+  // They go as soon as something is done, and don't come back with the focus after a list or another window was open.
+  const droop = side.getByLabel("Arms droop by"); await droop.press("Backspace"); await expect(readable).toHaveCount(0); await droop.press("Escape");
+  const list1 = side.locator("select[aria-description]").first(), about = (await list1.getAttribute("aria-description"))!, chosen = await list1.inputValue(), other = (await list1.locator("option").evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value))).find((v) => v !== chosen)!;
+  expect(await page.locator("select[title]").count(), "the mouse would get it back after a choice").toBe(0);
+  await length.focus(); await page.keyboard.press("Tab"); await list1.focus(); await expect(readable).toHaveText(about);
+  await list1.selectOption(other); await expect(readable).toHaveCount(0); await list1.selectOption(chosen); await expect(readable).toHaveCount(0);
+  await list1.evaluate((e) => { dispatchEvent(new Event("blur")); e.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); }); await page.waitForTimeout(100); await expect(readable).toHaveCount(0);
+  await length.focus(); await page.keyboard.press("End"); await list1.dispatchEvent("pointerdown"); await list1.focus(); await page.waitForTimeout(100); await expect(readable).toHaveCount(0);
   await expect(side.getByLabel("Arms droop by")).toHaveValue("0°"); await side.getByLabel("Arms droop by").fill("2.5 °"); await page.keyboard.press("Enter"); await expect(side.getByLabel("Arms droop by")).toHaveValue("2.5°");
 
   // The usual name turns faint where it can be typed over, and comes back when a name of one's own is deleted.

@@ -7,7 +7,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { Focus } from "@app/analysis";
 import type { Compiled, Vec3 } from "@app/core";
-import { format, frontOf } from "@app/core";
+import { facing, format } from "@app/core";
 import { standing } from "./posts.ts";
 import { groundOf } from "@app/parts";
 import { logRadius } from "./charts/scale.ts";
@@ -96,7 +96,7 @@ function fit(points: Vec3[], center: Vec3, from: THREE.Vector3, eye: THREE.Persp
   return { far, target: new THREE.Vector3(...center).addScaledVector(right, (r - l) / 2).addScaledVector(up, (u - top * far + low * far - d) / 2) };
 }
 
-/** `front` is the way the antenna points, and goes to the right at first, as in the drawing. `subject` is the middle of the conductors, and `small` the closest view of them. */
+/** `front` goes to the right at first, as in the drawing. `subject` is the middle of the conductors, and `small` the closest view of them. */
 function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] }: { center: Vec3; radius: number; subject: Vec3; small: number; outline: Vec3[]; opened: number; front: [number, number] }) {
   const { camera: view, gl, invalidate } = useThree(), eye = view as THREE.PerspectiveCamera, controls = useRef<OrbitControls | null>(null), fitted = useRef(0), last = useRef(-1), aimed = useRef(new THREE.Vector3()), [again, setAgain] = useState(0);
   const about = useRef(subject);
@@ -191,12 +191,7 @@ export function View3d({ hidden }: { hidden: boolean }) {
     return { center: mid, base, radius, subject: middle(own.lo, own.hi), small: Math.max(1e-6, half(own.lo, own.hi) / 50), outline: [...pts, ...room] };
   }, [pieces, posts, free]);
 
-  const front = useMemo((): [number, number] => {
-    const boom = project.blocks.find((b) => b.type === "boom" && c.rails[b.id]), pts = boom && c.rails[boom.id].points, z = pts?.[pts.length - 1];
-    if (!boom || !pts || !z) return [1, 0]; // north
-    const way = frontOf(project, boom.id, c.along, c.rails), x = (z[0] - pts[0][0]) * way, y = (z[1] - pts[0][1]) * way, n = Math.hypot(x, y);
-    return n ? [x / n, y / n] : [1, 0];
-  }, [project, c]);
+  const front = useMemo(() => facing(project, c), [project, c]);
 
   const groups = useMemo(() => {
     const out = new Map<string, Group>(), current = fresh ? focus?.currents : null, most = current ? Math.max(...current.amps) || 1 : 1;

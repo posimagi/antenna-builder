@@ -25,6 +25,9 @@ __pycache__/
 target/
 .vscode/
 
+# Notes for the owner of the project, kept on the development PC only
+docs/RELEASING.md
+
 # Local config with machine-specific engine paths
 *.local.json
 

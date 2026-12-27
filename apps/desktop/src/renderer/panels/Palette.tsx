@@ -32,7 +32,7 @@ export function Palette() {
                 if (!f?.moved) return; // the click event follows
                 const drop = dropZone.find?.(e.clientX, e.clientY, p.id);
                 dropZone.find?.(-1, -1, p.id);
-                if (drop) insertPart(p.id, drop.target);
+                if (drop) insertPart(p.id, drop.target, drop.between);
               }}
               onPointerCancel={() => { from.current = null; setGhost(null); }}
               onClick={() => { if (dragged.current) dragged.current = false; /* letting go of a drag also counts as a click */ else insertPart(p.id); }}>{p.label}</button>

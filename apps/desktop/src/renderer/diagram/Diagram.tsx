@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Loss, Side as SideReading } from "@app/analysis";
 import { areasOf, cableAt, canConnect, connect, endIds, format, isPost, isWired, mateOf, type Project, references, SPECS, terminalsAt, toInput, updateBlock } from "@app/core";
-import { addPart, duplicatePart, mountOn, type PartId, partOf, removePart } from "@app/parts";
+import { addPart, type Between, duplicatePart, mountOn, type PartId, partOf, removePart } from "@app/parts";
 import { someWatts } from "../charts/scale.ts";
 import { beginGesture, edit, endGesture, mostZoom, select, selectLine, units, useApp } from "../store.ts";
 import { BOX, brief, curve, type End, layout, PAIR, type Pin, type Plug, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
@@ -15,7 +15,8 @@ type Drag =
 const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
 export interface PartDrop { on: string; at: string }
 /** Lets the parts list ask what is under the pointer while a part is dragged over the diagram. */
-export const dropZone: { find: ((x: number, y: number, part: PartId) => { target: PartDrop | null } | null) | null } = { find: null };
+/** `between` is what stands to the left and to the right of that point, for a part that goes on the ground. */
+export const dropZone: { find: ((x: number, y: number, part: PartId) => { target: PartDrop | null; between: Between } | null) | null } = { find: null };
 
 /** A round step for sliding: about a hundredth of the length of what it slides on. */
 export const niceStep = (length: number, system: "metric" | "feet") => {
@@ -23,6 +24,8 @@ export const niceStep = (length: number, system: "metric" | "feet") => {
   const raw = length / 100, p = 10 ** Math.floor(Math.log10(raw));
   return raw / p >= 5 ? p * 5 : raw / p >= 2 ? p * 2 : p;
 };
+
+const ON_RIGHT = "This direction is to the right in the drawing, and in the 3D view when it opens.";
 
 const snap = (metres: number, length: number) => {
   const s = niceStep(length, units()), v = Math.min(length, Math.max(0, Math.round(metres / s) * s));
@@ -131,9 +134,9 @@ export function Diagram() {
       const r = svg.current?.getBoundingClientRect();
       if (!r || x < r.left || x > r.right || y < r.top || y > r.bottom) { setGlow(null); return null; }
       const accepts: readonly string[] = SPECS[partOf(part).type].mountsOn;
-      const target = railAt(at({ clientX: x, clientY: y }), accepts);
+      const p = at({ clientX: x, clientY: y }), target = railAt(p, accepts), left = scene.posts.filter((q) => q.x <= p.x).at(-1)?.block, right = scene.posts.find((q) => q.x > p.x)?.block;
       setGlow(target && target.on);
-      return { target };
+      return { target, between: { ...(left ? { left } : {}), ...(right ? { right } : {}) } };
     };
     return () => { dropZone.find = null; };
   });
@@ -226,6 +229,7 @@ export function Diagram() {
         <g key={z.id} className="zone">{i > 0 && <line x1={8} x2={scene.width - 8} y1={z.top} y2={z.top} />}<text x={14} y={z.top + 20}>{z.label}</text>{z.id === "antenna" && sky && <text className="reading" x={scene.width - 14} y={z.top + 20} textAnchor="end">{sky} radiated{wire && <tspan x={scene.width - 14} dy={15}>{wire} resistive loss</tspan>}</text>}</g>
       ))}
       <line className="soil" x1={8} x2={scene.width - 8} y1={scene.ground} y2={scene.ground} />
+      <text className="way" x={scene.way.x} y={scene.way.y} textAnchor="end"><title>{ON_RIGHT}</title>{scene.way.text}</text>
       {soil && <text className="reading" x={scene.soil.x} y={scene.soil.y} textAnchor="end">{soil} ground loss</text>}
       {feed && <text className="reading" x={scene.feed.x} y={scene.feed.y} textAnchor="end">{feed} feedline loss</text>}
       {project.blocks.length === 0 && <text className="hint" x={scene.width / 2} y={scene.ground - 70} textAnchor="middle">Click a part to add it, or drag it here.</text>}
@@ -351,9 +355,9 @@ export function duplicateSelection() {
 /** Takes the keyboard to the selected part, as soon as it is drawn. Enter then goes on to its settings. */
 export const focusSelected = () => requestAnimationFrame(() => document.querySelector<HTMLElement>(`svg.diagram [tabindex][data-block="${CSS.escape(useApp.getState().selected ?? "")}"]`)?.focus({ preventScroll: true }));
 
-export function insertPart(part: PartId, target?: PartDrop | null) {
+export function insertPart(part: PartId, target?: PartDrop | null, between?: Between) {
   const radio = part === "radio" && useApp.getState().project.blocks.find((b) => b.type === "radio");
   if (radio) { select(radio.id); useApp.setState({ dialog: null }); return; } // there can only be one
-  const r = addPart(useApp.getState().project, part, { units: units(), ...(target ? { target } : {}) });
+  const r = addPart(useApp.getState().project, part, { units: units(), ...(target ? { target } : {}), ...(between ? { between } : {}) });
   edit(() => r.project, { selected: r.id, dialog: null });
 }

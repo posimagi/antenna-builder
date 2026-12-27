@@ -1,11 +1,12 @@
 // Works out where everything goes in the block diagram. Pure, so it can be tested without a screen.
 // Three areas, one above the other: the antenna seen from the side, the feedline, and the shack.
 // The front of an antenna on a boom points right. Its elements would be dots from there, so they are turned a little toward the viewer.
+// Dipoles and wires are seen in their full length. A line of text above the soil says which direction is on the right, see `sideView`.
 // The feed system runs from left, the antenna, to right, the radio. Only wires and cables cross from one area to another.
 
 import { branches } from "../posts.ts";
 import {
-  type Area, areasOf, type Block, cableAt, type Compiled, dist, frontOf, isBalanced, isBonded, isDriven, isFolded, isLoop, isPost, isUpright, isWired, kindOf, mateOf, type Mount, plugOf, type Project, propText, reach, shownTerminals, SPECS, terminalsOf, tiesOf, type Vec3,
+  type Area, areasOf, type Block, cableAt, type Compiled, dist, frontOf, isBalanced, isBonded, isDriven, isFolded, isLoop, isPost, isUpright, isWired, kindOf, mateOf, type Mount, plugOf, type Project, propText, reach, shownTerminals, sideView, SPECS, terminalsOf, tiesOf, toBearing, type Vec3,
 } from "@app/core";
 
 export interface Pt { x: number; y: number }
@@ -68,7 +69,7 @@ export interface Plug extends End { ref: string; block: string; left: number; to
 export interface Line { index: number; a: End; b: End; look: "wire" | "coax" | "ladder"; metal: boolean; /** Whether it passes over other parts. */ over?: boolean }
 export interface Fan { block: string; at: Pt; spread: Pt[]; title: string; sub: string; label: Pt; anchor: "start" | "end" }
 export interface Zone { id: Area; label: string; top: number; bottom: number }
-export interface Scene { width: number; height: number; /** Where the drawing ends. Below that, it only fills the pane. */ low: number; ground: number; zones: Zone[]; bars: Bar[]; boxes: Box[]; pins: Pin[]; plugs: Plug[]; lines: Line[]; fans: Fan[]; tray: number | null; fronts: Fronts; heights: Heights; /** Where the loss in the ground is written, just below the line, and the one in the feedline, at the top of its area: their right ends. */ soil: Pt; feed: Pt }
+export interface Scene { width: number; height: number; /** Where the drawing ends. Below that, it only fills the pane. */ low: number; ground: number; zones: Zone[]; bars: Bar[]; boxes: Box[]; pins: Pin[]; plugs: Plug[]; lines: Line[]; fans: Fan[]; tray: number | null; /** What stands on the ground, from left to right. */ posts: { block: string; x: number }[]; /** The direction to the right, written just above the soil. */ way: Pt & { text: string }; fronts: Fronts; heights: Heights; /** Where the loss in the ground is written, just below the line, and the one in the feedline, at the top of its area: their right ends. */ soil: Pt; feed: Pt }
 
 /** For each boom, whether its front is where distances along it grow (1) or shrink (-1). */
 export type Fronts = Record<string, 1 | -1>;
@@ -102,14 +103,14 @@ export function spread(highest: number, room: number, rules: Apart[]): { heights
 }
 /**
  * Where the points of a wire go from left to right. Those that hang in the air keep their place between or beside the ones whose place is `known`,
- * with north, or else east, to the right. If there are none, the wire takes 300 pixels around `middle`.
+ * with `right` to the right, or else what is farther away from the viewer. If there are none, the wire takes 300 pixels around `middle`.
  */
-export function sideways(points: Vec3[], known: (number | null)[], middle = 0): number[] {
+export function sideways(points: Vec3[], known: (number | null)[], middle = 0, right: readonly [number, number] = [1, 0]): number[] {
   const way = (i: number, j: number) => [points[j][0] - points[i][0], points[j][1] - points[i][1]], far = (i: number, j: number) => Math.hypot(...way(i, j));
   const all = points.map((_, i) => i), tied = all.filter((i) => known[i] !== null), farthest = (i: number) => all.reduce((m, j) => (far(i, j) > far(i, m) * 1.001 ? j : m), i);
   const a = tied[0] ?? farthest(0), x0 = known[a] ?? null, apart = (j: number) => (far(a, j) > 1e-9 ? Math.abs(known[j]! - x0!) : 0), last = tied.reduce((m, j) => (apart(j) > apart(m) ? j : m), a), two = apart(last) > 30;
-  const z = two ? last : farthest(a), [north, west] = way(a, z), n = far(a, z), right = Math.abs(north) > n * 1e-3 ? north > 0 : west <= 0;
-  const px = two ? known[last]! - x0! : (x0 === null ? 300 : 150) * (right ? 1 : -1), beyond = two ? 200 / Math.abs(px) : 0;
+  const z = two ? last : farthest(a), [north, west] = way(a, z), n = far(a, z), toward = [north * right[0] + west * right[1], west * right[0] - north * right[1]].find((d) => Math.abs(d) > n * 1e-3) ?? 0;
+  const px = two ? known[last]! - x0! : (x0 === null ? 300 : 150) * (toward >= 0 ? 1 : -1), beyond = two ? 200 / Math.abs(px) : 0;
   const x = all.map((i) => { if (known[i] !== null) return known[i]!; const [p, q] = way(a, i), t = n ? clamp((p * north + q * west) / (n * n), two ? -beyond : -1, 1 + beyond) : 0; return x0 === null ? middle + px * (t - 0.5) : x0 + px * t; });
   for (const i of all) if (known[i] === null) for (const j of [i - 1, i + 1]) if (known[j] != null && Math.abs(x[i] - x[j]) < 30) x[i] = x[j] + 40 * (Math.sign(px) || 1); // not on top of the mast that holds the other end
   return x;
@@ -184,6 +185,10 @@ export interface LayoutOptions {
 
 const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
 const RANK: Record<Area, number> = { antenna: 0, feedline: 1, shack: 2 };
+const POINTS = ["North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest"];
+const degrees = (north: number, west: number) => Math.round((toBearing([north, west, 0]) * 1800) / Math.PI) / 10 % 360;
+/** What a direction is called: its name if it has one, or else its bearing. `to` makes it a part of a sentence. */
+export const compass = ([north, west]: readonly [number, number], to = ""): string => { const d = degrees(north, west), k = Math.round(d / 45), named = Math.abs(d - 45 * k) < 0.5; return to ? (named ? `${to}${POINTS[k % 8].toLowerCase()}` : `toward ${d}°`) : named ? POINTS[k % 8] : `Toward ${d}°`; };
 
 /** The antenna is moved sideways, if there is room, so that its feedpoint is right above the first box of the feedline. */
 export function layout(p: Project, c: Compiled, o: LayoutOptions): Scene {
@@ -310,8 +315,13 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const booms = inner.filter((b) => b.type === "boom");
   /** Whether nothing holds a wire: its points are all given by their coordinates. */
   const inAir = (b: Block) => b.type === "wire" && !tiesOf(b).some(({ mount }) => mount.on !== b.id && c.rails[mount.on]);
+  const { right: faces, through } = sideView(p, c, o.fronts), ahead = (q: readonly number[]) => q[0] * faces[0] + q[1] * faces[1];
+  /** How far something is behind the plane of the drawing, away from the viewer. */
+  const away = (q: readonly number[]) => q[1] * faces[0] - q[0] * faces[1];
+  /** Where something stands, by which it has its place from left to right: how far to the right, and then how far away, like the ends of an element on a boom. A wire in the air counts with its middle. */
+  const stands = (b: Block) => { const at = inAir(b) ? c.rails[b.id].points : [c.places[b.id] ?? [0, 0, 0]]; return [ahead, away].map((f) => Math.round((Math.min(...at.map(f)) + Math.max(...at.map(f))) * 5e5)); };
   const stations = inner.filter((b) => root(b) === b && (b.type !== "wire" || inAir(b)) && b.type !== "boom" && !(b.type === "radials" && parent(b)))
-    .sort((a, b) => (c.places[a.id]?.[0] ?? 0) - (c.places[b.id]?.[0] ?? 0) || (c.places[b.id]?.[1] ?? 0) - (c.places[a.id]?.[1] ?? 0));
+    .map((b) => ({ b, at: stands(b) })).sort((q, z) => q.at[0] - z.at[0] || q.at[1] - z.at[1]).map(({ b }) => b);
   const place = new Map(stations.map((s, i) => [s.id, i]));
   const across = (b: Block) => b.type === "element" && !isUpright(b);
   /** Several booms on one mast. Their elements are drawn smaller if there are many. */
@@ -324,12 +334,35 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   /** How far along a boom an element is drawn. One that is past the end is drawn past it, but not so far away that nothing else can be seen. */
   const share = (q: Block, b: Block) => clamp((c.along[q.id] ?? 0) / (c.rails[b.id].length || 1), -0.5, 1.5);
   const fronts: Fronts = Object.fromEntries(booms.map((b) => [b.id, o.fronts?.[b.id] ?? frontOf(p, b.id, c.along, c.rails)]));
-  const label = (b: Block) => (b.type === "tree" ? TREE.off + 28 : 52) + 7.4 * Math.max(brief(name(b)).length, 7); // supports have their names beside them
+  /** What a boom or a dipole says of itself if it runs another way than the drawing shows. */
+  const elsewhereTo = (b: Block): string => {
+    const [a, z] = [c.rails[b.id].points[0], c.rails[b.id].points.at(-1)!], way = fronts[b.id] ?? 1, [n, w] = [(z[0] - a[0]) * way, (z[1] - a[1]) * way], far = Math.hypot(n, w);
+    if (b.type === "boom") return ahead([n, w]) < 0.9998 * far ? `, toward ${degrees(n, w)}°` : "";
+    return ahead([n, w]) < 0.9998 * far ? `, broadside toward ${degrees(-w, n)}°` : "";
+  };
+  /** The size of something that stands on the ground, and how far in front of the drawing's plane or behind it that is, because left and right don't show it. */
+  const sizeOf = (b: Block): string => {
+    const q = c.places[b.id], off = q && through ? away(q) - away(through) : 0, across = q && through ? ahead(q) - ahead(through) : 0, s = Math.sign(off);
+    return `${o.show(c.rails[b.id].length)}${Math.abs(off) > 0.05 * Math.hypot(off, across) && Math.abs(off) > 1e-3 ? `, ${o.show(Math.abs(off))} ${compass([-faces[1] * s, faces[0] * s], "to the ")}` : ""}`;
+  };
+  const label = (b: Block) => (b.type === "tree" ? TREE.off + 28 : 52) + Math.max(7.4 * brief(name(b)).length, 52, 5.9 * sizeOf(b).length - 16); // supports have their names beside them
   /** What holds each point of a wire. The end of a loop is its start, and an end that isn't tied to anything has no mount. */
   const stopsOf = (b: Block): (Mount | undefined)[] => [b.from, ...(b.via ?? []), ...(isLoop(b) ? [] : [b.to])];
-  /** Which way a wire that is only tied at one end slopes down. The first one on a support goes to the right, the next one to the left. */
-  const free = new Map<string, 1 | -1>();
-  for (const b of inner) if (b.type === "wire" && !b.to && !b.via?.length && !inAir(b) && place.has(root(b).id)) free.set(b.id, [...free.keys()].filter((k) => root(byId.get(k)!).id === root(b).id).length % 2 ? -1 : 1);
+  /**
+   * How far to the right a wire goes that is only tied at one end, or to the left if it is negative. Of several on one support, those that run more
+   * toward the viewer or away are shorter, as they would look from the side, and no two are the same.
+   */
+  const free = new Map<string, number>();
+  for (const s of stations) {
+    const all = inner.filter((b) => b.type === "wire" && !b.to && !b.via?.length && !inAir(b) && root(b) === s).map((b) => { const [a, z] = [c.rails[b.id].points[0], c.rails[b.id].points.at(-1)!], to = [z[0] - a[0], z[1] - a[1]]; return { b, h: a[2], by: Math.abs(ahead(to)), side: sideways([a, z], [0, null], 0, faces)[1] < 0 ? -1 : 1 }; });
+    const most = Math.max(0, ...all.map((q) => q.by)), done: { h: number; side: number; px: number }[] = [];
+    for (const q of all.sort((u, w) => w.by - u.by)) {
+      const near = done.filter((z) => z.side === q.side && Math.abs(z.h - q.h) < 0.3), px = Math.max(100, Math.min(290 * (most > 1e-6 ? Math.max(0.45, q.by / most) : 1), ...near.map((z) => z.px - 46)));
+      done.push({ h: q.h, side: q.side, px }); free.set(q.b.id, px * q.side);
+    }
+  }
+  /** A counterpoise is drawn on the left, unless it runs to the right. */
+  const lies = (b: Block): 1 | -1 => { const [a, z] = [c.rails[b.id].points[0], c.rails[b.id].points.at(-1)!]; return ahead(z) - ahead(a) > 0.1 * dist(a, z) ? 1 : -1; };
   /** The side on which a support has its name, and a tree its trunk or a building its roof. Those face away from what hangs there. */
   const sides = stations.map((b, i): 1 | -1 => {
     const usual = i ? 1 : -1;
@@ -338,7 +371,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     for (const w of inner) if (w.type === "wire") {
       const stops = tiesOf(w).map((t) => { const q = byId.get(t.mount.on); return q && place.get(root(q).id); });
       stops.forEach((s, k) => { if (s === i) for (const z of [stops[k - 1], stops[k + 1]]) pull += Math.sign((z ?? i) - i); });
-      if (root(w).id === b.id) pull += free.get(w.id) ?? 0;
+      if (root(w).id === b.id) pull += Math.sign(free.get(w.id) ?? 0);
     }
     if (inner.some((q) => root(q) === b && q.type === "element" && isUpright(q) && isDriven(q, p))) pull--; // its feedpoint is on the left
     return pull ? (pull > 0 ? -1 : 1) : usual;
@@ -355,16 +388,16 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       for (const q of inner) if (q.mount?.on === b.id && (isDriven(q, p) || p.blocks.some((x) => x.type === "gamma" && x.mount?.on === q.id))) { const s = clamp((c.along[q.id] ?? 0) / (c.rails[b.id].length || 1), 0, 1); more(0, boomPx * ((fronts[b.id] > 0 ? s : 1 - s) - k) + 146 + LANE.step * (floors.get(root(b).id)! - 1)); }
     }
     if (b.type === "radials") more(84, 215);
-    if (b.type === "counterpoise") more(184, 0);
+    if (b.type === "counterpoise") more(lies(b) < 0 ? 184 : 0, lies(b) > 0 ? 184 : 0);
     if (b.type === "element" && isUpright(b)) more(0, 150);
     if (b.type === "element" && parent(b)?.type !== "boom" && isDriven(b, p)) more(76 + LANE.step * inner.filter((q) => q !== b && isDriven(q, p) && root(q) === root(b) && isUpright(q) === isUpright(b)).length, 0);
     if (b.type === "wire" && inAir(b)) more(190, 190);
-    else if (free.has(b.id)) more(free.get(b.id)! > 0 ? 0 : 330, free.get(b.id)! > 0 ? 330 : 0);
+    else if (free.has(b.id)) more(Math.max(0, 40 - free.get(b.id)!), Math.max(0, 40 + free.get(b.id)!));
   }
   for (const b of inner) if (b.type === "wire" && !inAir(b) && !free.has(b.id)) { // room for points in the air beside the supports
     const at = stopsOf(b).map((m) => { const q = m && byId.get(m.on); return (q && place.get(root(q).id)) ?? null; }), held = at.filter((i) => i !== null);
     if (held.length === at.length || !held.length) continue;
-    const each = sideways(c.rails[b.id].points.slice(0, at.length), at.map((i) => (i === null ? null : i * 430))), low = Math.min(...held), high = Math.max(...held);
+    const each = sideways(c.rails[b.id].points.slice(0, at.length), at.map((i) => (i === null ? null : i * 430)), 0, faces), low = Math.min(...held), high = Math.max(...held);
     if (Math.min(...each) < low * 430 - 8) lefts[low] = Math.max(lefts[low], 240);
     if (Math.max(...each) > high * 430 + 8) rights[high] = Math.max(rights[high], 240);
   }
@@ -455,7 +488,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         put({ block: b.id, kind: b.metal === true ? "metal" : "support", pts: [{ x, y: foot }, { x, y: top }],
           ...(b.type === "tree" ? { drawn: [{ x: trunk, y: foot }, { x: trunk, y: top - TREE.over }], limbs: branches(p, c, b.id, last[2]).map((h): [Pt, Pt] => [{ x: trunk, y: Math.min(foot, y(h) + TREE.rise) }, { x, y: y(h) }]) }
             : b.type === "building" ? { drawn: [{ x, y: foot }, { x, y: top }, { x: x + ROOF * side, y: top - ROOF }] } : {}),
-          steps: stepsOf(base, last, rail.length), length: rail.length, width: b.type === "mast" || b.type === "tree" ? 11 : 7, title: name(b), sub: o.show(rail.length), label: { x: x + clear * side, y: ground - 26 }, anchor: side > 0 ? "start" : "end" });
+          steps: stepsOf(base, last, rail.length), length: rail.length, width: b.type === "mast" || b.type === "tree" ? 11 : 7, title: name(b), sub: sizeOf(b), label: { x: x + clear * side, y: ground - 26 }, anchor: side > 0 ? "start" : "end" });
         break;
       }
       case "boom": {
@@ -463,7 +496,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         const way = fronts[b.id], share = (d: number) => (way > 0 ? d : 1 - d);
         const fedRight = inner.some((q) => q.mount?.on === b.id && isDriven(q, p) && boomPx * (1 - share((c.along[q.id] ?? 0) / (rail.length || 1))) < 130);
         const by = Math.min(at.y, ground - 110), x0 = at.x - boomPx * share(hold(b)), x1 = x0 + boomPx, n = rail.length, step = [1, 2.5, 5, 10, 20, 50, 100].map((s) => s * 10 ** (Math.floor(Math.log10(n)) - 1)).find((s) => n / s <= 14) ?? n;
-        const sub = `${o.show(n)}${b.metal === true ? ", metal" : ""}`, need = Math.max(7.4 * brief(name(b)).length, 6.2 * sub.length) + 16;
+        const sub = `${o.show(n)}${b.metal === true ? ", metal" : ""}${elsewhereTo(b)}`, need = Math.max(7.4 * brief(name(b)).length, 6.2 * sub.length) + 16;
         const trunk = up?.type === "tree" ? bar.get(up.id)!.drawn![0].x : at.x;
         const busy = [[x0, x0], [Math.min(at.x, trunk) - 14, Math.max(at.x, trunk) + 14], ...inner.filter((q) => q.mount?.on === b.id).map((q) => {
           const x = x0 + boomPx * share((c.along[q.id] ?? 0) / (n || 1)), more = isUpright(q) || hasStub(q) || inner.some((z) => z.mount?.on === q.id) ? 110 : 0;
@@ -495,11 +528,11 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
           put({ block: b.id, kind: "metal", ...hollow, pts: [...tail1(tips[0]), ...tips, ...tail1(tips[1])], length: n, width: thick, ...(level ? { near: starts ? "start" as const : "end" as const } : {}), title: name(b), sub: `${o.show(n)}, at ${o.show(d)}${also}`, ...(beside ? { label: { x: x + 16, y: y0 - HALF * size + 14 }, anchor: "start" as const } : { label: clear({ x: x + far.x, y: Math.min(y0 + far.y - 27, y0 - 36) }), anchor: "middle" as const }), on: up.id, at: { x, y: y0 } });
         } else if (isUpright(b)) {
           const rod = p.blocks.some((q) => q.type === "gamma" && q.mount?.on === b.id); // it has its name on the right
-          put({ block: b.id, kind: "metal", ...hollow, pts: [{ x: at.x, y: y(base[2]) - 8 }, { x: at.x, y: y(last[2]) }], steps: stepsOf(base, last, n), length: n, width: thick, title: name(b), sub: `${o.show(n)}${also}`, label: { x: at.x + (rod ? -16 : 16), y: (y(base[2]) + y(last[2])) / 2 }, anchor: rod ? "end" : "start", ...slide });
+          put({ block: b.id, kind: "metal", ...hollow, pts: [{ x: at.x, y: y(base[2]) - 8 }, { x: at.x, y: y(last[2]) }], steps: stepsOf(base, last, n), length: n, width: thick, title: name(b), sub: `${up ? o.show(n) : sizeOf(b)}${also}`, label: { x: at.x + (rod ? -16 : 16), y: (y(base[2]) + y(last[2])) / 2 }, anchor: rod ? "end" : "start", ...slide });
         } else {
           const all = fanned(b), k = Math.max(0, all.indexOf(b)), mid = { x: at.x, y: at.y + FAN.step * k }, hang = { down: 26, up: -26 }[propText(b, "bend")] ?? 0;
           const drop = v(b, "droop"), half = Math.max(50, (170 * n) / c.rails[all[0]?.id ?? b.id].length), dx = half * Math.cos(drop), dy = Math.min(half * Math.sin(drop), Math.max(0, ground - mid.y - 12));
-          put({ block: b.id, kind: "metal", ...hollow, pts: [...(hang ? [{ x: mid.x - dx, y: mid.y + dy + hang }] : []), { x: mid.x - dx, y: mid.y + dy }, mid, { x: mid.x + dx, y: mid.y + dy }, ...(hang ? [{ x: mid.x + dx, y: mid.y + dy + hang }] : [])], length: n, width: two ? 16 : 8, title: name(b), sub: `${o.show(n)}${also}`, label: { x: at.x, y: at.y - 30 - FAN.name * (all.length - 1 - k) }, anchor: "middle", ...slide, ...(host ? { at: mid } : {}) });
+          put({ block: b.id, kind: "metal", ...hollow, pts: [...(hang ? [{ x: mid.x - dx, y: mid.y + dy + hang }] : []), { x: mid.x - dx, y: mid.y + dy }, mid, { x: mid.x + dx, y: mid.y + dy }, ...(hang ? [{ x: mid.x + dx, y: mid.y + dy + hang }] : [])], length: n, width: two ? 16 : 8, title: name(b), sub: `${o.show(n)}${also}${elsewhereTo(b)}`, label: { x: at.x, y: at.y - 30 - FAN.name * (all.length - 1 - k) }, anchor: "middle", ...slide, ...(host ? { at: mid } : {}) });
         }
         break;
       }
@@ -510,7 +543,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
           drawn(q);
           return i ? spot(q.id, c.ties.find((t) => t.block === b.id && t.key === key)?.d ?? reach(c.rails[q.id].points, rail.points[i] ?? last)) : host ? at : null;
         });
-        const x = free.has(b.id) ? [at.x, at.x + 290 * free.get(b.id)!] : sideways(mounts.map((_, i) => rail.points[i] ?? last), held.map((q) => q?.x ?? null), at.x);
+        const x = free.has(b.id) ? [at.x, at.x + free.get(b.id)!] : sideways(mounts.map((_, i) => rail.points[i] ?? last), held.map((q) => q?.x ?? null), at.x, faces);
         const stops = held.map((q, i) => ({ at: q ?? { x: x[i], y: y((rail.points[i] ?? last)[2]) }, tied: !!q }));
         /** The end of a branch and the edge of a roof touch the wire that they hold. If they hold two, those need room for their terminals. */
         const short = (i: number) => {
@@ -534,7 +567,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         put({ block: b.id, kind: "metal", pts, length: rail.length, width: 7, title: name(b), sub: apart && apart !== long ? `${long}, ${apart} apart` : long, label, anchor: level ? "middle" : loop ? "start" : flat ? "middle" : tilt > 0 ? "start" : "end" });
         break;
       }
-      case "counterpoise": put({ block: b.id, kind: "metal", pts: [{ x: at.x - PAIR.gap, y: at.y }, { x: at.x - PAIR.gap - 60, y: at.y + 34 }], length: rail.length, width: 5, title: name(b), sub: o.show(v(b, "length")), label: { x: at.x - PAIR.gap - 42, y: at.y + 58 }, anchor: "end" }); break;
+      case "counterpoise": { const s = lies(b); put({ block: b.id, kind: "metal", pts: [{ x: at.x + PAIR.gap * s, y: at.y }, { x: at.x + (PAIR.gap + 60) * s, y: at.y + 34 }], length: rail.length, width: 5, title: name(b), sub: o.show(v(b, "length")), label: { x: at.x + (PAIR.gap + 42) * s, y: at.y + 58 }, anchor: s < 0 ? "end" : "start" }); break; }
       case "radials": {
         const how = propText(b, "placement"), n = Math.min(24, v(b, "count")), top = host ? at.y + (isUpright(up!) && d < c.rails[up!.id].length / 2 ? 8 : 0) : y(base[2]), twin = fans.filter((f) => f.at.x === at.x && Math.abs(f.at.y - top) < 30).length;
         fans.push({
@@ -885,7 +918,15 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     const half = b.readings[0].length * 2.9, x = b.x + b.w / 2, y = b.y + b.h + 12;
     b.over = pins.some(({ tag }) => { if (!tag) return false; const w = tag.text.length * 5.6, from = tag.anchor === "end" ? tag.x - w : tag.anchor === "middle" ? tag.x - w / 2 : tag.x; return Math.abs(tag.y - y) < 12 && from < x + half + 4 && from + w > x - half - 4; });
   }
-  return { scene: { width: right, height, low, ground, zones, bars, boxes, pins, plugs, lines, fans, tray, fronts, heights, soil, feed }, lean };
+  // The direction to the right goes just above the soil: to the edge, or to the first free place from there.
+  const words = `${compass(faces)} →`, broad = 6.7 * words.length, line = ground - 8;
+  const inUse = (x: number) => {
+    const t = written(x, line, broad, "end"), r = { left: t.left - 9, top: t.top - 5, w: t.w + 18, h: t.h + 9 };
+    return covered(t) || solid.some((z) => meets(r, z)) || boxes.some((b) => meets(r, frame(b))) || pins.some((q) => q.x > r.left && q.x < r.left + r.w && Math.abs(q.y - line) < 16)
+      || bars.some((z) => (z.title && meets(t, textOf(z))) || passes(r, z.drawn ?? z.pts)) || fans.some((f) => Math.abs(f.at.y - ground) < 14 && f.at.x - 78 < x && f.at.x + 78 > r.left);
+  };
+  const way = { text: words, x: Array.from({ length: Math.max(1, Math.floor((right - 28 - broad) / 14)) }, (_, i) => right - 14 - 14 * i).find((x) => !inUse(x)) ?? right - 14, y: line };
+  return { scene: { width: right, height, low, ground, zones, bars, boxes, pins, plugs, lines, fans, tray, posts: stations.map((b, i) => ({ block: b.id, x: xs[i] })), way, fronts, heights, soil, feed }, lean };
 }
 
 /** The outline of a conductor at a slant: thick at the near end, and thin at the far one. */
