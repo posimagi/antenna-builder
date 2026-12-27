@@ -1,0 +1,75 @@
+// What the menus offer, and the keys that do the same. The menu bar, the keyboard, and the list of shortcuts are all made from this.
+
+import type { Settings } from "../shared/protocol.ts";
+import { deleteSelection, duplicateSelection } from "./diagram/Diagram.tsx";
+import { showEngines } from "./panels/Engines.tsx";
+import { changeSettings, isUnsaved, openDialog, openProject, redo, saveProject, type State, undo, useApp } from "./store.ts";
+
+export interface Command {
+  label: string;
+  run(): void;
+  /** As shown in the menu. "Ctrl" stands for the Command key on a Mac. */
+  keys?: string;
+  /** Other keys that do the same. */
+  also?: string[];
+  /** Works while typing in a field too. */
+  always?: boolean;
+  off?: (s: State) => boolean;
+  /** For choices and switches: whether this one is on. */
+  on?: (s: State) => boolean;
+  /** A switch on its own, not one of several choices. */
+  toggle?: boolean;
+  hint?: string;
+}
+/** Commands between two lines of a menu. With a title, it is a choice between them. */
+export interface Section { title?: string; items: Command[] }
+export interface Menu { label: string; sections: Section[] }
+
+const choice = <K extends keyof Settings>(key: K, label: string, value: Settings[K], hint?: string): Command => ({ label, run: () => void changeSettings({ [key]: value }), on: (s) => s.settings[key] === value, ...(hint ? { hint } : {}) });
+
+export const MENUS: Menu[] = [
+  { label: "File", sections: [
+    { items: [{ label: "New…", keys: "Ctrl+N", always: true, run: () => openDialog("welcome") }, { label: "Open…", keys: "Ctrl+O", always: true, run: () => void openProject() }] },
+    { items: [{ label: "Save", keys: "Ctrl+S", always: true, run: () => void saveProject(), off: (s) => s.path !== null && !isUnsaved(s) }, { label: "Save as…", keys: "Ctrl+Shift+S", always: true, run: () => void saveProject(true) }] },
+    { items: [{ label: "Engine input…", run: () => openDialog("deck"), off: (s) => !s.compiled.ok, hint: "What the engine is given, to look at or to save for another program" }] },
+    { items: [{ label: "Exit", keys: "Alt+F4", run: () => window.app.exit() }] },
+  ] },
+  { label: "Edit", sections: [
+    { items: [{ label: "Undo", keys: "Ctrl+Z", run: undo, off: (s) => !s.past.length && (!s.gesture || s.gesture === s.project) }, { label: "Redo", keys: "Ctrl+Y", also: ["Ctrl+Shift+Z"], run: redo, off: (s) => !s.future.length }] },
+    { items: [{ label: "Add a part…", keys: "/", run: () => openDialog("add") }] },
+    { items: [
+      { label: "Duplicate", keys: "Ctrl+D", run: duplicateSelection, off: (s) => !s.selected || s.project.blocks.find((b) => b.id === s.selected)?.type === "radio", hint: "Copies the selected part" },
+      { label: "Delete", keys: "Delete", also: ["Backspace"], run: deleteSelection, off: (s) => !s.selected && s.line === null, hint: "Removes the selected part or line" },
+    ] },
+  ] },
+  { label: "View", sections: [{ title: "Theme", items: [choice("theme", "System", "system", "The same as the rest of the computer"), choice("theme", "Light", "light"), choice("theme", "Dark", "dark")] }] },
+  { label: "Config", sections: [
+    { title: "Units", items: [choice("units", "Metric", "metric"), choice("units", "Feet", "feet")] },
+    { title: "Band plan", items: [choice("region", "US", "us", "Hides the bands that aren't amateur bands in the US"), choice("region", "Global", "global", "All amateur bands of the three ITU regions")] },
+    { items: [{ label: "Engines…", run: showEngines }] },
+  ] },
+  { label: "Help", sections: [
+    { items: [{ label: "Keyboard shortcuts", keys: "?", run: () => openDialog("keys") }] },
+    { items: [{ label: "Check for updates", run: () => openDialog("updates") }, { label: "Check for updates automatically", toggle: true, on: (s) => s.settings.autoUpdate, run: () => void changeSettings({ autoUpdate: !useApp.getState().settings.autoUpdate }) }] },
+    { items: [{ label: "About", run: () => openDialog("about") }] },
+  ] },
+];
+
+const mac = navigator.platform.startsWith("Mac");
+/** Keys as this computer writes them. */
+export const shown = (keys: string) => (mac ? keys.replace("Alt+F4", "Ctrl+Q").replace("Ctrl+", "⌘").replace("Shift+", "⇧") : keys);
+
+/** What was pressed, written as in the list above. Signs such as / and ? count as they are, whatever it takes to type them. */
+const pressed = (e: KeyboardEvent) => { const k = e.key.length === 1 ? e.key.toUpperCase() : e.key; return e.ctrlKey || e.metaKey ? `Ctrl+${e.shiftKey ? "Shift+" : ""}${k}` : k; };
+const all = MENUS.flatMap((m) => m.sections.flatMap((s) => s.items));
+
+/** Runs the command that belongs to a key, if there is one. */
+export function runKey(e: KeyboardEvent, typing: boolean): boolean {
+  if (e.altKey) return false;
+  const keys = pressed(e), c = all.find((x) => (x.keys === keys || x.also?.includes(keys)) && (x.always || !typing));
+  if (!c) return false;
+  e.preventDefault();
+  if (typing) (e.target as HTMLElement).blur(); // applies what was typed
+  if (!c.off?.(useApp.getState())) c.run();
+  return true;
+}

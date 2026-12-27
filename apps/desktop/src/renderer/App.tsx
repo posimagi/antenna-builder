@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { Diagram, deleteSelection, duplicateSelection } from "./diagram/Diagram.tsx";
+import { runKey } from "./commands.ts";
+import { Diagram } from "./diagram/Diagram.tsx";
 import { Checks } from "./panels/Checks.tsx";
 import { Dialogs } from "./panels/Dialogs.tsx";
 import { Header } from "./panels/Header.tsx";
 import { Inspector } from "./panels/Inspector.tsx";
 import { Palette } from "./panels/Palette.tsx";
 import { Results } from "./panels/Results.tsx";
-import { isUnsaved, openDialog, openProject, redo, saveProject, select, undo, useApp } from "./store.ts";
+import { isUnsaved, select, useApp } from "./store.ts";
 import { Coordinates } from "./panels/Coordinates.tsx";
 import { View3d } from "./View3d.tsx";
 import { APP_NAME } from "../shared/name.ts";
@@ -17,20 +18,8 @@ function keys(e: KeyboardEvent) {
   if (useApp.getState().dialog || useApp.getState().question) return;
   const el = e.target as HTMLElement;
   if (el.closest("[popover]")) return;
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName), ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
-  const run = (f: () => void) => { e.preventDefault(); f(); };
-  if (ctrl && k === "s") { el.blur(); return run(() => void saveProject(e.shiftKey)); }
-  if (ctrl && k === "o") return run(() => void openProject());
-  if (ctrl && k === "n") return run(() => openDialog("welcome"));
-  if (typing) return;
-  if (ctrl && k === "z") return run(e.shiftKey ? redo : undo);
-  if (ctrl && k === "y") return run(redo);
-  if (ctrl && k === "d") return run(duplicateSelection);
-  if (ctrl || e.altKey) return;
-  if (k === "/") return run(() => openDialog("add"));
-  if (k === "?") return run(() => openDialog("keys"));
-  if (k === "delete" || k === "backspace") return run(deleteSelection);
-  if (k === "escape") select(null);
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+  if (!runKey(e, typing) && !typing && e.key === "Escape") select(null);
 }
 
 export function App() {

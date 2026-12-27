@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Detail, emptyProject } from "@app/core";
 import { bandOf, PARTS, STARTERS } from "@app/parts";
+import { MENUS, shown } from "../commands.ts";
 import { insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
 import { changeSettings, type Dialog, edit, load, mayLeave, openDialog, openProject, useApp } from "../store.ts";
@@ -82,9 +83,10 @@ const Legal = ({ title, children }: { title: string; children: ReactNode }) => <
 /** The same text as in DISCLAIMER.md: headings start with ##, and paragraphs are one line each. */
 const Disclaimer = () => <>{disclaimer.split(/\r?\n/).filter((x) => x && !x.startsWith("# ")).map((x) => (x.startsWith("## ") ? <h3 key={x}>{x.slice(3)}</h3> : <p key={x}>{x}</p>))}</>;
 
-function About() {
+function About({ checking = false }) {
   const auto = useApp((s) => s.settings.autoUpdate), [said, setSaid] = useState("");
   const check = async () => { const r = await window.app.checkUpdates(); setSaid(r.state === "unsupported" ? "This version can't check for updates yet." : ""); };
+  useEffect(() => { if (checking) void check(); }, [checking]);
   return <Shell title={`About ${APP_NAME}`}>
     <p>Version {version}. Copyright (C) 2026 K9EO.<br /><a href={REPOSITORY} target="_blank" rel="noreferrer">{APP_NAME} on GitHub</a></p>
     <div className="actions"><button onClick={() => void check()}>Check for updates</button><label><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label><span role="status">{said}</span></div>
@@ -94,7 +96,10 @@ function About() {
 }
 
 function Keys() {
-  const list: [string, string][] = [["/", "Add a part"], ["Ctrl+S", "Save"], ["Ctrl+O", "Open"], ["Ctrl+N", "New"], ["Ctrl+Z, Ctrl+Y", "Undo, redo"], ["Ctrl+D", "Duplicate the selected part"], ["Delete", "Remove the selected part or line"], ["Tab, Enter", "Move between parts and select one"], ["Arrow keys", "Slide the selected part along its support, or step a number in a field"], ["?", "This list"]];
+  const list = [
+    ...MENUS.flatMap((m) => m.sections.flatMap((x) => x.items)).flatMap((c): [string, string][] => (c.keys ? [[[c.keys, ...(c.also ?? [])].map(shown).join(", "), c.label.replace("…", "")]] : [])),
+    ["Alt, F10", "Go to the menus"], ["Tab, Enter", "Move between parts and select one"], ["Arrow keys", "Slide the selected part along its support, or step a number in a field"], ["Esc", "Close what is open, or select nothing"],
+  ];
   return <Shell title="Keyboard">{<table className="keys"><tbody>{list.map(([k, d]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{d}</td></tr>)}</tbody></table>}</Shell>;
 }
 
@@ -112,6 +117,6 @@ export function Dialogs() {
   return <><Opened d={d} />{question && <Leave answer={question} />}</>;
 }
 function Opened({ d }: { d: Dialog }) {
-  return d === "welcome" ? <Welcome /> : d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "detail" ? <DetailSettings /> : d === "about" ? <About />
+  return d === "welcome" ? <Welcome /> : d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "detail" ? <DetailSettings /> : d === "about" || d === "updates" ? <About checking={d === "updates"} />
     : d === "disclaimer" ? <Legal key={d} title="Disclaimer of warranty and limitation of liability"><Disclaimer /></Legal> : d === "license" ? <Legal key={d} title="GNU General Public License, version 3"><pre>{license}</pre></Legal> : null;
 }

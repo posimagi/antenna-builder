@@ -1,10 +1,11 @@
 import { useState } from "react";
 import type { Project } from "@app/core";
 import { bandMenu, bandOf, groundOf, SOILS } from "@app/parts";
-import { beginGesture, changeSettings, edit, endGesture, isUnsaved, openDialog, openProject, redo, saveProject, setBand, undo, useApp } from "../store.ts";
+import { beginGesture, edit, endGesture, isUnsaved, setBand, useApp } from "../store.ts";
 import { swrText } from "../diagram/Diagram.tsx";
 import { summarize } from "../charts/scale.ts";
 import { Engines } from "./Engines.tsx";
+import { MenuBar } from "./MenuBar.tsx";
 
 /** What the ground is made of now, as a starting point for custom numbers. */
 const soilNumbers = (p: Project) => { const g = groundOf(p); return g.kind === "real" ? { er: g.er, sigma: g.sigma } : { er: 13, sigma: 0.005 }; };
@@ -26,16 +27,10 @@ export function Header() {
   return (
     <header>
       <div className="row">
+        <MenuBar />
         <input className="title" aria-label="Project name" maxLength={200} value={s.project.name} onFocus={() => beginGesture(false)} onBlur={() => endGesture()} onChange={(e) => edit((p) => ({ ...p, name: e.target.value }))} />
-        <div className="group"><button onClick={() => openDialog("welcome")}>New</button><button onClick={() => void openProject()}>Open</button>
-          <button onClick={() => void saveProject()} title="Ctrl+S">{unsaved ? "Save •" : "Save"}</button><button onClick={() => void saveProject(true)}>Save as</button></div>
-        <div className="group"><button disabled={!s.past.length && !s.gesture} onClick={undo} title="Ctrl+Z">Undo</button><button disabled={!s.future.length} onClick={redo} title="Ctrl+Y">Redo</button></div>
+        {unsaved && <span className="unsaved" title="Save with Ctrl+S">• not saved</span>}
         <span className="grow" />
-        <label>Units <select value={s.settings.units} onChange={(e) => void changeSettings({ units: e.target.value as "metric" | "feet" })}><option value="metric">Metric</option><option value="feet">Feet</option></select></label>
-        <label title="Which bands to choose from, and where each mode is used">Band plan <select value={s.settings.region} onChange={(e) => void changeSettings({ region: e.target.value as "us" })}><option value="us">US</option><option value="global">Global</option></select></label>
-        <label>Theme <select value={s.settings.theme} onChange={(e) => void changeSettings({ theme: e.target.value as "system" })}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-        <button onClick={() => openDialog("about")}>About</button>
-        <button onClick={() => openDialog("deck")} disabled={!s.compiled.ok}>Engine input</button>
         <Engines />
       </div>
       <div className="row">

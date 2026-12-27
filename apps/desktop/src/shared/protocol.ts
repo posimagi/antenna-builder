@@ -53,5 +53,7 @@ export interface Bridge {
   /** The solver keeps stopping, so it isn't started again. */
   onSolverGone(run: () => void): void;
   closeNow(): void;
+  /** The same as clicking the close button of the window. */
+  exit(): void;
   connectSolver(): void;
 }

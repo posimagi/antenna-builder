@@ -13,6 +13,7 @@ const bridge: Bridge = {
   onClosing: (run) => { ipcRenderer.on("closing", () => run()); },
   onSolverGone: (run) => { ipcRenderer.on("solver-gone", () => run()); },
   closeNow: () => ipcRenderer.send("close-now"),
+  exit: () => ipcRenderer.send("exit"),
   connectSolver: () => ipcRenderer.send("connect-solver"),
 };
 contextBridge.exposeInMainWorld("app", bridge);

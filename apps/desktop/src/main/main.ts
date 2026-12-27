@@ -118,6 +118,8 @@ ipcMain.handle("export-text", async (_e, text: string, name: string, extension: 
 });
 ipcMain.on("title", (_e, title: string, dirty: boolean) => { unsaved = dirty; win?.setTitle(`${dirty ? "• " : ""}${title}`); });
 ipcMain.on("connect-solver", connectSolver);
+process.on("message", (m) => { if (m === "close") { if (win) win.close(); else app.quit(); } }); // Ctrl+C in tools/start.mjs
+ipcMain.on("exit", () => win?.close()); // as with its close button, so unsaved changes come up first
 ipcMain.on("close-now", () => { closing = true; win?.close(); });
 
 // ---------- window ----------
@@ -154,7 +156,7 @@ else {
   void app.whenReady().then(() => {
     if (!existsSync(join(__dirname, "renderer", "index.html")) && !process.env.APP_DEV_URL) { dialog.showErrorBox(APP_NAME, "The app hasn't been built. Run: npm run build"); app.quit(); return; }
     nativeTheme.themeSource = readSettings().theme;
-    Menu.setApplicationMenu(null); // everything is in the window, where it can be found
+    Menu.setApplicationMenu(null); // the menu bar is part of the page, where it follows the theme
     createWindow();
   });
   app.on("window-all-closed", () => app.quit());

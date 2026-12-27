@@ -7,7 +7,7 @@ import type { EngineInfo } from "@app/engines";
 import { designMHz, groundOf, settle } from "@app/parts";
 import type { PlainIssue, Settings } from "../shared/protocol.ts";
 
-export type Dialog = "welcome" | "deck" | "add" | "keys" | "detail" | "about" | "disclaimer" | "license" | null;
+export type Dialog = "welcome" | "deck" | "add" | "keys" | "detail" | "about" | "updates" | "disclaimer" | "license" | null;
 
 export interface Pinned {
   label: string;

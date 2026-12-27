@@ -5,8 +5,11 @@ import type { Page } from "@playwright/test";
 import { findNec5 } from "../../../packages/engines/src/index.ts";
 import { expect, launch, shot, test } from "./launch.ts";
 
+/** Picks something from the menu bar. */
+const pick = async (page: Page, menu: string, item: string) => { await page.locator(".menubar .top", { hasText: menu }).click(); await command(page, item).click(); };
+const command = (page: Page, item: string) => page.locator(`.drop [data-label="${item}"]`);
 const open = async (page: Page, name: string) => {
-  if (!(await page.locator("dialog").isVisible())) await page.getByRole("button", { name: "New", exact: true }).click();
+  if (!(await page.locator("dialog").isVisible())) await pick(page, "File", "New…");
   await page.locator(".starters button", { hasText: name }).first().click();
 };
 const settled = async (page: Page) => {
@@ -102,7 +105,7 @@ test("the detail of the calculation can be changed, for everything and for one p
 test("the About window has the license, the disclaimer, and the update settings", async ({ app, page }) => {
   await open(page, "Dipole");
   expect(await app.evaluate(({ app: a, BrowserWindow }) => [a.getName(), BrowserWindow.getAllWindows()[0].getTitle()])).toEqual(["K9EO Antenna Builder", expect.stringMatching(/ – K9EO Antenna Builder$/)]);
-  await page.getByRole("button", { name: "About" }).click();
+  await pick(page, "Help", "About");
   const box = page.locator("dialog"), auto = box.getByLabel("Check for updates automatically");
   await expect(box).toContainText(/Version \d+\.\d+\.\d+/);
   await expect(box).toContainText("absolutely no warranty"); await expect(box).toContainText("GNU General Public License, version 3 or any later version");
@@ -122,7 +125,7 @@ test("the About window has the license, the disclaimer, and the update settings"
   await expect(box.getByRole("region")).toContainText("TERMS AND CONDITIONS"); await expect(box).toHaveCount(1);
   await page.keyboard.press("Escape"); await expect(box).toContainText("Version"); // back to About
   await page.keyboard.press("Escape"); await expect(box).toHaveCount(0);
-  await page.getByRole("button", { name: "About" }).click(); await expect(auto).toBeChecked();
+  await pick(page, "Help", "About"); await expect(auto).toBeChecked();
   expect((await page.evaluate(() => window.app.settings())).autoUpdate).toBe(true);
 });
 
@@ -158,7 +161,7 @@ test("sliding an element on its boom updates everything and undoes in one step",
   await shot(page, "yagi-dragged");
   await page.keyboard.press("Control+z");
   await expect(director).toHaveAttribute("aria-label", before!);
-  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+  await page.keyboard.press("Alt+e"); await expect(command(page, "Undo")).toHaveAttribute("aria-disabled", "true"); await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
   await director.focus();
   await page.keyboard.press("ArrowLeft");
   await expect(director).not.toHaveAttribute("aria-label", before!);
@@ -235,7 +238,7 @@ test("settings are checked as they are typed, take formulas, and change with the
   await length.press("Enter");
   await expect(page.locator(".trim [role=status]")).toHaveCount(0);
   await expect(page.locator(".comes-to").first()).toContainText("10.2");
-  await page.getByLabel("Units").selectOption("feet");
+  await pick(page, "Config", "Feet");
   await settled(page);
   await shot(page, "feet");
 });
@@ -247,7 +250,7 @@ test("pinned results stay on the charts, in the dark as well", async ({ page }) 
   await page.getByLabel("Ground").selectOption({ index: 0 });
   await settled(page);
   await expect(page.locator(".series.pinned")).toHaveCount(1);
-  await page.getByLabel("Theme").selectOption("dark");
+  await pick(page, "View", "Dark");
   await page.getByRole("tab", { name: "Pattern" }).click();
   await page.locator('.box[aria-label^="Coax"]').click();
   await page.waitForTimeout(300);
@@ -275,7 +278,7 @@ test("a project is saved and opened again, and a bad file is refused", async ({ 
   }, file);
   await page.getByLabel("Project name").fill("My wire");
   await page.keyboard.press("Control+s");
-  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+  await expect(page.locator(".unsaved")).toHaveCount(0);
   const text = await readFile(file, "utf8");
   for (const x of ["name: My wire", "type: wire", "from: near at top", "- unun.antenna.hot to wire.near", "- coax.radio to radio.antenna"]) expect(text).toContain(x);
   await open(page, "Dipole");
@@ -286,7 +289,7 @@ test("a project is saved and opened again, and a bad file is refused", async ({ 
   await page.keyboard.press("Control+o");
   await expect(page.locator(".check.error")).toBeVisible();
   await expect(page.getByLabel("Project name")).toHaveValue("My wire");
-  await page.getByRole("button", { name: "Engine input" }).click();
+  await pick(page, "File", "Engine input…");
   await expect(page.locator(".deck")).toContainText("GW");
   await shot(page, "deck");
 });
@@ -302,7 +305,7 @@ test("files start in Documents, and then wherever the user went last", async ({ 
   const one = join(folder, "one"), two = join(folder, "two"), name = "20 m dipole.yaml";
   await mkdir(one); await mkdir(two);
   await open(page, "Dipole");
-  const saveAs = page.getByRole("button", { name: "Save as" }), openFile = page.getByRole("button", { name: "Open", exact: true });
+  const saveAs = { click: () => pick(page, "File", "Save as…") }, openFile = { click: () => pick(page, "File", "Open…") };
   await answer(null); await saveAs.click(); await saveAs.click();
   await expect.poll(asked).toEqual([join(usual, name), join(usual, name)]); // canceling changes nothing
   await answer(join(one, name)); await saveAs.click();
@@ -375,7 +378,7 @@ test("wires bend, close into loops, and connect to what they meet", async ({ pag
   await expect(side.getByLabel("Bend 2, at")).toHaveValue("north");
   await side.getByLabel("Bend 2, at").selectOption({ label: "Remove this bend" }); // out and back over the same path
   await expect(checks).toContainText("Loop touches itself");
-  await page.getByRole("button", { name: "Undo" }).click();
+  await pick(page, "Edit", "Undo");
   await expect(checks).not.toContainText("touches itself");
   await settled(page);
   expect(await number(page, "SWR")).toBeCloseTo(swr, 2);
@@ -404,19 +407,54 @@ test("wires bend, close into loops, and connect to what they meet", async ({ pag
   await shot(page, "bends");
 });
 
+test("the menus work with the mouse and the keyboard, and show their shortcuts", async ({ app, page }) => {
+  await open(page, "Yagi");
+  await settled(page);
+  const top = (name: string) => page.locator(".menubar .top", { hasText: name }), drop = page.locator(".drop"), focused = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.label ?? (document.activeElement as HTMLElement | null)?.dataset.block ?? "");
+  await expect(page.locator(".menubar .top")).toHaveText(["File", "Edit", "View", "Config", "Help"]);
+  await top("File").click();
+  await expect(command(page, "Save as…")).toContainText("Ctrl+Shift+S"); await expect(command(page, "Open…")).toContainText("Ctrl+O");
+  await shot(page, "menu-file");
+  await top("Config").hover(); // an open menu follows the pointer
+  await expect(drop).toHaveCount(1); await expect(command(page, "Metric")).toHaveAttribute("aria-checked", "true"); await expect(command(page, "US")).toHaveAttribute("aria-checked", "true");
+  await shot(page, "menu-config");
+  await page.locator("main.blocks h2").click(); await expect(drop).toHaveCount(0);
+
+  // From a selected part to a menu and back.
+  await block(page, "director").focus(); await page.keyboard.press("Enter");
+  await page.keyboard.press("Alt"); await expect.poll(focused).toBe("File");
+  await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowDown"); await expect.poll(focused).toBe("Undo");
+  await page.keyboard.press("Delete"); await expect(block(page, "director")).toHaveCount(1); // keys in a menu don't reach the drawing
+  await page.keyboard.press("d"); await expect.poll(focused).toBe("Duplicate"); await expect(command(page, "Duplicate")).toHaveAttribute("aria-disabled", "false");
+  await page.keyboard.press("Escape"); await expect(drop).toHaveCount(0); await expect.poll(focused).toBe("Edit");
+  await page.keyboard.press("Escape"); await expect.poll(focused).toBe("director");
+  await page.keyboard.press("Alt+e"); await page.keyboard.press("d"); await page.keyboard.press("d"); await expect.poll(focused).toBe("Delete");
+  await page.keyboard.press("Enter"); await expect(block(page, "director")).toHaveCount(0);
+  await page.keyboard.press("Control+Shift+Z"); await page.keyboard.press("Control+Z"); await expect(block(page, "director")).toHaveCount(1);
+  await page.keyboard.press("Control+y"); await expect(block(page, "director")).toHaveCount(0);
+
+  await page.keyboard.press("?"); await expect(page.locator(".keys")).toContainText("Ctrl+Shift+S"); await shot(page, "keys"); await page.keyboard.press("Escape");
+  await pick(page, "Help", "Check for updates"); await expect(page.locator("dialog").getByRole("status")).toContainText("can't check for updates yet"); await page.keyboard.press("Escape");
+  await pick(page, "Config", "Engines…"); await expect(page.locator("#engines")).toBeVisible(); await page.keyboard.press("Escape");
+  await app.evaluate(() => { process.env.APP_TEST_CLOSE = "1"; });
+  await pick(page, "File", "Exit"); await expect(page.locator("dialog")).toContainText("Save your changes?"); await page.locator("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await app.evaluate(() => { process.emit("message", "close", undefined); }); await expect(page.locator("dialog")).toContainText("Save your changes?"); // Ctrl+C in tools/start.mjs
+});
+
 test("bands from other countries come with the global band plan", async ({ page }) => {
   await open(page, "Dipole");
   const add = page.getByLabel("Add a band"), listed = () => add.locator("option").allInnerTexts();
   expect(await listed()).toEqual(expect.arrayContaining(["2200 m", "1.25 m", "1 mm"])); expect((await listed()).join()).not.toContain("4 m (");
-  await page.getByLabel("Band plan").selectOption("global");
+  await pick(page, "Config", "Global");
   expect((await listed()).join()).toContain("4 m (parts of Region 1)");
   await add.selectOption("4m");
   await expect(page.locator(".band.on")).toContainText("4 m");
   await settled(page);
-  await page.getByLabel("Band plan").selectOption("us");
+  await pick(page, "Config", "US");
   await expect(page.locator(".band.on")).toContainText("4 m"); // one that is in use stays
   await page.locator(".band", { hasText: "20 m" }).getByRole("button").first().click();
-  await page.getByLabel("Band plan").selectOption("global");
+  await pick(page, "Config", "Global");
   await page.locator('.bar[aria-label^="Dipole"] .grip').click();
   await expect(page.getByRole("group", { name: "Frequencies to trim for" }).getByRole("button")).toHaveCount(1); // no sub-bands
   expect((await page.evaluate(() => window.app.settings())).region).toBe("global");
@@ -426,7 +464,7 @@ test("unsaved work is never lost without a question, asked in the colors of the 
   const file = join(folder, "kept.yaml"), ask = page.locator("dialog", { hasText: "Save your changes?" }), name = page.getByLabel("Project name");
   await app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = (async () => ({ canceled: false, filePath: f })) as never; process.env.APP_TEST_CLOSE = "1"; }, file);
   await open(page, "Dipole");
-  await page.getByLabel("Theme").selectOption("dark");
+  await pick(page, "View", "Dark");
   await name.fill("Mine");
   await open(page, "Inverted V");
   await expect(ask).toContainText("“Mine” has changes");

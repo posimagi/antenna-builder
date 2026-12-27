@@ -1,15 +1,33 @@
 // `npm start`: builds the app and opens it. In WSL it hands over to Windows, where the packages, Electron, and NEC-5 belong.
+//
+// Ctrl+C closes the app like its own close button does, so it still asks about unsaved changes. Nothing here goes through a batch file, because
+// those answer Ctrl+C with "Terminate batch job (Y/N)?".
 
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, lstatSync, realpathSync, unlinkSync } from "node:fs";
+import { createRequire } from "node:module";
 import { release } from "node:os";
-import { join, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const run = (command, args) => {
-  const r = spawnSync(command, args, { stdio: "inherit" });
-  if (r.error) console.error(`Couldn't run ${command}: ${r.error.message}`);
-  return r.status ?? 1;
-};
+process.chdir(join(dirname(fileURLToPath(import.meta.url)), ".."));
+const handedOver = process.argv.includes("--from-wsl");
+
+/** What Ctrl+C does now. It depends on what is running. */
+let stop = () => process.exit(130);
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => stop());
+// WSL can't pass Ctrl+C on to Windows, so there it arrives as a line of input. The end of the input means that the terminal is gone.
+if (handedOver) process.stdin.on("data", () => stop()).on("end", () => stop()).on("error", () => stop());
+
+/** Runs a program to its end, and gives its exit code. */
+function run(command, args, options = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { stdio: ["ignore", "inherit", "inherit"], ...options }); // without input: on Windows it would wait for ours
+    stop = () => { child.kill(); process.exit(130); };
+    child.on("error", (e) => { console.error(`Couldn't run ${command}: ${e.message}`); resolve(1); });
+    child.on("exit", (code) => resolve(code ?? 1));
+  });
+}
 
 if (process.platform === "linux" && /microsoft/i.test(release())) {
   if (!process.cwd().startsWith("/mnt/")) {
@@ -17,27 +35,51 @@ if (process.platform === "linux" && /microsoft/i.test(release())) {
     process.exit(1);
   }
   console.log("This is WSL, so the app is started on the Windows side.");
-  process.exit(run("/mnt/c/Windows/System32/cmd.exe", ["/c", "npm start"]));
-}
-// npm sets npm_execpath, which avoids going through a shell.
-if (!process.env.npm_execpath) {
-  console.error("Start the app with: npm start");
-  process.exit(1);
-}
-const npm = (...args) => run(process.execPath, [process.env.npm_execpath, ...args]);
+  // Detached, or Ctrl+C would end the connection to Windows before it can carry the message.
+  const child = spawn("/mnt/c/Windows/System32/cmd.exe", ["/c", "node tools\\start.mjs --from-wsl"], { stdio: ["pipe", "inherit", "inherit"], detached: true });
+  child.stdin.on("error", () => {});
+  stop = () => child.stdin.write("stop\n");
+  child.on("error", (e) => { console.error(`Couldn't start Windows programs from WSL: ${e.message}`); process.exit(1); });
+  child.on("exit", (code) => process.exit(code ?? 1));
+} else process.exit(await start());
 
-// On Windows, npm links the app's own packages by their full path. After the project folder is moved or renamed, those links lead nowhere,
-// and the build fails with a long list of errors that don't say why.
-const links = join("node_modules", "@app"), root = realpathSync.native(".") + sep;
-if (!existsSync(links)) {
-  console.error("The packages aren't installed yet. Run this once: npm install");
-  process.exit(1);
+async function start() {
+  // On Windows, npm links the app's own packages by their full path. After the project folder is moved or renamed, those links lead nowhere,
+  // and the build fails with a long list of errors that don't say why.
+  const links = join("node_modules", "@app"), root = realpathSync.native(".") + sep;
+  if (!existsSync(links)) {
+    console.error("The packages aren't installed yet. Run this once: npm install");
+    return 1;
+  }
+  const isLost = (link) => { try { return !realpathSync.native(link).startsWith(root); } catch { return true; } };
+  const lost = ["core", "parts", "engines", "analysis", "desktop", "cli"].map((name) => join(links, name)).filter(isLost);
+  if (lost.length) {
+    console.log("The project folder was moved or renamed, so the links between its packages are made again.");
+    for (const link of lost) if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(link); // the link only, never what it points to
+    if (await run("npm install", [], { shell: true })) return 1;
+  }
+  console.log("Building the app…");
+  const failed = await run(process.execPath, ["build.mjs"], { cwd: join("apps", "desktop") });
+  return failed || open();
 }
-const isLost = (link) => { try { return !realpathSync.native(link).startsWith(root); } catch { return true; } };
-const lost = ["core", "parts", "engines", "analysis", "desktop", "cli"].map((name) => join(links, name)).filter(isLost);
-if (lost.length) {
-  console.log("The project folder was moved or renamed, so the links between its packages are made again.");
-  for (const link of lost) if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(link); // the link only, never what it points to
-  if (npm("install")) process.exit(1);
+
+function open() {
+  let program;
+  try { program = createRequire(import.meta.url)("electron"); } catch (e) { console.error(`${e.message}\nIf Electron is missing, run this once: node node_modules/electron/install.js`); return 1; }
+  return new Promise((resolve) => {
+    // On its own, so that Ctrl+C reaches only this script. On Windows that also means no console, so its messages are passed on from here.
+    const app = spawn(program, [join("apps", "desktop")], { stdio: ["ignore", "pipe", "pipe", "ipc"], detached: true });
+    app.stdout.pipe(process.stdout); app.stderr.pipe(process.stderr);
+    app.on("error", (e) => { console.error(`Couldn't open the app: ${e.message}`); resolve(1); });
+    app.on("exit", (code) => resolve(asked ? 0 : code ?? 1));
+    console.log("The app is open. Close its window or press Ctrl+C to stop it.");
+
+    let asked = false;
+    stop = () => {
+      if (asked) { app.kill("SIGKILL"); return; }
+      asked = true;
+      app.send("close", (e) => { if (e) app.kill(); }); // see main.ts
+      setTimeout(() => console.log("The app is still open, probably because of unsaved changes. Answer in its window, or press Ctrl+C again to close it without saving."), 2500).unref();
+    };
+  });
 }
-process.exit(npm("run", "build") || npm("run", "launch"));
