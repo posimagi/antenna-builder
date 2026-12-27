@@ -36,8 +36,10 @@ const BlockSchema = z.looseObject({
 });
 export type Block = z.infer<typeof BlockSchema>;
 
+/** What a soil of one's own can have. Without any conductivity, it could be the same as air, and the engines can't calculate that. */
+export const SOIL_LIMITS = { er: { min: 1, max: 100 }, sigma: { min: 0.00001, max: 10 } };
 /** Relative permittivity and conductivity (S/m), when none of the named soils fits. */
-const SiteSchema = z.object({ soil: z.string().default("average"), er: z.number().min(1).optional(), sigma: z.number().min(0).optional() });
+const SiteSchema = z.object({ soil: z.string().default("average"), er: z.number().min(SOIL_LIMITS.er.min).max(SOIL_LIMITS.er.max).optional(), sigma: z.number().min(SOIL_LIMITS.sigma.min).max(SOIL_LIMITS.sigma.max).optional() });
 
 /** How finely conductors are divided, where the usual isn't wanted. See `Detail` in mesh.ts. */
 const DetailSchema = z.object({ segments: z.number().int().min(10).max(200).optional(), tips: z.boolean().optional(), feeds: z.boolean().optional() });

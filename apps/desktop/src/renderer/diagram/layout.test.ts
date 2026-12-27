@@ -173,6 +173,9 @@ describe("block diagram", () => {
       for (const l of s.lines) if (l.look !== "wire" && !l.a.dy && !l.b.dy) expect(l.a.y).toBeCloseTo(l.b.y, 3); // level between two boxes
     }
   });
+  it("keeps the terminal of radials inside the drawing, whatever they are on", () => {
+    for (const d of DESIGNS) { const p = design(d, ["20m"]); for (const b of p.blocks.filter((x) => ["element", "wire", "mast", "boom"].includes(x.type))) for (const w of [420, 660, 850]) { const on = (q: Project) => addPart(q, "radials", { target: { on: b.id, at: "0 m" } }).project, q = on(on(p)); sound(q, scene(q, { w, h: 660 })); } }
+  });
   it("keeps the names of the terminals of a beam off the next element", () => {
     for (const w of [360, 420, 660, 1200]) {
       const s = scene(STARTERS.find((x) => x.id === "yagi")!.project, { w, h: 560 }), tag = s.pins.find((q) => q.tag?.text === "arm 1, arm 2")!.tag!, next = s.bars.find((b) => b.block === "director")!;

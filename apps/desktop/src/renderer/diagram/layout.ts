@@ -584,7 +584,8 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     for (const t of shownTerminals(b, p)) {
       const id = t.spec.id;
       if (fan) {
-        const nth = fans.filter((f) => f.at.x === fan.at.x && Math.abs(f.at.y - fan.at.y) < 30).indexOf(fan), side = (parent(b) && isUpright(parent(b)!) && parent(b)!.type === "element" ? 1 : -1) * [1, -1, 2, -2][nth % 4]; // several on one base
+        const nth = fans.filter((f) => f.at.x === fan.at.x && Math.abs(f.at.y - fan.at.y) < 30).indexOf(fan), room = Math.floor((fan.at.x - 30) / PAIR.gap); // several on one base
+        const wanted = (parent(b) && isUpright(parent(b)!) && parent(b)!.type === "element" ? 1 : -1) * [1, -1, 2, -2][nth % 4], side = room < 2 ? nth + 1 : wanted; // at the left edge, all go to the right
         if (isBonded(b, p, id) && !isWired(p, t.ref)) continue; // it is connected already
         pin(t.ref, { x: fan.at.x + PAIR.gap * side, y: fan.at.y + 5, dx: 0, dy: 1 }, { text: t.spec.short, x: fan.at.x + PAIR.gap * side + 11 * Math.sign(side), y: fan.at.y + 22, anchor: side > 0 ? "start" : "end" });
       }

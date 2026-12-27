@@ -3,7 +3,7 @@
 
 import { Document, isMap, isScalar, parseDocument, YAMLMap, type YAMLSeq } from "yaml";
 import { cableAt, plugAt } from "./edits.ts";
-import { type Block, type BlockType, type Mount, type Project, ProjectFileError, ProjectSchema } from "./project.ts";
+import { type Block, type BlockType, type Mount, type Project, ProjectFileError, ProjectSchema, SOIL_LIMITS } from "./project.ts";
 import { feedPlace, parseTerminal, propSpec, SPECS, terminalsOf } from "./specs.ts";
 
 export const FILE_FORMAT = 2;
@@ -80,8 +80,8 @@ function readPart(id: string, v: unknown): Block {
 function readGround(v: unknown): Project["site"] {
   if (v === undefined || v === null) return { soil: "average" };
   if (!isRecord(v)) return { soil: asText(v, "ground").trim().toLowerCase().replace(/\s+/g, "-") };
-  const n = (k: string) => { const x = Number(v[k]); return Number.isFinite(x) ? x : fail(`“ground.${k}” should be a number.`); };
-  return { soil: "custom", er: n("dielectric"), sigma: n("conductivity") };
+  const n = (k: string, { min, max }: { min: number; max: number }) => { const x = v[k] === null ? NaN : Number(v[k]); return x >= min && x <= max ? x : fail(`“ground.${k}” should be a number from ${min} to ${max}.`); };
+  return { soil: "custom", er: n("dielectric", SOIL_LIMITS.er), sigma: n("conductivity", SOIL_LIMITS.sigma) };
 }
 
 function readLines(p: Project, v: unknown): [string, string][] {
@@ -101,12 +101,12 @@ export function parseProject(text: string): Project {
   if (doc.errors.length) fail(`This isn't an antenna file, or it is damaged.${doc.errors[0].linePos ? ` Line ${doc.errors[0].linePos[0].line} can't be read.` : ""}`);
   const v: unknown = doc.toJS();
   if (!isRecord(v) || (!("parts" in v) && !("blocks" in v))) return fail("This isn't an antenna file: it has no list of parts.");
-  if ("blocks" in v) return fail("This file was made by an early version of the app, before the file format was settled. It can't be opened any more.");
+  if ("blocks" in v) return fail("This file was made by an early version of the app, before the file format was settled. It can't be opened anymore.");
   if (Number(v.format) > FILE_FORMAT) return fail("This file was made by a newer version of the app.");
   if (v.parts !== null && !isRecord(v.parts)) return fail("“parts” should list parts by name.");
   const list = (x: unknown) => (Array.isArray(x) ? x.map(String) : typeof x === "string" ? x.split(/[,\s]+/).filter(Boolean) : undefined);
   const draft = {
-    ...(v.name === undefined ? {} : { name: String(v.name) }), blocks: Object.entries(v.parts ?? {}).map(([id, x]) => readPart(id, x)), wires: [], site: readGround(v.ground),
+    ...(String(v.name ?? "").trim() ? { name: String(v.name) } : {}), blocks: Object.entries(v.parts ?? {}).map(([id, x]) => readPart(id, x)), wires: [], site: readGround(v.ground),
     ...(list(v.bands) ? { bands: list(v.bands) } : {}), ...(isRecord(v.detail) ? { detail: v.detail } : {}), ...(isRecord(v.layout) ? { canvas: v.layout } : {}),
   };
   const r = ProjectSchema.safeParse(draft);

@@ -57,7 +57,8 @@ To calculate it without opening the app: `npm run cli -- my-dipole.yaml`.
 | `detail` | How finely conductors are divided, if the usual isn't wanted: `{segments: 60, tips: true, feeds: true}` | the usual |
 | `layout` | Where blocks were dragged to in the drawing. It never changes a result | arranged by the app |
 
-Ground can also be given by its numbers: `ground: {dielectric: 13, conductivity: 0.005}`, with the conductivity in siemens per meter.
+Ground can also be given by its numbers: `ground: {dielectric: 13, conductivity: 0.005}`, with the conductivity in siemens per meter, from 0.00001 to 10, and
+a dielectric constant from 1 to 100.
 
 ## Parts
 

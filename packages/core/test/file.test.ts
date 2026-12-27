@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compile, emptyProject, type Project, parseProject, ProjectFileError, ProjectSchema, serializeProject } from "../src/index.ts";
+import { blockNames, compile, emptyProject, type Project, parseProject, ProjectFileError, ProjectSchema, serializeProject, UNTITLED } from "../src/index.ts";
 import { addPart, designMHz, groundOf, PARTS, STARTERS } from "@app/parts";
 
 const run = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
@@ -53,6 +53,7 @@ describe("antenna files", () => {
     const p = file('parts:\n  a: {type: mast, height: 9 m, on: ground}\n  w: {type: wire, from: "a at top, bonded", via: [{on: a, at: 5 m, north: 2 m}], to: {on: ground, west: -3 m, up: 1 m}}');
     expect(p.blocks[1]).toMatchObject({ from: { on: "a", at: "top", bonded: true }, via: [{ on: "a", at: "5 m", offset: ["2 m", "0 m", "0 m"] }], to: { on: "ground", offset: ["0 m", "-3 m", "1 m"] } });
     expect(parseProject(serializeProject(p))).toEqual(p);
+    const blank = file('name: " "\nparts:\n  a: {type: mast, on: ground, height: 9 m, name: "  "}'); expect([blank.name, blockNames(blank).a]).toEqual([UNTITLED, "Mast"]);
     const both = ["{type: mast, on: ground, north: 2 m}", "{type: mast, on: {on: ground, north: 2 m}}"].map((x) => file(`parts: {a: ${x}}`));
     expect(both[0]).toEqual(both[1]);
   });
@@ -61,6 +62,7 @@ describe("antenna files", () => {
     ["parts: {a: {type: rocket}}", /parts\.a.*rocket/], ["parts: {a: {height: 3 m}}", /no type/], ["parts:\n  a:\n    type: wire\n    diameter: #14", /parts\.a\.diameter.*empty.*14 AWG/], ["parts: {ground: {type: mast}}", /parts\.ground\.id/], ["parts: {a b: {type: mast}}", /letters, digits/],
     ["parts: {constructor: {type: mast}}", /can't be used/], ["parts: {__proto__: {type: mast}}", /can't be used|no type|early|letters/], ["parts: [1]", /by name/], ["parts: {a: {type: mast}}\nconnections: [a - b]", /a - b/], ["parts: {a: {type: mast}}\nconnections: yes", /list/],
     ["parts:\n  a: {type: mast}\n  a: {type: mast}", /damaged/], ["parts: {a: {type: mast}}\nground: {dielectric: wet, conductivity: 1}", /number/],
+    ["parts: {a: {type: mast}}\nground: {dielectric: 1, conductivity: 0}", /“ground\.conductivity” should be a number from 0\.00001 to 10\./], ["parts: {a: {type: mast}}\nground: {dielectric: 13}", /ground\.conductivity/],
   ])("explain what is wrong: %s", (text, why) => {
     expect(() => parseProject(text)).toThrow(ProjectFileError);
     expect(() => parseProject(text)).toThrow(why);

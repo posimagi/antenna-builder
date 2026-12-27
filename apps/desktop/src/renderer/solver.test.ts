@@ -88,6 +88,11 @@ describe("asking the solver", async () => {
     useEngine("other"); say(there("other"));
     say({ t: "reply", id: asks()[1].id, value: answer("20m") }); await tick();
     expect(useApp.getState().pinned).toBeNull(); expect(asks()).toHaveLength(2);
+    for (const [word, stays] of [["dipole", false], ["was", true]] as const) {
+      useApp.setState({ pinned: { label: "", word, answers: {} } });
+      useEngine("other"); expect(useApp.getState().pinned, "the same engine again").not.toBeNull();
+      useEngine(`${word} two`); expect(useApp.getState().pinned !== null, word).toBe(stays); useEngine("other");
+    }
   });
   it("works everything out again with another engine, and ignores one that was chosen before", () => {
     for (let i = 0; i < 3; i++) finish(i ? last("back") : last("main"));

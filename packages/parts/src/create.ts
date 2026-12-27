@@ -172,12 +172,18 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const free = [0.25, 0.75].find((k) => there.every((x) => Math.abs(x - k) > 0.02)) ?? largestGap([0.5, ...there], 1); // one on each side, and then between
       const mount = target ?? (host && { on: host.id, at: `${+(free * 100).toFixed(1)}%` });
       const f = designMHz(p), l = +(2.5e-7 * lam).toPrecision(2); // 10 µH on 40 m
-      return put({
+      const r = put({
         type: "load", kind: part, ...(mount ? { mount } : {}),
         ...(part === "linear" ? { length: L(0.03), spacing: L(small ? 0.01 : 0.002), diameter: thick("#12") } : {}),
         ...(part === "coil" ? { inductance: toInput(l, "inductance") } : {}),
         ...(part === "trap" ? { inductance: toInput(l, "inductance"), capacitance: toInput(1 / ((2 * Math.PI * f * 1e6) ** 2 * l), "capacitance") } : {}),
       });
+      if (part !== "linear" || !host) return r;
+      // As long as there is room for, and on a side where nothing is in the way.
+      const fits = (q: Project) => !compile(q, { ground: groundOf(q), designMHz: designMHz(q) }).issues.some((i) => i.level === "error" && i.block === r.id);
+      const sides = [{}, ...(isUpright(host) ? [90, 180, 270].map((h) => ({ heading: `${h} deg` })) : ["below", "front", "behind"].map((side) => ({ side })))];
+      for (const k of [1, 0.7, 0.5, 0.35, 0.25]) for (const side of sides) { const q = updateBlock(r.project, r.id, { length: L(0.03 * k), ...side }); if (fits(q)) return { project: q, id: r.id }; }
+      return r;
     }
     case "gamma": {
       const open = p.blocks.filter((b) => !isMatched(b, p)), all = open.some((b) => b.type === "element") ? open : p.blocks; // one that has no gamma match yet, if there is one

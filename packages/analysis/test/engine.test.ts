@@ -274,6 +274,7 @@ describe.skipIf(!path)("with NEC-5", () => {
     expect(t.swr).toBeLessThan(t.before);
     expect(parseFloat(t.value)).toBeGreaterThan(9.7);
     expect(parseFloat(t.value)).toBeLessThan(10.5);
+    for (const length of ["14 m", "7 m"]) expect(parseFloat((await sim.trim(updateBlock(p, "driven", { length }), "driven", "length", "20m", undefined, never))!.value), length).toBeCloseTo(parseFloat(t.value), 1); // from far away too
   });
   it("trims for exactly the frequency asked for, and shows results there", async () => {
     const p = STARTERS[0].project, at = async (f: number) => (await sim.trim(p, "driven", "length", "20m", f, never))!;

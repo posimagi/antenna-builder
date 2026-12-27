@@ -1,5 +1,5 @@
 import { type ReactNode, useRef, useState } from "react";
-import { type Project, UNTITLED } from "@app/core";
+import { type Project, SOIL_LIMITS, UNTITLED } from "@app/core";
 import { bandMenu, bandOf, groundOf, SOILS } from "@app/parts";
 import { beginGesture, edit, endGesture, isUnsaved, setBand, useApp } from "../store.ts";
 import { swrText } from "../diagram/Diagram.tsx";
@@ -62,8 +62,8 @@ function Ground() {
       list={[...SOILS, { id: "custom", label: "Custom soil", about: "Give its conductivity and dielectric constant yourself" }].map((x) => (
         <label key={x.id} title={x.about}><input type="radio" name="ground" checked={x.id === project.site.soil} onChange={() => choose(x.id)} onClick={(e) => { if (e.detail) e.currentTarget.closest<HTMLElement>("[popover]")!.hidePopover(); }} />{x.label}</label>))}>{label}{share && <> <small>{share} lost</small></>}</ListButton>
     {!soil && <>
-      <NumberInput label="Conductivity (S/m)" value={numbers.sigma} min={0.00001} max={10} put={(sigma) => edit((p) => ({ ...p, site: { ...soilNumbers(p), sigma, soil: "custom" } }))} />
-      <NumberInput label="Dielectric constant" value={numbers.er} min={1} max={100} put={(er) => edit((p) => ({ ...p, site: { ...soilNumbers(p), er, soil: "custom" } }))} /></>}
+      <NumberInput label="Conductivity (S/m)" value={numbers.sigma} {...SOIL_LIMITS.sigma} put={(sigma) => edit((p) => ({ ...p, site: { ...soilNumbers(p), sigma, soil: "custom" } }))} />
+      <NumberInput label="Dielectric constant" value={numbers.er} {...SOIL_LIMITS.er} put={(er) => edit((p) => ({ ...p, site: { ...soilNumbers(p), er, soil: "custom" } }))} /></>}
   </>;
 }
 

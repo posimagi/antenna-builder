@@ -179,6 +179,14 @@ describe("adding", () => {
       if (s === "yagi") expect(p.blocks.find((b) => b.type === "load")!.mount!.on).toBe("driven");
     }
   });
+  it("makes linear loading as long as there is room for, on a side that is free", () => {
+    for (const d of DESIGNS) for (const band of ["160m", "20m", "2m", "70cm"]) {
+      const p = design(d, [band]), host = p.blocks.find((b) => b.type === "element" && b.fed);
+      if (!host || p.blocks.some((b) => b.type === "gamma")) continue;
+      const length = `${+(look(p).values[`${host.id}.length`] * 0.75).toPrecision(5)} m`, r = addPart(updateBlock(p, host.id, { length }), "linear");
+      expect(errors(r.project), `${d.id} on ${band}`).toEqual([]); expect(r.project.blocks.find((b) => b.id === r.id)!.mount!.on, d.id).toBe(host.id);
+    }
+  });
   it("offers a support that carries nothing to what has none, and only takes one radio", () => {
     const says = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues, yagi = STARTERS.find((s) => s.id === "yagi")!.project;
     const lost = addPart(removeBlock(yagi, "mast"), "tree").project, [issue, ...more] = says(lost).filter((i) => i.code === "unmounted");

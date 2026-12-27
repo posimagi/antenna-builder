@@ -13,7 +13,7 @@ export function Checks() {
     return { ...i, fixes: [
       ...(wet ? [liftRadialsFix(i.block!, project, units)] : []),
       ...(usual ? [{ label: "Use the usual number of segments", apply: (p: Project) => ({ ...p, blocks: p.blocks.map((b) => (b.segments ? { ...b, segments: "" } : b)) }) }] : []),
-      ...(segments ? [{ label: `Use ${segments} segments per half wave`, apply: (p: Project) => ({ ...p, detail: { ...p.detail, segments } }) }] : []),
+      ...(segments ? [{ label: `Use ${segments} segments per half wavelength`, apply: (p: Project) => ({ ...p, detail: { ...p.detail, segments } }) }] : []),
       ...(band && project.bands.length > 1 ? [{ label: `Remove ${bandOf(band).label}`, apply: (p: Project) => ({ ...p, bands: p.bands.filter((b) => b !== band) }) }] : []),
     ] };
   });

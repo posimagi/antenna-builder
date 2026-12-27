@@ -219,11 +219,11 @@ export class Simulator {
     };
     const before = await score(start);
     let best = { v: start, swr: before }, span = 0.12;
-    for (let round = 0; round < 4; round++) {
+    for (let round = 0, further = 6; round < 4; round++) {
       const middle = best.v, steps = [-1, -0.75, -0.5, -0.25, 0.25, 0.5, 0.75, 1].map((k) => middle * (1 + k * span));
       const swr = await Promise.all(steps.map(score));
       swr.forEach((s, i) => { if (s < best.swr) best = { v: steps[i], swr: s }; });
-      span /= 4;
+      if (Math.abs(best.v / middle - 1) > span * 0.99 && further-- > 0) round--; else span /= 4; // the best so far is at the edge, so it goes on from there
     }
     if (!Number.isFinite(best.swr)) return null;
     // Report what the rounded length gives, since that is what goes into the project.

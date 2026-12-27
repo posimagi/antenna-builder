@@ -1479,7 +1479,7 @@ export function blockNames(p: Project, along: Record<string, number> = {}, rails
   }
   for (const [label, list] of groups) {
     if (label === "Director" || label === "Reflector") list.sort((x, y) => Math.abs(ahead(x)) - Math.abs(ahead(y)));
-    list.forEach((b, i) => { names[b.id] = b.name || (list.length > 1 ? `${label} ${i + 1}` : label); });
+    list.forEach((b, i) => { names[b.id] = b.name?.trim() || (list.length > 1 ? `${label} ${i + 1}` : label); });
   }
   return names;
 }

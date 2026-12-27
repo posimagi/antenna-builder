@@ -99,7 +99,11 @@ function hear(m: FromSolver) {
 
 let wanted: string | undefined;
 /** Connects to the engine at this path, or to none. */
-export function connect(path?: string) { wanted = path; set({ engine: undefined }); send({ t: "engine", path }); }
+/** A dipole to compare with was calculated by the engine before, so it goes. Results that were pinned stay, for comparing the engines. */
+export function connect(path?: string) {
+  const dipole = path !== wanted && get().pinned?.word === "dipole";
+  wanted = path; set({ engine: undefined, ...(dipole ? { pinned: null } : {}) }); send({ t: "engine", path });
+}
 
 export function startSolver() {
   wanted = get().settings.engine;
@@ -107,7 +111,7 @@ export function startSolver() {
     if (e.source !== window || e.data !== "solver-port" || !e.ports[0]) return;
     port = e.ports[0];
     port.onmessage = (x) => hear(x.data as FromSolver);
-    for (const r of replies.values()) r.reject(new Error("The solver restarted. Try again."));
+    for (const r of replies.values()) r.reject(new Error("The calculation was interrupted. Try again."));
     replies.clear();
     asked.main = asked.back = checked = null;
     tried.project = null;
@@ -120,7 +124,7 @@ export function startSolver() {
 }
 
 const ask = <T>(make: (id: number) => ToSolver) => new Promise<T>((resolve, reject) => {
-  if (!port) { reject(new Error("The solver isn't running.")); return; }
+  if (!port) { reject(new Error("Nothing can be calculated right now. Try again in a moment.")); return; }
   const id = ++count;
   replies.set(id, { resolve: resolve as (v: unknown) => void, reject });
   send(make(id));
