@@ -125,10 +125,11 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 .pin.bare circle{fill:var(--panel);stroke:var(--elec);stroke-width:2}.pin.metal.bare circle{stroke:var(--metal)}
 .pin.open circle{fill:var(--warn-fill);stroke:var(--warn);stroke-width:2.6}.pin.fits circle:not(.hit){stroke:var(--now);stroke-width:4}.pin.dim{opacity:.3}.pin:hover circle:not(.hit){stroke:var(--sel)}
 
-.view{grid-area:view}.view3d{flex:1;min-height:0;position:relative}.view3d canvas{outline:none}
-.overlay span{background:var(--panel);border-radius:4px;padding:0 5px}.overlay{position:absolute;inset:auto 8px 6px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--muted);pointer-events:none}
-.overlay button{pointer-events:auto;font-size:12.5px;padding:2px 9px}
-.coords{padding:0 10px 6px;border-top:1px solid var(--line)}
+.view{grid-area:view}.view3d{flex:1;min-height:0;position:relative}.view3d[hidden]{display:none}.swap{flex:none;margin:-4px 0;padding:0 8px;font-size:12.5px;line-height:22px;white-space:nowrap}.view3d canvas{outline:none}
+.overlay span:not(.grow){background:var(--panel);border-radius:4px;padding:0 5px;white-space:nowrap}.overlay{position:absolute;inset:auto 8px 6px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:12px;color:var(--muted);pointer-events:none}.overlay>div{display:flex;gap:5px;margin-left:auto}
+.overlay button{pointer-events:auto;font-size:12.5px;padding:2px 7px;white-space:nowrap}
+/* The colors are mixed in the same way as on the wires. */
+.amps i{display:inline-block;width:44px;height:9px;margin:0 2px;border-radius:2px;vertical-align:-0.5px;background:linear-gradient(in srgb-linear to right,var(--metal-quiet),var(--metal-hot))}
 
 .results{grid-area:res;container-type:inline-size}.results.stale .tiles,.results.stale .body{opacity:.55}
 .busy{font-weight:400}.busy::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--now);margin-right:6px}
@@ -153,7 +154,7 @@ caption{text-align:left;color:var(--muted);padding:6px 0 3px}
 th,td{text-align:right;padding:2px 6px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-weight:600;color:var(--muted)}th:first-child,td:first-child{text-align:left}tr.on{background:var(--metal-fill)}
 .losses td{padding:5px 6px}.losses .bar{width:45%;cursor:auto}.losses i{display:block;height:9px;border-radius:0 4px 4px 0;background:var(--support)}.losses .good i{background:var(--now)}.losses .good td{font-weight:600}
 .note{font-size:12.5px;margin-top:8px}
-details.table{margin-top:6px;font-size:12.5px}summary{cursor:pointer;color:var(--muted)}.scroll{overflow:auto;max-height:170px}
+details.table{margin-top:6px;font-size:12.5px}summary{cursor:pointer;color:var(--muted)}.scroll{overflow:auto;max-height:170px}.scroll.coords{flex:1;min-height:0;max-height:none;margin:0 10px 6px}.coords thead{position:sticky;top:0;background:var(--panel)}.coords thead th[colspan]{text-align:center}
 .empty{padding:14px 14px;color:var(--muted);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 pre{font:12px/1.4 "Cascadia Mono",Consolas,monospace;white-space:pre-wrap;margin:6px 0;user-select:text}
 

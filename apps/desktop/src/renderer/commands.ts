@@ -50,9 +50,9 @@ export const MENUS: Menu[] = [
   { label: "View", sections: [{ items: [
     { label: "Zoom in", keys: "Ctrl+Plus", also: ["Ctrl+Shift+Plus", "Ctrl+="], always: true, aside: true, run: () => zoomDrawing(ZOOM_STEP), off: (s) => s.choosing || s.view.zoom >= MOST_ZOOM, hint: "Makes the drawing larger. The mouse wheel does the same" },
     { label: "Zoom out", keys: "Ctrl+Minus", always: true, aside: true, run: () => zoomDrawing(1 / ZOOM_STEP), off: (s) => s.choosing || s.view.zoom <= 1 },
-    { label: "Fit the drawing", keys: "Ctrl+0", always: true, aside: true, run: () => zoomDrawing(0), off: (s) => s.choosing || s.view.zoom <= 1, hint: "Shows all of it" },
-  ] }, { title: "Theme", items: [choice("theme", "System", "system", "The same as the rest of the computer"), choice("theme", "Light", "light"), choice("theme", "Dark", "dark")] },
-    { title: "Size of the interface", items: [0.8, 1, 1.25, 1.5, 2].map((z) => choice("zoom", `${z * 100}%`, z)) }] },
+    { label: "Reset zoom", keys: "Ctrl+0", always: true, aside: true, run: () => zoomDrawing(0), off: (s) => s.choosing || s.view.zoom <= 1, hint: "Shows all of it" },
+  ] }, { title: "Interface scaling", items: [0.8, 1, 1.25, 1.5, 2].map((z) => choice("zoom", `${z * 100}%`, z)) },
+    { title: "Theme", items: [choice("theme", "System", "system", "The same as the rest of the computer"), choice("theme", "Light", "light"), choice("theme", "Dark", "dark")] }] },
   { label: "Config", sections: [
     { title: "Units", items: [choice("units", "Metric", "metric"), choice("units", "Feet", "feet")] },
     { title: "Band plan", items: [choice("region", "US", "us", "Hides the bands that aren't amateur bands in the US"), choice("region", "Global", "global", "All amateur bands of the three ITU regions")] },

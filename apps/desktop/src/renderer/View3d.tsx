@@ -8,6 +8,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import type { Focus } from "@app/analysis";
 import type { Compiled, Vec3 } from "@app/core";
 import { format, frontOf } from "@app/core";
+import { groundOf } from "@app/parts";
 import { logRadius } from "./charts/scale.ts";
 import { select, useApp } from "./store.ts";
 
@@ -31,9 +32,10 @@ interface Group { block: string; ends: number[]; colors: number[]; width: number
 function Lines({ g, onPick }: { g: Group; onPick: () => void }) {
   const size = useThree((s) => s.size), invalidate = useThree((s) => s.invalidate);
   const object = useMemo(() => {
-    const geo = new LineSegmentsGeometry(), mat = new LineMaterial({ vertexColors: true, linewidth: g.width, dashed: g.dashed, dashSize: 0.4, gapSize: 0.3 });
+    const geo = new LineSegmentsGeometry(), mat = new LineMaterial({ vertexColors: true, toneMapped: false, transparent: true, linewidth: g.width, dashed: g.dashed, dashSize: 0.4, gapSize: 0.3 });
     geo.setPositions(g.ends); geo.setColors(g.colors);
     const o = new LineSegments2(geo, mat);
+    o.renderOrder = 1; // on top of the pattern, and in the exact colors of the style sheet, so that they match the scale for the current
     if (g.dashed) o.computeLineDistances();
     return o;
   }, [g]);
@@ -79,8 +81,22 @@ function PatternSurface({ focus, size, color }: { focus: Focus; size: number; co
 /** Turns and zooms the 3D view, for its keys and its buttons. */
 export const camera: { current: ((key: string) => boolean) | null } = { current: null };
 
+/** Where to look, and from how far, so that all points are in the picture. `below` is the part of its height that the line at the bottom covers. */
+function fit(points: Vec3[], center: Vec3, from: THREE.Vector3, eye: THREE.PerspectiveCamera, below: number) {
+  const right = new THREE.Vector3(0, 0, 1).cross(from).normalize(), up = from.clone().cross(right), at = new THREE.Vector3();
+  const tall = Math.tan((eye.fov * Math.PI) / 360), side = tall * eye.aspect * 0.95, top = tall * 0.95, low = tall * (0.97 - 2 * below);
+  let r = -Infinity, l = -Infinity, u = -Infinity, d = -Infinity;
+  for (const p of points) {
+    at.set(p[0] - center[0], p[1] - center[1], p[2] - center[2]);
+    const x = at.dot(right), y = at.dot(up), z = at.dot(from);
+    r = Math.max(r, x + side * z); l = Math.max(l, side * z - x); u = Math.max(u, y + top * z); d = Math.max(d, low * z - y);
+  }
+  const far = Math.max((r + l) / (2 * side), (u + d) / (top + low));
+  return { far, target: new THREE.Vector3(...center).addScaledVector(right, (r - l) / 2).addScaledVector(up, (u - top * far + low * far - d) / 2) };
+}
+
 /** `front` is the way the antenna points, and goes to the right at first, as in the drawing. */
-function Rig({ center, radius, opened, front: [fx, fy] }: { center: Vec3; radius: number; opened: number; front: [number, number] }) {
+function Rig({ center, radius, outline, opened, front: [fx, fy] }: { center: Vec3; radius: number; outline: Vec3[]; opened: number; front: [number, number] }) {
   const { camera: eye, gl, invalidate } = useThree(), controls = useRef<OrbitControls | null>(null), fitted = useRef(0), last = useRef(-1), aimed = useRef(new THREE.Vector3()), [again, setAgain] = useState(0);
   useEffect(() => {
     const c = new OrbitControls(eye, gl.domElement);
@@ -107,13 +123,14 @@ function Rig({ center, radius, opened, front: [fx, fy] }: { center: Vec3; radius
     if (last.current === opened && fitted.current && radius / fitted.current < 1.15 && radius / fitted.current > 0.6 && aimed.current.distanceTo(new THREE.Vector3(...center)) < radius * 0.3) return;
     const from = last.current === opened && fitted.current ? eye.position.clone().sub(c.target).normalize() : new THREE.Vector3(0.34 * fx + 0.82 * fy, 0.34 * fy - 0.82 * fx, 0.42).normalize();
     fitted.current = radius; last.current = opened; aimed.current.set(...center);
-    c.target.set(...center);
-    eye.position.copy(c.target).addScaledVector(from, radius * 3.1);
+    const { far, target } = fit(outline, center, from, eye as THREE.PerspectiveCamera, 34 / Math.max(120, gl.domElement.clientHeight));
+    c.target.copy(target);
+    eye.position.copy(target).addScaledVector(from, far);
     eye.near = radius / 200; eye.far = radius * 60;
     eye.updateProjectionMatrix();
     c.update();
     invalidate();
-  }, [eye, radius, opened, center, fx, fy, invalidate, again]);
+  }, [eye, gl, radius, outline, opened, center, fx, fy, invalidate, again]);
   return null;
 }
 
@@ -133,18 +150,27 @@ class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
   override render() { return this.state.broken ? <p className="empty">The 3D view needs graphics support that isn't available here. Everything else works.</p> : this.props.children; }
 }
 
-export function View3d() {
-  const c = useApp((s) => s.compiled), project = useApp((s) => s.project), selected = useApp((s) => s.selected), focus = useApp((s) => s.answers[s.band]?.focus), fresh = useApp((s) => s.fresh);
-  const system = useApp((s) => s.settings.units), opened = useApp((s) => s.opened), colors = useColors(), [surface, setSurface] = useState(false);
-  const pieces = useMemo(() => expand(c), [c]);
+/** Size of the pattern, compared with the antenna. */
+const PATTERN = 1.1;
 
-  const { center, radius } = useMemo(() => {
+export function View3d({ hidden }: { hidden: boolean }) {
+  const c = useApp((s) => s.compiled), project = useApp((s) => s.project), selected = useApp((s) => s.selected), focus = useApp((s) => s.answers[s.band]?.focus), fresh = useApp((s) => s.fresh);
+  const system = useApp((s) => s.settings.units), opened = useApp((s) => s.opened), colors = useColors(), [surface, setSurface] = useState(true), [antenna, setAntenna] = useState(true);
+  const pieces = useMemo(() => expand(c), [c]), free = useApp((s) => groundOf(s.project).kind === "free");
+
+  const { center, radius, outline } = useMemo(() => {
     const pts = [...pieces.flatMap((p) => [p.a, p.b]), ...c.supports.flatMap((s) => [s.a, s.b])];
-    if (!pts.length) return { center: [0, 0, 2] as Vec3, radius: 6 };
+    if (!pts.length) return { center: [0, 0, 2] as Vec3, radius: 6, outline: [[-6, -6, 0], [6, -6, 0], [-6, 6, 0], [6, 6, 0], [0, 0, 6]] as Vec3[] };
     const lo = [0, 1, 2].map((i) => Math.min(...pts.map((p) => p[i]))), hi = [0, 1, 2].map((i) => Math.max(...pts.map((p) => p[i])));
     const mid = lo.map((l, i) => (l + hi[i]) / 2) as unknown as Vec3;
-    return { center: mid, radius: Math.max(0.3, Math.hypot(...lo.map((l, i) => hi[i] - l)) / 2) };
-  }, [pieces, c]);
+    const radius = Math.max(0.3, Math.hypot(...lo.map((l, i) => hi[i] - l)) / 2), size = radius * PATTERN;
+    // The room that a pattern can take, whatever its shape turns out to be, so that the view stays put when the results come in or when it is hidden.
+    const room = (free ? [-90, -50, -12, 12, 50, 90] : [12, 50, 90]).flatMap((up) => Array.from({ length: 16 }, (_, i): Vec3 => {
+      const e = (up * Math.PI) / 180, a = (i * Math.PI) / 8;
+      return [size * Math.cos(e) * Math.cos(a), size * Math.cos(e) * Math.sin(a), size * Math.sin(e)];
+    }));
+    return { center: mid, radius, outline: [...pts, ...room] };
+  }, [pieces, c, free]);
 
   const front = useMemo((): [number, number] => {
     const boom = project.blocks.find((b) => b.type === "boom" && c.rails[b.id]), pts = boom && c.rails[boom.id].points, z = pts?.[pts.length - 1];
@@ -176,20 +202,22 @@ export function View3d() {
   const grid = useMemo(() => { const unit = system === "feet" ? 0.3048 : 1, raw = (radius * 2.6) / 10 / unit, p = 10 ** Math.floor(Math.log10(raw)), step = (raw / p > 5 ? 10 * p : raw / p > 2 ? 5 * p : raw / p > 1 ? 2 * p : p) * unit; return { step, size: step * 10 }; }, [radius, system]);
   const lines = useMemo(() => { const g = new THREE.GridHelper(grid.size * 2, 20, colors.line, colors.line); g.rotation.x = Math.PI / 2; return g; }, [grid, colors]);
   return (
-    <div className="view3d">
+    <div className="view3d" hidden={hidden}>
       <Guard>
         <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: 38, up: [0, 0, 1], position: [10, -24, 14] }} onPointerMissed={() => select(null)} role="img" aria-label="Antenna in three dimensions. The arrow keys turn it, and plus and minus zoom." tabIndex={0}
           onKeyDown={(e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && camera.current?.(e.key)) e.preventDefault(); }}>
           <ambientLight intensity={1.6} /><directionalLight position={[-3, -4, 6]} intensity={1.7} />
           <primitive object={lines} />
           <North size={grid.size} color={colors.north} />
-          {groups.map((g) => <Lines key={g.block} g={g} onPick={() => select(g.block)} />)}
-          {surface && focus && <PatternSurface focus={focus} size={radius * 1.1} color={colors.now} />}
-          <Rig center={center} radius={radius} opened={opened} front={front} />
+          {antenna && groups.map((g) => <Lines key={g.block} g={g} onPick={() => select(g.block)} />)}
+          {surface && focus && <PatternSurface focus={focus} size={radius * PATTERN} color={colors.now} />}
+          <Rig center={center} radius={radius} outline={outline} opened={opened} front={front} />
         </Canvas>
       </Guard>
-      <div className="overlay"><span>Grid {format(grid.step, "length", system)}. Stronger color, more current.</span>
-        <button aria-pressed={surface} disabled={!focus} onClick={() => setSurface(!surface)}>Pattern</button></div>
+      <div className="overlay"><span><b>Grid</b> {format(grid.step, "length", system).replace(/\.00 /, " ")}</span>
+        {antenna && focus && <span className="amps"><b>Current</b> Low <i /> High</span>}
+        <span className="grow" />
+        <div><button disabled={!focus} onClick={() => setSurface(!surface)}>{surface ? "Hide pattern" : "Show pattern"}</button><button onClick={() => setAntenna(!antenna)}>{antenna ? "Hide antenna" : "Show antenna"}</button></div></div>
     </div>
   );
 }

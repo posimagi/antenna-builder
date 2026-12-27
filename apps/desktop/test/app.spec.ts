@@ -50,11 +50,38 @@ test("every starter opens and gives results", async ({ page }) => {
     await shot(page, file);
   }
   await page.getByRole("tab", { name: "Pattern" }).click();
-  await page.getByRole("button", { name: "Pattern", exact: true }).click();
   await page.waitForTimeout(300);
   await shot(page, "yagi-pattern");
   await page.getByRole("tab", { name: "Power" }).click();
   await shot(page, "yagi-power");
+});
+
+test("the 3D view starts with the antenna and its pattern, and can show the coordinates instead", async ({ app, page }) => {
+  await open(page, "Three-element Yagi");
+  await settled(page);
+  const view = page.locator("section.view"), button = (name: string) => view.getByRole("button", { name, exact: true });
+  /** Without the line at the bottom, whose buttons look different while one is used. */
+  const picture = async () => { await page.waitForTimeout(300); const b = (await view.locator("canvas").boundingBox())!; return (await page.screenshot({ clip: { ...b, height: b.height - 36 } })).toString("base64"); };
+  /** The largest difference of any color, of 255. The graphics card doesn't always round in the same way, so 0 is too strict. */
+  const apart = (a: string, b: string) => app.evaluate(({ nativeImage }, two) => {
+    const [x, y] = two.map((t) => nativeImage.createFromBuffer(Buffer.from(t, "base64")).toBitmap());
+    return x.length && x.length === y.length ? x.reduce((most, v, i) => Math.max(most, Math.abs(v - y[i])), 0) : NaN;
+  }, [a, b]);
+  await expect(view.locator(".overlay")).toHaveText(/^Grid \S+ \S+Current Low\s+HighHide patternHide antenna$/);
+  for (const word of ["Grid", "Current"]) await expect(view.locator(".overlay b", { hasText: word })).toHaveCSS("font-weight", "700");
+  const both = await picture();
+  await button("Hide pattern").click();
+  const wires = await picture(); expect(await apart(wires, both)).toBeGreaterThan(40); await shot(page, "view-antenna");
+  await button("Show pattern").click(); await button("Hide antenna").click();
+  const pattern = await picture(); expect(await apart(pattern, both)).toBeGreaterThan(40); expect(await apart(pattern, wires)).toBeGreaterThan(40); await shot(page, "view-pattern");
+  await expect(view.locator(".amps")).toHaveCount(0); // no wires, so no scale for their colors
+  await button("Show antenna").click(); expect(await apart(await picture(), both)).toBeLessThan(10);
+
+  await button("Computed coordinates").click();
+  await expect(view.locator("canvas")).toBeHidden(); await expect(view.getByRole("table")).toBeVisible(); await expect(view.getByRole("cell", { name: "Reflector" }).first()).toBeVisible();
+  await shot(page, "view-coordinates");
+  await button("3D view").click();
+  await expect(view.getByRole("table")).toHaveCount(0); expect(await apart(await picture(), both)).toBeLessThan(10); // seen from the same side as before
 });
 
 test("the power adds up, in the drawing as well, and explanations are only in tooltips", async ({ page }) => {
