@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canConnect, compile, connect, parseProject, plugOf, type Project, removeLine, serializeProject, shortsAt, swapSides, terminalsOf, turnAround } from "../src/index.ts";
+import { canConnect, compile, connect, followFeed, parseProject, plugOf, type Project, removeLine, serializeProject, shortsAt, swapSides, terminalsOf, turnAround, updateBlock } from "../src/index.ts";
 
 const wired = (parts: string, lines: string[] = []): Project => parseProject(`format: 2\nground: free space\nbands: [20m]\nparts:\n${parts}\nconnections:\n${lines.map((l) => `  - ${l}`).join("\n")}\n`);
 const BASE = `
@@ -159,5 +159,39 @@ describe("checks of the wiring", () => {
       expect(c.turned).toEqual(near === "radio" ? ["coax"] : []);
       expect(c.strands.filter((s) => s.block === "coax").map((s) => [s.pieces[0].a, s.ends[0]])).toEqual([[[0, 0, 10], `coax.${near}.shield`]]);
     }
+  });
+});
+
+describe("lines that follow a feedpoint", () => {
+  const set = (p: Project, id: string, patch: Record<string, unknown>) => followFeed(p, updateBlock(p, id, patch)), rest = straight;
+  const dipole = wired(BASE, ["coax.antenna.pin to dipole.arm1", "coax.antenna.shield to dipole.arm2", "coax.radio to radio.antenna"]);
+  const vertical = wired(VERTICAL, ["coax.antenna.pin to vertical.base", "coax.antenna.shield to radials.hub", "coax.radio to radio.antenna"]);
+
+  it("takes the pin to an end, whichever arm it was on, and leaves the shield open", () => {
+    expect(lines(set(dipole, "dipole", { feed: "end2" }))).toEqual(["coax.antenna.pin dipole.end2", ...rest]);
+    expect(lines(set(swapSides(dipole, "dipole.feedpoint"), "dipole", { feed: "0" }))).toEqual(["coax.antenna.pin dipole.end1", ...rest]);
+    expect(lines(set(dipole, "dipole", { feed: "2 m" }))).toEqual(lines(dipole));
+  });
+  it("goes from one end to the other, and to the base of an element that is put upright", () => {
+    const end = set(dipole, "dipole", { feed: "end1" });
+    expect(lines(set(end, "dipole", { feed: "end2" }))).toEqual(["coax.antenna.pin dipole.end2", ...rest]);
+    expect(lines(set(end, "dipole", { orientation: "upright" }))).toEqual(["coax.antenna.pin dipole.base", ...rest]);
+    expect(lines(set(dipole, "dipole", { orientation: "upright", feed: "center" }))).toEqual(lines(dipole));
+  });
+  it("takes both sides back to the middle, and keeps radials on the conductor", () => {
+    expect(lines(set(vertical, "vertical", { feed: "center" }))).toEqual(["coax.antenna.pin vertical.arm1", "coax.antenna.shield vertical.arm2", ...rest, "radials.hub vertical.base"]);
+    expect(lines(set(set(dipole, "dipole", { feed: "end1" }), "dipole", { feed: undefined }))).toEqual(lines(dipole));
+  });
+  it("goes with a feedpoint that is removed, except on a wire, which can be fed at an end", () => {
+    expect(lines(set(dipole, "dipole", { fed: false }))).toEqual(rest); 
+    const grounded = set(vertical, "vertical", { fed: false }); expect(lines(grounded)).toEqual([...rest, "radials.hub vertical.base"]); expect(lines(set(grounded, "vertical", { fed: true }))).toEqual(rest);
+    const wire = wired(`${BASE}\n  wire: {type: wire, from: mast at top, length: 20 m, slope: 0 deg, heading: 0 deg, fed: center}`, ["coax.antenna.pin to wire.arm1", "coax.antenna.shield to wire.arm2", "coax.radio to radio.antenna"]);
+    const end = set(wire, "wire", { fed: false }); expect(lines(end)).toEqual(["coax.antenna.pin wire.near", ...rest]);
+    expect(lines(set(end, "wire", { fed: true }))).toEqual(lines(wire));
+  });
+  it("calls an element driven once a feedline goes to its end", () => {
+    const p = set(dipole, "dipole", { fed: false }), next = followFeed(p, connect(p, "coax.antenna.pin", "dipole.end1"));
+    expect(next.blocks.find((b) => b.id === "dipole")).toMatchObject({ fed: true, feed: "end1" });
+    expect(followFeed(next, removeLine(next, "coax.antenna.pin", "dipole.end1")).blocks.find((b) => b.id === "dipole")).toMatchObject({ fed: true, feed: "end1" });
   });
 });

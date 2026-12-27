@@ -33,6 +33,13 @@ describe("editing", () => {
   });
   it("undoes a gesture that is still going on", () => { const before = height(); beginGesture(false); raise(20); undo(); expect(height()).toBe(before); });
   it("knows when there is something to save", () => { expect(isUnsaved(s())).toBe(false); raise(11); expect(isUnsaved(s())).toBe(true); undo(); expect(isUnsaved(s())).toBe(false); });
+  it("lets lines follow a feedpoint, also while a place is being typed that starts like another one", () => {
+    const lines = () => s().project.wires.map((w) => w.join(" ")).sort(), feed = (at: string) => edit((p) => updateBlock(p, "driven", { feed: at })), before = lines();
+    beginGesture(false); feed("0"); expect(lines()).not.toEqual(before); expect(lines().join()).toContain("driven.end1"); feed("0.3 m"); expect(lines()).toEqual(before); endGesture();
+    expect(s().past).toHaveLength(1);
+    feed("end2"); expect(lines().join()).toContain("driven.end2"); expect(lines().join()).not.toContain("arm"); undo(); expect(lines()).toEqual(before);
+    beginGesture(false); feed("0"); endGesture(false); expect(lines()).toEqual(before);
+  });
   it("moves to a band that still exists", () => {
     load(structuredClone(STARTERS.find((x) => x.id === "efhw")!.project), null);
     setBand("10m"); edit((p) => ({ ...p, bands: ["40m", "20m"] }));

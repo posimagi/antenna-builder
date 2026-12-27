@@ -804,11 +804,21 @@ test("a coax plugs into a radio as a whole, or splits to the two sides of an ant
   await expect(page.locator(".wire.coax")).toHaveCount(1); // from the coax to the radio
   await drag(page, await middle(spot(page, "coax.antenna.pin")), await middle(spot(page, "driven.arm1")));
   await expect(page.locator(".wire")).toHaveCount(2); // one side only
-  await expect(page.locator(".check.error", { hasText: "The shield of Coax is open at the antenna" })).toBeVisible();
+  const missing = page.locator(".check.error", { hasText: "The shield of Coax isn't connected to Dipole, only the pin." }); await expect(missing).toBeVisible();
   await shot(page, "one-side");
   await drag(page, await middle(spot(page, "coax.antenna.shield")), await middle(spot(page, "driven.arm2")));
   await expect(page.locator(".wire")).toHaveCount(3);
   await settled(page);
+  await page.keyboard.press("Control+z"); await expect(page.locator(".wire")).toHaveCount(2);
+  await missing.getByRole("button", { name: "Connect it" }).click(); // the button does the same
+  await expect(page.locator(".wire")).toHaveCount(3);
+  await settled(page);
+  // The feedline goes along to an end, and comes back with its shield.
+  await block(page, "driven").click();
+  const at = page.getByLabel("Fed at", { exact: true });
+  await at.fill("End 1"); await at.press("Enter"); await expect(page.locator(".check.error")).toContainText("The shield of Coax is open at the antenna.");
+  await at.fill("40%"); await at.press("Enter"); await expect(page.locator(".wire")).toHaveCount(3); await settled(page);
+  await at.fill("center"); await at.press("Enter"); await settled(page);
   await page.locator(".wire.coax .hit").click({ force: true }); await page.keyboard.press("Delete");
   await expect(page.locator(".wire")).toHaveCount(2); // both sides of the cable are gone
   const plug = (ref: string) => page.locator(`[data-plug="${ref}"]`);

@@ -1,7 +1,7 @@
 // Changes to a project, as pure functions. The interface, the fixes, and the tests all go through these.
 
 import type { Block, BlockType, Mount, Project } from "./project.ts";
-import { SPECS, terminalsOf } from "./specs.ts";
+import { endIds, fedEnd, isMatched, plugOf, SPECS, terminalsOf } from "./specs.ts";
 import { mateOf, shortsAt, terminalsAt } from "./wiring.ts";
 
 const ID_BASE: Partial<Record<BlockType, string>> = { feedline: "coax" };
@@ -38,6 +38,51 @@ export function rearranged(before: Project, after: Project): Project {
   if (before.wires.length === after.wires.length && before.wires.every(([a, b]) => after.wires.some((w) => same(w, a, b)))) return after;
   const { canvas: _, ...rest } = after;
   return rest;
+}
+
+/** What a feedline goes to on a conductor: both arms of its feedpoint, or the end that is fed. */
+function fedAt(b: Block, p: Project): string[] {
+  const end = fedEnd(b, p);
+  return plugOf(b, p, "feedpoint") ?? (end ? [`${b.id}.${endIds(b)[end === "end" ? 1 : 0]}`] : []);
+}
+/** The signal side of a cable, a balun, a tuner, or a radio. */
+const isLive = (p: Project, ref: string) => { const m = mateOf(ref); return !!m?.plug && m.first && ["feedline", "transformer", "network", "tuner", "radio"].includes(p.blocks.find((x) => ref.startsWith(`${x.id}.`))?.type ?? ""); };
+
+/**
+ * Lines go along when a setting moves a feedpoint. At an end there is a place for the pin only, so the shield waits for a return path. Back in the
+ * middle, the shield gets the second arm, and radials that it went to stay connected to the conductor. A feedpoint that is gone takes its lines
+ * with it. An element whose end gets a feedline is a driven one.
+ */
+export function followFeed(before: Project, after: Project): Project {
+  if (before === after) return after;
+  let p = after;
+  const at = (t: string) => p.wires.flatMap(([x, y]) => (x === t ? [y] : y === t ? [x] : []));
+  for (const b of after.blocks) {
+    const a = before.blocks.find((x) => x.id === b.id);
+    if (!a || a.type !== b.type || (b.type !== "element" && b.type !== "wire")) continue;
+    const ends = endIds(b).map((x) => `${b.id}.${x}`), then = endIds(a).map((x) => `${b.id}.${x}`), name = (t: string) => (then.includes(t) ? ends[then.indexOf(t)] : t);
+    if (ends[0] !== then[0]) p = { ...p, wires: p.wires.map(([x, y]) => [name(x), name(y)]) }; // end 1 is the base, once it stands upright
+    const old = fedAt(a, before).map(name), next = fedAt(b, after);
+    if (old.join() === next.join()) continue;
+    const was = old.length || isMatched(a, before) ? old : ends.filter((t) => at(t).some((x) => isLive(p, x))).slice(0, 1);
+    const now = next.length || b.type === "element" || isMatched(b, after) ? next : was.length === 2 ? [ends[0]] : was; // a wire without a feedpoint is fed at an end
+    const isRing = (t: string) => p.blocks.some((x) => x.type === "radials" && t.startsWith(`${x.id}.`));
+    if (!was.length && now.length === 1) p = { ...p, wires: p.wires.filter((w) => !(w.includes(now[0]) && w.some(isRing))) }; // free for the shield
+    if (!was.length || was.join() === now.join()) continue;
+    const live = [...new Set(was.flatMap((t) => at(t).filter((x) => isLive(p, x))))], back = live.map((x) => mateOf(x)!.other);
+    const rings = was.length === 1 && now.length !== 1 ? back.flatMap(at).filter(isRing) : [];
+    const cut = (w: [string, string]) => (was.length === 2 ? w.some((t) => was.includes(t)) : w.some((t) => live.includes(t) || back.includes(t)) && (now.length !== 1 || w.includes(was[0])) && w.some((t) => !mateOf(t)));
+    p = { ...p, wires: p.wires.filter((w) => !cut(w)) };
+    for (const x of now.length ? live : []) p = addLine(p, x, now[0]);
+    if (now.length === 2) for (const s of back) p = addLine(p, s, now[1]);
+    for (const r of rings) p = addLine(p, r, was[0]);
+  }
+  for (const b of p.blocks) {
+    if (b.type !== "element" || b.fed === true || isMatched(b, p)) continue;
+    const end = endIds(b).find((x) => at(`${b.id}.${x}`).some((t) => isLive(p, t) && !hasLine(before, t, `${b.id}.${x}`)));
+    if (end && before.blocks.find((x) => x.id === b.id)?.fed !== true) p = updateBlock(p, b.id, { fed: true, feed: end });
+  }
+  return p;
 }
 
 /** What was mounted on a removed block stays, unmounted, so that nothing the user made disappears with it. */

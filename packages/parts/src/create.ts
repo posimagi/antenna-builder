@@ -201,7 +201,7 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
     case "feedline": { const fed = p.blocks.find((b) => isDriven(b, p) || b.type === "gamma"); return wired(put({ ...newCoax(p, fed && c.places[fed.id]?.[2], o.units), outside: "ignore" })); }
     case "choke": {
       const line = targetBlock?.type === "feedline" ? targetBlock : p.blocks.find((b) => b.type === "feedline");
-      const long = line ? c.values[`${line.id}.length`] ?? 0 : 0, there = p.blocks.filter((b) => b.mount?.on === line?.id).map((b) => c.along[b.id] ?? 0);
+      const high = line && c.places[line.id]?.[2], long = Math.min(line ? c.values[`${line.id}.length`] ?? 0 : 0, high && high > 0.6 ? high : Infinity), there = p.blocks.filter((b) => b.mount?.on === line?.id).map((b) => c.along[b.id] ?? 0);
       const at = there.some((x) => Math.abs(x - 0.3) < 0.1) ? +largestGap(there, long).toFixed(1) : 0.3;
       return put({ type: "choke", impedance: "5 kohm", ...(line ? { mount: { on: line.id, at: target?.at ?? toInput(at, "length", o.units) } } : {}) });
     }

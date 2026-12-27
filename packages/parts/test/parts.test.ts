@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type Block, compile, dist, evaluate, mesh, parseProject, ProjectSchema, type Project, serializeProject, updateBlock, type Vec3 } from "@app/core";
-import { addPart, bandOf, BANDS, designMHz, duplicatePart, frequencyIn, groundOf, middleOf, sectionsOf, settle, STARTERS } from "../src/index.ts";
+import { type Block, cableAt, compile, dist, evaluate, followFeed, mesh, parseProject, ProjectSchema, type Project, removeBlock, removeLine, serializeProject, updateBlock, type Vec3 } from "@app/core";
+import { addPart, bandOf, BANDS, design, DESIGNS, designMHz, duplicatePart, frequencyIn, groundOf, middleOf, sectionsOf, settle, STARTERS } from "../src/index.ts";
 
 const starter = (id: string) => structuredClone(STARTERS.find((s) => s.id === id)!.project);
 const look = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
@@ -60,6 +60,55 @@ describe("files from elsewhere", () => {
   });
 });
 
+describe("missing connections", () => {
+  const run = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), lines = (p: Project) => p.wires.map((w) => [...w].sort().join(" ")).sort();
+  const problems = (p: Project) => run(p).issues.filter((i) => i.level !== "info"), designs = DESIGNS.map((d) => ({ id: d.id, p: design(d, ["20m"]) }));
+  /** One problem, whose button brings back what was there. */
+  const once = (what: string, broken: Project, whole: Project) => {
+    const all = problems(broken); expect(all.map((i) => i.message), what).toHaveLength(1); expect(all[0].fixes, `${what}: ${all[0].message}`).not.toHaveLength(0);
+    const next = followFeed(broken, all[0].fixes[0].apply(broken)); expect(lines(next), what).toEqual(lines(whole)); expect(problems(next), what).toEqual([]);
+  };
+
+  it("are said once, with a button that makes them, for each line of each design", () => {
+    for (const { id, p } of designs) p.wires.forEach((w, i) => {
+      const doubled = p.wires.some((x) => x !== w && x[0].split(".")[0] === w[0].split(".")[0] && x[1] === w[1]); // two lines from one balun to the same point
+      if (!doubled) once(`${id} without ${w.join(" to ")}`, removeLine(p, ...w), p);
+      const both = cableAt(p, i); if (both.length === 2) once(`${id} with ${w.join(" to ")} unplugged`, both.map((k) => p.wires[k]).reduce((q, x) => removeLine(q, ...x), p), p);
+    });
+  });
+  it("are said once when nothing is connected to the antenna", () => {
+    for (const { id, p } of designs) {
+      const at = p.wires.filter((w) => w.some((t) => /\.(arm1|arm2|base|near|far|hub)$/.test(t) && !w.every((x) => /\.(arm1|arm2|base|near|far|hub)$/.test(x)))), stub = p.blocks.some((b) => b.type === "stub");
+      if (at.length && !stub) once(`${id} without its feedline`, at.reduce((q, w) => removeLine(q, ...w), p), p);
+    }
+  });
+  it("lead to a working antenna after coax or the radio was removed", () => {
+    for (const { id, p } of designs) for (const gone of p.blocks.filter((b) => b.type === "feedline" || b.type === "radio")) {
+      if (gone.cable === "450-ohm line" || id === "doublet") continue;
+      const broken = removeBlock(p, gone.id), all = problems(broken); expect(all.map((i) => i.message), `${id} without ${gone.id}`).toHaveLength(1);
+      expect(problems(all[0].fixes[0].apply(broken)).map((i) => i.message), `${id} without ${gone.id}`).toEqual([]);
+    }
+  });
+  it("offer a second antenna the cable that is there, or doing without", () => {
+    const p = designs.find((d) => d.id === "dipole")!.p, two = duplicatePart(p, "driven", "metric").project, [open] = problems(two);
+    expect(open.message).toBe("Dipole 2: nothing is connected to the feedpoint."); expect(open.fixes.map((f) => f.label)).toEqual(["Connect to Balun"]); expect(problems(open.fixes[0].apply(two))).toEqual([]);
+    const yagi = designs.find((d) => d.id === "yagi")!.p, second = duplicatePart(yagi, "driven", "metric").project, [idle] = problems(second); expect(idle.fixes.map((f) => f.label)).toEqual(["Make it parasitic"]); expect(problems(followFeed(second, idle.fixes[0].apply(second)))).toEqual([]);
+    const vertical = designs.find((d) => d.id === "vertical")!.p, parasitic = followFeed(vertical, updateBlock(vertical, "vertical", { fed: false })); expect(problems(parasitic).map((i) => i.message)).toEqual(["Coax: nothing is connected to the antenna end."]);
+  });
+  it("names the part that isn't mounted, and nothing that it carries", () => {
+    const yagi = designs.find((d) => d.id === "yagi")!.p; expect(problems(removeBlock(yagi, "mast")).map((i) => i.message)).toEqual(["The radio isn't connected through to the antenna, because Driven element is left out.", "Boom isn't mounted on anything, so it and what it carries are left out."]);
+  });
+});
+
+describe("coax with its outside included", () => {
+  it("finds its way past metal supports, loops, and folded dipoles", () => {
+    for (const d of DESIGNS) for (const band of ["80m", "20m", "2m"]) for (const metal of [false, true]) {
+      const p = design(d, [band]), all = { ...p, blocks: p.blocks.map((b): Block => (b.type === "feedline" && b.cable !== "450-ohm line" ? { ...b, outside: "include" } : metal && (b.type === "mast" || b.type === "boom") ? { ...b, metal: true } : b)) };
+      const c = compile(all, { ground: groundOf(all), designMHz: designMHz(all) }); expect(c.issues.filter((i) => i.level !== "info").map((i) => i.message), `${d.id} on ${band}${metal ? " with metal supports" : ""}`).toEqual([]);
+    }
+  });
+});
+
 describe("duplicating", () => {
   it("never lands on the original", () => {
     for (const s of STARTERS) for (const b of s.project.blocks) {
@@ -102,7 +151,7 @@ describe("adding", () => {
     const text = (ids: Parameters<typeof add>[0]) => add(ids).issues.map((i) => i.message);
     expect(text(["radio", "feedline", "driven"])).toContain("The radio isn't connected through to the antenna, because Dipole is left out.");
     const p = parseProject("format: 2\nbands: [20m]\nparts:\n  v: {type: element, orientation: upright, length: 5 m, fed: base}\n  r: {type: radials, on: v at base, count: 4, length: 5 m}\n");
-    expect(compile(p, { ground: groundOf(p), designMHz: 14 }).issues.map((i) => i.message)).toContain("Radials are on Vertical, which is left out, so they are left out too.");
+    expect(compile(p, { ground: groundOf(p), designMHz: 14 }).issues.map((i) => i.message)).toContain("Vertical isn't mounted on anything, so it and what it carries are left out.");
   });
 
   it("sizes an element dropped on a boom by its place, in any unit", () => {
@@ -119,6 +168,10 @@ describe("adding", () => {
       expect(new Set(p.blocks.filter((b) => b.type === "load").map((b) => b.mount!.on)).size).toBe(1);
       if (s === "yagi") expect(p.blocks.find((b) => b.type === "load")!.mount!.on).toBe("driven");
     }
+  });
+  it("puts a second choke where the coax still hangs down", () => {
+    const p = [0, 1].reduce((q) => addPart(q, "choke").project, STARTERS.find((s) => s.id === "yagi")!.project), all = { ...p, blocks: p.blocks.map((b): Block => (b.type === "feedline" ? { ...b, outside: "include" } : b)) };
+    expect(compile(all, { ground: groundOf(all), designMHz: designMHz(all) }).issues.map((i) => i.code)).not.toContain("choke-past"); expect(p.blocks.filter((b) => b.type === "choke")).toHaveLength(2);
   });
   it("starts coils and traps with values that suit the band, and tunes traps to it", () => {
     const made = (band: string, part: "coil" | "trap") => { const p = { ...starter("dipole"), bands: [band] }, b = addPart(p, part).project.blocks.find((x) => x.type === "load")!; return { f: designMHz(p) * 1e6, l: evaluate(String(b.inductance), "inductance"), c: part === "trap" ? evaluate(String(b.capacitance), "capacitance") : 0 }; };

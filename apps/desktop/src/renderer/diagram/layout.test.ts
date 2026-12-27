@@ -163,8 +163,13 @@ describe("block diagram", () => {
       const p = but("director", {}, at), s = scene(p, { w, h: 660 }), b = s.bars.find((x) => x.block === "director")!, wide = Math.max(b.title.length * 6.8, b.sub.length * 5.8) / 2;
       sound(p, s); expect(b.label.x - wide, at).toBeGreaterThan(0); expect(b.label.x + wide, at).toBeLessThan(s.width);
     }
-    const near = scene(but("driven", {}, "2.4 m")), post = near.bars.find((b) => b.block === "mast")!.pts[0].x, tag = near.pins.find((q) => q.tag && q.block === "driven")!.tag!;
-    expect(tag.text).toBe("arm 1, arm 2"); expect(tag.anchor === "end" ? tag.x : tag.x + 62).toBeLessThan(post - 3);
+    for (const at of ["0.5 m", "1.2 m", "1.8 m", "2.1 m", "2.4 m", "2.6 m", "3 m", "3.6 m"]) for (const direction of ["horizontal", "vertical"]) {
+      const near = scene(but("driven", { direction }, at)), post = near.bars.find((b) => b.block === "mast")!.pts[0].x, plug = near.plugs.find((q) => q.block === "driven")!, tags = near.pins.flatMap((q) => (q.block === "driven" ? q.tag ?? [] : []));
+      expect(tags.map((t) => t.text).join(", ")).toBe("arm 1, arm 2");
+      for (const { x, text, anchor } of tags) { const w = text.length * 5.4, l = anchor === "end" ? x - w : x; expect(l > post + 4 || l + w < post - 4, `${at} ${direction}`).toBe(true); expect(l > plug.left + plug.w - 9 || l + w < plug.left + 9 || direction === "horizontal").toBe(true); }
+    }
+    const flat = scene({ ...STARTERS.find((s) => s.id === "dipole")!.project, blocks: STARTERS.find((s) => s.id === "dipole")!.project.blocks.map((b) => (b.id === "mast" ? { ...b, height: "0 m" } : b)) }).bars.find((b) => b.kind === "metal")!;
+    expect(new Set(flat.pts.map((q) => Math.round(q.y))).size).toBe(1); // straight, also on the ground
     const tiny = scene(but("driven", { length: "10 mm" })), d = tiny.bars.find((b) => b.block === "driven")!; expect(d.label.y + 13).toBeLessThan(d.at!.y - 12);
   });
   it("keeps names, boxes, and connectors apart, whatever is added in whichever order", () => {

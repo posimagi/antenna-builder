@@ -2,15 +2,16 @@
 // Nothing here knows about any engine. Segment counts are decided later, in mesh.ts.
 
 import { coilInductance } from "./coil.ts";
-import { addCounterpoiseFix, addRadialsFix, bondFix, connectFix, feedFix, type Fix, includeShieldFix, radioFix, setPropFix, setPropsFix } from "./fixes.ts";
+import { addCounterpoiseFix, addRadialsFix, bondFix, connectFix, type Fix, includeShieldFix, plugFix, setPropFix, setPropsFix } from "./fixes.ts";
 import { evaluate, FormulaError, type Quantity } from "./formula.ts";
+import { gaps } from "./gaps.ts";
 import { INSULATION } from "./materials.ts";
 import { removeLine, turnAround } from "./edits.ts";
 import type { Block, Mount, Project } from "./project.ts";
-import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isBonded, isDriven, isFolded, isLoop, isPost, isUpright, plugOf, propSpec, propText, setByOf, SPECS, type Terminal, terminalsOf, wireInputs } from "./specs.ts";
+import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isDriven, isFolded, isLoop, isPost, isUpright, plugOf, propSpec, propText, setByOf, SPECS, type Terminal, terminalsOf, wireInputs } from "./specs.ts";
 import { DIMS, format, type Kind, LIGHT, type UnitSystem } from "./units.ts";
 import { add, approach, clean, cross, dist, dot, fromBearing, lerp, norm, reach, rotate, scale, sub, toBearing, UP, type Vec3 } from "./vec.ts";
-import { Groups, onlyRadials, outward, sharesReturn, sideOf, terminalsAt, TWO_SIDED } from "./wiring.ts";
+import { Groups, leadsTo, onlyRadials, outward, sharesReturn, sideOf, terminalsAt, TWO_SIDED } from "./wiring.ts";
 
 export type Ground = { kind: "free" } | { kind: "perfect" } | { kind: "real"; er: number; sigma: number };
 
@@ -142,12 +143,14 @@ const NOWHERE: Vec3 = [0, 0, 0];
 const beside = (v: Vec3, axis: Vec3): Vec3 | null => { const w = sub(v, scale(axis, dot(v, axis))), n = norm(w); return n > 1e-3 ? scale(w, 1 / n) : null; };
 
 class Compiler {
-  readonly issues: Issue[] = [];
+  issues: Issue[] = [];
   readonly values: Record<string, number> = {};
   readonly places: Record<string, Vec3> = {};
   readonly along: Record<string, number> = {};
   readonly rails: Record<string, Rail> = {};
   names: Record<string, string> = {};
+  /** For parts that are left out only because of what they are mounted on. */
+  readonly carriedBy = new Map<string, string>();
   /** Whether a formula found a part by the name that it gets from its place, such as "Reflector". */
   guessed = false;
   private strands: Strand[] = [];
@@ -207,6 +210,13 @@ class Compiler {
     const parts = this.circuit();
     this.checkTerminals(ports, parts);
     this.checkGeometry();
+    // A part that is left out takes with it what it carries, which is said once.
+    for (const id of this.carriedBy.keys()) {
+      const seen = new Set<string>();
+      let root = id;
+      while (this.carriedBy.has(root) && !seen.has(root)) { seen.add(root); root = this.carriedBy.get(root)!; }
+      for (const i of this.issues) if (i.code === "unmounted" && i.block === root) i.message = i.message.replace(/so it is left out\.$/, "so it and what it carries are left out.");
+    }
     const order = { error: 0, warn: 1, info: 2 }, named = (text: string) => text.replace(/\ue000(.*?)\ue001/g, (_, id: string) => this.names[id] ?? id);
     for (const i of this.issues) { i.message = named(i.message); i.fixes = i.fixes.map((f) => ({ ...f, label: named(f.label) })); }
     this.issues.sort((a, b) => order[a.level] - order[b.level]);
@@ -345,7 +355,7 @@ class Compiler {
     try { r = this.railOf(on.id); } catch (e) {
       if (e instanceof Left && !this.left.has(b.id)) {
         this.left.add(b.id);
-        this.issue("warn", "unmounted", `${this.name(b.id)} ${this.is(b.id)} on ${this.name(on.id)}, which ${this.is(on.id)} left out, so ${this.itIs(b.id)} left out too.`, { block: b.id });
+        this.carriedBy.set(b.id, on.id);
       }
       throw e;
     }
@@ -409,7 +419,7 @@ class Compiler {
         if (isUpright(b)) {
           const lift = on && (on.type === "boom" ? b.attach !== "base" : b.attach === "center") ? n / 2 : 0; // on a boom it is held in its middle
           const base = sub(at, [0, 0, lift]);
-          return rail([base, add(base, [0, 0, n])], UP, { base: 0, top: n });
+          return rail([base, add(base, [0, 0, n])], UP, { base: 0, top: n, end1: 0, end2: n });
         }
         // On a boom, at right angles to it, and `turn` rolls it about the boom. Elsewhere, `turn` is the broadside bearing.
         const ahead = on?.type === "boom" ? parent!.axis : fromBearing(turn), up = on?.type === "boom" ? rotate(UP, ahead, turn) : UP, across = cross(up, ahead);
@@ -525,7 +535,10 @@ class Compiler {
   private connectLines() {
     for (const [a, b] of this.p.wires) {
       const x = terminalsAt(this.p, a), y = terminalsAt(this.p, b);
-      if (!x.length || x.length !== y.length) this.issue("warn", "bad-line", `A line joins ${a} to ${b}, which don't fit together. It is ignored.`);
+      if (x.length && x.length === y.length) continue;
+      const gone = !x.length ? a : !y.length ? b : null, on = gone ? this.byId.get(gone.split(".")[0]) : undefined;
+      this.issue("warn", "bad-line", !gone ? `The connection from ${a} to ${b} is ignored, because only one of them has two sides.`
+        : `The connection from ${a} to ${b} is ignored, because ${on ? `${this.name(on.id)} has no “${gone.slice(on.id.length + 1)}”` : `there is no part called “${gone.split(".")[0]}”`}.`, { block: on?.id });
     }
     this.points = this.joined(this.p.wires);
     ({ turned: this.turned, order: this.order } = outward(this.p, this.points));
@@ -616,6 +629,8 @@ class Compiler {
       const axis = this.rails[on.id].axis, u: Vec3 = on.type === "boom" ? [0, 0, -1] : scale([-1, 1, 0], Math.SQRT1_2), v = cross(axis, u);
       const rings = this.p.blocks.filter((x) => x.type === "radials" && this.rails[x.id] && held.some((h) => dist(h.t.at, this.rails[x.id].points[0]) < this.same));
       const busy = [...held.flatMap((h) => this.leads(h.t, h.b, axis)), ...rings.flatMap((x) => this.spokes(x)).map((w) => beside(w, axis)).filter((w) => w !== null)];
+      const coax = on.type !== "boom" ? [] : this.p.blocks.filter((x) => x.type === "feedline" && propText(x, "outside") === "include" && !isBalanced(x)).flatMap((x) => ["antenna", "radio"].flatMap((side) => leadsTo(this.p, x, side)));
+      if (held.some((h) => coax.some((x) => x.id === h.b.id))) busy.push([0, 0, -1]); // it hangs down from there
       let room = -1;
       for (let k = 0; k < 48; k++) { // the direction farthest from everything that leads away here
         const way = add(scale(u, Math.cos((k * Math.PI) / 24)), scale(v, Math.sin((k * Math.PI) / 24))), clear = Math.min(Math.PI / 2, ...busy.map((w) => Math.acos(Math.max(-1, Math.min(1, dot(w, way))))));
@@ -703,6 +718,10 @@ class Compiler {
     this.strand(b, path.slice(1).map((q, i) => ({ a: path[i], b: q, radius })), this.endNodes(b));
   }
 
+  private tooLong(b: Block, on: Block, room: number, what: string) {
+    return room < 5 * this.same ? `There is no room for ${this.name(b.id)} at this place on ${this.name(on.id)}. Move it.` : `${this.name(b.id)} is longer than there is room for on ${this.name(on.id)}. From here, ${what} can be up to ${this.show(room)} long.`;
+  }
+
   /** The conductors of a gamma match: a lead out from what it feeds, a rod along it, and a strap back to it. A T has two rods and no lead. */
   private rod(b: Block) {
     let on: Block;
@@ -716,7 +735,7 @@ class Compiler {
     const room = tee ? Math.min(d, r.length - d) : r.length - d, off = this.aside(on), out = scale(this.offSide(b, on, r, d), s), at = (x: number) => add(pointAt(r, x), off);
     if (n > room + this.same) {
       this.left.add(b.id);
-      this.issue("error", "long-rod", `${this.name(b.id)} is longer than there is room for on ${this.name(on.id)}. From here, its rod can be up to ${this.show(Math.max(0, room))} long.`, { block: b.id, prop: "length" });
+      this.issue("error", "long-rod", this.tooLong(b, on, room, "its rod"), { block: b.id, prop: "length" });
       return;
     }
     const start = add(at(d), out), run = (path: Vec3[], ends: [string, string | null]) => {
@@ -744,7 +763,7 @@ class Compiler {
     const inward = d > fed + this.same ? -1 : 1, way = propText(b, "runs") === "out" ? -inward : inward, room = way < 0 ? d - (fed < d ? fed : 0) : (fed > d ? fed : r.length) - d;
     if (n > room + this.same) {
       this.left.add(b.id);
-      this.issue("error", "long-rod", `${this.name(b.id)} is longer than there is room for on ${this.name(on.id)}. From here, it can be up to ${this.show(Math.max(0, room))} long.`, { block: b.id, prop: "length" });
+      this.issue("error", "long-rod", this.tooLong(b, on, room, "it"), { block: b.id, prop: "length" });
       return;
     }
     const a = pointAt(r, d), away = pointAt(r, Math.max(0, Math.min(r.length, d + way * Math.min(n, 0.01)))), axis = scale(sub(away, a), 1 / dist(away, a)), out = this.offSide(b, on, r, d), flat = cross(axis, out);
@@ -908,7 +927,24 @@ class Compiler {
     }
   }
 
-  /** The outside of a coax shield, straight down from the feedpoint. */
+  /** The way of a coax to the ground: straight down from the feedpoint, or a little to the side of what is in the way, such as a metal boom. */
+  private wayDown(at: Vec3, drop: number): Vec3[] {
+    const low = at[2] - drop, straight: Vec3[] = [at, [at[0], at[1], low]], want = this.gap / 2, most = 8 * this.gap;
+    const near = this.strands.filter((s) => !s.copies).flatMap((s) => s.pieces).filter((q) => approach(at, straight[1], q.a, q.b).d < most + q.radius + want + COAX.shield);
+    const room = (path: Vec3[]) => Math.min(...path.slice(1).flatMap((b, i) => near.map((q) => {
+      const p = { a: path[i], b }, meets = i === 0 && this.sharedEnd(p, q);
+      return meets ? (meets.along ? 0 : Infinity) : approach(p.a, p.b, q.a, q.b).d - q.radius - COAX.shield;
+    })));
+    if (room(straight) >= want) return straight;
+    for (let s = this.gap; s <= Math.min(most, drop / 2); s *= 2) {
+      const ways = Array.from({ length: 16 }, (_, k): Vec3[] => { const x = at[0] + s * Math.cos((k * Math.PI) / 8), y = at[1] + s * Math.sin((k * Math.PI) / 8); return [at, [x, y, at[2] - s], [x, y, low]]; });
+      const best = ways.map((path) => ({ path, room: room(path) })).reduce((x, y) => (y.room > x.room + 1e-6 ? y : x));
+      if (best.room >= want) return best.path;
+    }
+    return straight;
+  }
+
+  /** The outside of a coax shield, from the feedpoint to the ground. */
   private shield(b: Block) {
     const at = this.locate(b);
     if (at) this.places[b.id] = at;
@@ -939,17 +975,17 @@ class Compiler {
       return;
     }
     if (length > drop + 0.5) this.issue("info", "coax-rest", `${this.name(b.id)} drops ${this.show(drop)} straight down. The other ${this.show(length - drop)} counts for loss, but not as a wire.`, { block: b.id });
-    const end = sub(at, [0, 0, drop]), r = rail([at, end], [0, 0, -1]);
+    const path = this.wayDown(at, drop), r = rail(path, [0, 0, -1]);
     this.rails[b.id] = r;
     const cuts: Cut[] = [];
     for (const c of chokes) {
       const d = this.along[c.id];
       this.places[c.id] = pointAt(r, Math.min(d, r.length));
-      if (d > drop - 0.02) { this.issue("warn", "choke-past", `${this.name(c.id)} is beyond the part of the coax that is modeled, so it does nothing.`, { block: c.id }); this.left.add(c.id); continue; }
+      if (d > r.length - 0.02) { this.issue("warn", "choke-past", `${this.name(c.id)} is beyond the part of the coax that is modeled, so it does nothing.`, { block: c.id }); this.left.add(c.id); continue; }
       cuts.push({ d, left: `${c.id}.p`, right: `${c.id}.q` });
     }
     cuts.sort((x, y) => x.d - y.d);
-    const whole = [{ a: at, b: end, radius: COAX.shield }];
+    const whole = path.slice(1).map((q, i) => ({ a: path[i], b: q, radius: COAX.shield }));
     let start = shield, from = 0;
     for (const c of cuts) {
       if (c.d < 0.02) { this.join(start, c.left); start = c.right; continue; }
@@ -1046,7 +1082,8 @@ class Compiler {
       if (SPECS[b.type].family !== "feed" || this.left.has(b.id)) continue;
       const terms = terminalsOf(b, this.p);
       if (terms.length && b.type !== "gamma" && !terms.some((t) => this.hasLine(t.ref))) {
-        if (b.type !== "radio") this.issue("warn", "loose", `${this.name(b.id)} isn't connected to anything, so it is left out.`, { block: b.id });
+        const fed = b.type === "stub" ? this.p.blocks.filter((x) => !this.left.has(x.id) && plugOf(x, this.p, "feedpoint")) : []; // a hairpin goes across the only feedpoint there is
+        if (b.type !== "radio") this.issue("warn", "loose", `${this.name(b.id)} isn't connected to anything, so it is left out.`, { block: b.id, fixes: fed.length === 1 ? [plugFix(`Connect to ${this.name(fed[0].id)}`, `${b.id}.across`, `${fed[0].id}.feedpoint`)] : [] });
         continue;
       }
       if (terms.length) { const at = this.locate(b); if (at) this.places[b.id] = at; }
@@ -1116,34 +1153,15 @@ class Compiler {
     const conductors = this.p.blocks.some((b) => SPECS[b.type].family === "conductor");
     const ends = this.ends();
     if (!conductors) { this.issue("info", "empty", "Add something that radiates: an element or a wire."); return; }
-    if (!radios.length) this.issue("error", "no-radio", "There is no radio yet, so there is nothing to feed the antenna.", { fixes: this.feedFixes() });
     if (radios.length > 1) this.issue("error", "two-radios", "Only one radio at a time is supported so far.", { block: radios[1].id });
-
-    for (const b of this.p.blocks) {
-      if (this.left.has(b.id)) continue;
-      const terms = terminalsOf(b, this.p), used = (t: Terminal) => this.hasLine(t.ref), feed = SPECS[b.type].family === "feed";
-      if (feed && b.type !== "gamma" && b.type !== "radio" && !terms.some(used)) continue; // left out, which has been said
-      const said = new Set<string>();
-      for (const t of terms) {
-        const mates = t.spec.plug ? terms.filter((x) => x.spec.plug?.id === t.spec.plug!.id) : [t], open = mates.filter((x) => x.spec.required && !used(x) && !isBonded(b, this.p, x.spec.id));
-        if (!open.length || said.has(mates[0].ref)) continue;
-        said.add(mates[0].ref);
-        if (!radios.length && open.length === 2 && t.spec.plug?.id === "radio") continue; // there is no radio, which has been said
-        const whole = open.length === 2, first = open[0], more = { block: b.id, terminal: first.ref };
-        if (b.type === "radio") {
-          if (radios.length === 1) this.issue("error", "open-terminal", whole ? "Nothing is connected to the radio." : `The ${first.spec.short} of ${this.name(b.id)} isn't connected.`, { ...more, fixes: whole ? this.feedFixes() : [] });
-        } else if (b.type === "radials" || b.type === "counterpoise") {
-          this.issue("warn", "open-terminal", `${this.name(b.id)} ${this.is(b.id)}n't connected to anything.`, { ...more, fixes: this.returnFixesFor(first.ref, b) });
-        } else if (!whole && TWO_SIDED.includes(b.type) && first.ref === this.side(b, "antenna")[1]) {
-          if (b.type !== "transformer" && this.reachesConductor(first.ref)) continue; // the coax shield does it, or something else on the common side
-          this.issue("error", "open-terminal", b.type === "feedline" ? `The ${first.spec.short} of ${this.name(b.id)} is open at the antenna. The return current has no path.`
-            : `The return terminal of ${this.name(b.id)} is open. The return current has no path.`, { ...more, fixes: this.returnFixes(this.side(b, "antenna")[0], first.ref, b) });
-        } else {
-          this.issue("error", "open-terminal", whole ? `${this.name(b.id)}: nothing is connected to the ${t.spec.plug!.label.toLowerCase()}.` : `${this.name(b.id)}: “${first.spec.label.toLowerCase()}” isn't connected.`,
-            { ...more, fixes: SPECS[b.type].family === "conductor" || b.type === "gamma" ? this.feedFixes() : [] });
-        }
-      }
-    }
+    const { found, covered } = gaps({
+      p: this.p, units: this.o.units, left: this.left, name: (id) => this.name(id), hasLine: (t) => this.hasLine(t), reaches: (t) => this.reachesConductor(t), together: (a, b) => this.together(a, b),
+      antennaSide: (b) => this.side(b, "antenna"), heightOf: (id) => this.places[id]?.[2], returnFor: (hot, open, b) => this.returnFor(hot, open, b), returnOf: (open, b) => this.returnOf(open, b),
+    });
+    for (const { level, code, message, ...more } of found) this.issue(level, code, message, more);
+    // Where a line to a feed part is missing at a conductor, that is all there is to say about its ends.
+    const said = new Set([...covered].map((t) => t.split(".")[0]));
+    this.issues = this.issues.filter((x) => !(["not-joined", "open-loop"].includes(x.code) && said.has(x.block!)));
 
     this.checkSides();
     // A line has no length. Both sides of a feedpoint have to be in the same place, or a radiating lead would be left out.
@@ -1177,7 +1195,7 @@ class Compiler {
   /** Connections that short something, go past a part, or go through it the wrong way. All of them can be calculated, but nobody wants them. */
   private checkSides() {
     const short = new Set<string>(), sided = this.connectors(), said = (ref: string) => this.terminal(ref)!.spec.short;
-    const named = (ref: string) => { const t = said(ref); return `${/\d$/.test(t) ? t : t === "hot" ? "the hot side" : `the ${t}`} of ${this.name(ref.split(".")[0])}`; };
+    const named = (ref: string) => { const t = said(ref); return `${/\d$/.test(t) ? t : t === "hot" || t === "return" ? `the ${t} terminal` : `the ${t}`} of ${this.name(ref.split(".")[0])}`; };
     for (const { b, both: [x, y], at } of [...sided.filter((s) => s.b.type !== "stub"), ...sided.filter((s) => s.b.type === "stub")]) { // a stub that is shorted along with the rest needs no message of its own
       const node = this.find(x);
       if (node !== this.find(y) || short.has(node)) continue;
@@ -1236,24 +1254,24 @@ class Compiler {
     return { block: b, at: endIds(b)[e.end], away, height: e.at[2] };
   }
 
-  private returnFixes(hot: string, open: string, b: Block): Fix[] {
-    const e = this.endAt(hot), out: Fix[] = [];
-    // What is already there for this purpose, but not connected.
-    const idle = e && this.p.blocks.filter((x) => ["radials", "counterpoise", "wire"].includes(x.type) && x !== e.block && !this.left.has(x.id) && !plugOf(x, this.p, "feedpoint")).flatMap((x) => {
-      const t = terminalsOf(x, this.p).find((q) => (!this.hasLine(q.ref) || onlyRadials(this.p, q.ref)) && this.together(hot, q.ref));
+  /** For an open return terminal: what is already there for this purpose, but not connected, or parts to add. */
+  private returnFor(hot: string, open: string, b: Block): { to?: string; fixes: Fix[] } {
+    const e = this.endAt(hot), fixes: Fix[] = [];
+    const idle = e && this.p.blocks.filter((x) => ["radials", "counterpoise", "wire"].includes(x.type) && (x !== e.block || isLoop(x)) && !this.left.has(x.id) && !plugOf(x, this.p, "feedpoint")).flatMap((x) => {
+      const t = terminalsOf(x, this.p).find((q) => this.find(q.ref) !== this.find(hot) && (!this.hasLine(q.ref) || onlyRadials(this.p, q.ref)) && this.together(hot, q.ref));
       return t ? [{ x, ref: t.ref }] : [];
     }).sort((x, y) => Number(x.x.type === "wire") - Number(y.x.type === "wire"))[0];
-    if (idle) return [connectFix(`Connect to ${this.name(idle.x.id)}`, open, idle.ref)];
+    if (idle) return { to: idle.ref, fixes: [connectFix(`Connect to ${this.name(idle.x.id)}`, open, idle.ref)] };
     if (e && (e.block.type === "element" || e.block.type === "wire")) {
       const lam = LIGHT / this.o.designMHz;
-      if (e.block.type === "element" && isUpright(e.block)) out.push(addRadialsFix(e.block.id, open, e.height > 0.05 ? "raised" : "buried", lam, this.o.units));
-      if (e.height > 0.3 && !(e.block.type === "element" && isUpright(e.block))) out.push(addCounterpoiseFix(e.block.id, e.at, open, toBearing(scale(e.away, -1)), lam, this.o.units));
+      if (e.block.type === "element" && e.at === "base") fixes.push(addRadialsFix(e.block.id, open, e.height > 0.05 ? "raised" : "buried", lam, this.o.units));
+      else if (e.height > 0.3) fixes.push(addCounterpoiseFix(e.block.id, e.at, open, toBearing(scale(e.away, -1)), e.height, lam, this.o.units));
     }
     if (b.type !== "feedline") {
       const line = this.p.blocks.find((x) => x.type === "feedline" && !isBalanced(x) && this.find(this.side(x, "antenna")[1]) === this.find(this.side(b, "radio")[1]));
-      if (line && (!e || e.height > 0.3)) out.push(connectFix("Use the coax shield", open, this.side(line, "antenna")[1], line.id));
+      if (line && (!e || e.height > 0.3)) fixes.push(connectFix("Use the coax shield", open, this.side(line, "antenna")[1], line.id));
     }
-    return out;
+    return { fixes };
   }
 
   /** Whether conductors end in the same place at these two, so that a line can join them. */
@@ -1262,7 +1280,8 @@ class Compiler {
     return at(a).some((x) => at(b).some((y) => dist(x.at, y.at) < this.same));
   }
 
-  private returnFixesFor(terminal: string, b: Block): Fix[] {
+  /** For radials or a counterpoise that nothing is connected to: the part that needs them, or what they are tied to. */
+  private returnOf(terminal: string, b: Block): Fix[] {
     for (const x of this.p.blocks) {
       const [live, back] = this.side(x, "antenna");
       if (TWO_SIDED.includes(x.type) && this.hasLine(live) && !this.hasLine(back) && this.together(live, terminal)) return [connectFix(`Connect to ${this.name(x.id)}`, terminal, back)];
@@ -1271,23 +1290,13 @@ class Compiler {
     return tie && conducts(this.byId.get(tie.on)!) ? [bondFix(`Connect to ${this.name(tie.on)}`, b.id, "mount")] : [];
   }
 
-  /** Offer to connect a radio to an obvious feedpoint. */
-  private feedFixes(): Fix[] {
-    for (const b of this.p.blocks) {
-      if (b.type === "feedline" && this.hasLine(`${b.id}.antenna.pin`) && !this.hasLine(`${b.id}.radio.pin`)) return [radioFix("Connect a radio to the feedline", b.id)];
-      if (b.type === "gamma" && !this.left.has(b.id) && !this.hasLine(`${b.id}.radio.pin`)) return [feedFix(`Feed ${this.name(b.id)} through coax`, b.id, this.places[b.id]?.[2], this.o.units)];
-      if ((b.type === "element" || b.type === "wire") && !this.left.has(b.id)) {
-        const t = terminalsOf(b, this.p).filter((x) => x.spec.plug);
-        if (t.length === 2 && !t.some((x) => this.hasLine(x.ref))) return [feedFix(`Feed ${this.name(b.id)} through coax`, b.id, this.places[b.id]?.[2], this.o.units)];
-      }
-    }
-    return [];
-  }
-
   // ---------- geometry checks ----------
 
-  /** Whether one of two parts holds the other. */
-  private isHeld(a: string, b: string) { return [...this.ties.values()].some((t) => (t.block === a && t.on === b) || (t.block === b && t.on === a)); }
+  /** Whether one of two parts holds the other, also through something in between, such as a wire that carries a counterpoise. */
+  private isHeld(a: string, b: string) {
+    const holds = (x: string, y: string) => { const all = new Set([y]); for (const id of all) for (const t of this.ties.values()) if (t.block === id) all.add(t.on); return all.has(x); };
+    return holds(a, b) || holds(b, a);
+  }
 
   private checkGeometry() {
     const real = this.o.ground.kind !== "free";
@@ -1315,9 +1324,13 @@ class Compiler {
       if (p.block === q.block) return;
       const near = approach(p.a, p.b, q.a, q.b);
       if (near.d > close) return;
-      const add = (code: string, say: () => void) => { const key = `${p.block} ${q.block} ${code}`, old = found.get(key); if (!old || x < old.x || (x === old.x && y < old.y)) found.set(key, { x, y, say }); };
+      const add = (code: string, say: () => void, key = `${p.block} ${q.block} ${code}`) => { const old = found.get(key); if (!old || x < old.x || (x === old.x && y < old.y)) found.set(key, { x, y, say }); };
       const [a, b] = [this.name(p.block), this.name(q.block)], rod = [p.block, q.block].map((id) => this.byId.get(id)!).find((r) => r.type === "gamma" || r.type === "load"), ends = this.sharedEnd(p, q);
-      if (ends) {
+      const coax = [p.block, q.block].map((id) => this.byId.get(id)!).find((r) => r.type === "feedline");
+      if (coax) { // where it hangs isn't up to the user
+        if (ends ? ends.along : near.d < p.radius + q.radius + 1e-4) add("touching", () => this.issue("error", "touching", `The outside of ${this.name(coax.id)} can't be included, because on its way down it would touch ${coax.id === p.block ? b : a}.`,
+          { block: coax.id, prop: "outside", fixes: [setPropFix("Ignore the outside of the coax", coax.id, "outside", "ignore")] }), coax.id);
+      } else if (ends) {
         if (ends.along) add("overlap", () => this.issue("error", "overlap", `${a} and ${b} lie on top of each other.`, { block: q.block }));
       } else if (near.d < p.radius + q.radius + 1e-4) {
         add("touching", () => this.issue("error", "touching", `${a} and ${b} touch where they cross. ${rod ? "Put it on another side, or further away." : "Separate them, or tie one to the other there."}`, { block: rod?.id ?? q.block, ...(rod ? { prop: "side" } : {}) }));

@@ -46,31 +46,46 @@ export const connectFix = (label: string, a: string, b: string, shield?: string)
   apply: (p) => addLine(shield ? updateBlock(p, shield, { outside: "include" }) : p, a, b),
 });
 
-/** Coax and a radio for an element or a gamma match that has neither, reusing a radio that is waiting. `height` is where it is fed. */
-export const feedFix = (label: string, blockId: string, height?: number, units?: UnitSystem): Fix => ({
+interface Feeding {
+  /** Where the shield goes if the other side is a single end. */
+  back?: string;
+  /** How high the feedpoint is, which sets the length of new coax. */
+  height?: number;
+  units?: UnitSystem;
+  /** What has to change before there is anything to connect to. */
+  first?: Fix["apply"];
+}
+/** Connects a whole connector to another one or to a feedpoint, or its pin to a single end. */
+export const plugFix = (label: string, from: string, to: string, { back, first }: Feeding = {}): Fix => ({
+  label,
+  apply: (p) => { const q = connect(first ? first(p) : p, from, to); return back ? addLine(q, `${from}.shield`, back) : q; },
+});
+
+/** New coax and a radio, or the radio that is waiting. */
+export const feedFix = (label: string, to: string, how: Feeding = {}): Fix => ({
   label,
   apply: (p) => {
-    const line = addBlock(p, newCoax(p, height, units));
-    const plug = p.blocks.find((b) => b.id === blockId)?.type === "gamma" ? "radio" : "feedpoint", next = connect(line.project, `${line.id}.antenna`, `${blockId}.${plug}`);
-    return radioFix("", line.id).apply(next);
+    const line = addBlock(p, newCoax(p, how.height, how.units));
+    return radioFix("", `${line.id}.radio`).apply(plugFix("", `${line.id}.antenna`, to, how).apply(line.project));
   },
 });
 
-export const radioFix = (label: string, lineId: string): Fix => ({
+export const radioFix = (label: string, plug: string): Fix => ({
   label,
   apply: (p) => {
     const waiting = p.blocks.find((b) => b.type === "radio" && !isWired(p, `${b.id}.antenna`));
     const radio = waiting ? { project: p, id: waiting.id } : addBlock(p, { type: "radio", power: "100 W" });
-    return connect(radio.project, `${lineId}.radio`, `${radio.id}.antenna`);
+    return connect(radio.project, plug, `${radio.id}.antenna`);
   },
 });
 
-export const addCounterpoiseFix = (on: string, at: string, terminal: string, bearing: number, wavelength: number, units?: UnitSystem): Fix => ({
+/** One that slopes down by 30°, unless that would take it into the ground. */
+export const addCounterpoiseFix = (on: string, at: string, terminal: string, bearing: number, height: number, wavelength: number, units?: UnitSystem): Fix => ({
   label: "Add a counterpoise",
   apply: (p) => {
     const r = addBlock(p, {
       type: "counterpoise", mount: { on, at }, length: toInput(wavelength * 0.05, "length", units),
-      heading: toInput(bearing, "angle"), droop: "30 deg", diameter: "#14",
+      heading: toInput(bearing, "angle"), droop: wavelength * 0.025 < height * 0.8 ? "30 deg" : "0 deg", diameter: "#14",
     });
     return addLine(r.project, `${r.id}.near`, terminal);
   },

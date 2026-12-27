@@ -46,6 +46,9 @@ function neighbors({ wires }: Project): Map<string, string[]> {
   return out;
 }
 
+/** What the lines at a terminal go to. */
+export const linesTo = (p: Project, ref: string): readonly string[] => neighbors(p).get(ref) ?? [];
+
 /** Every terminal that lines join to this one. */
 function joinedTo(p: Project, ref: string): Set<string> {
   const all = new Set([ref]), near = neighbors(p); // what is added while this runs is visited, too
@@ -70,6 +73,18 @@ export function shortsAt(p: Project, refs: string[]): Set<string> {
 export const TWO_SIDED: readonly string[] = ["feedline", "transformer", "network", "tuner"];
 /** The two terminals of a part on one of its sides. */
 export const sideOf = (id: string, side: string): [string, string] => [`${id}.${side}.pin`, `${id}.${side}.shield`];
+
+/** What the lines on one side of a part lead to, also through cables, baluns, and tuners. */
+export function leadsTo(p: Project, b: Block, plug: string): Block[] {
+  const seen = new Set([b.id]), next = [...plugOf(b, p, plug)!], out: Block[] = [];
+  for (const ref of next) for (const t of linesTo(p, ref)) {
+    const x = p.blocks.find((q) => t.startsWith(`${q.id}.`));
+    if (!x || seen.has(x.id)) continue;
+    seen.add(x.id); out.push(x);
+    if (TWO_SIDED.includes(x.type)) next.push(...plugOf(x, p, t.includes(".radio.") ? "antenna" : "radio")!);
+  }
+  return out;
+}
 
 /**
  * Goes from the radio outward, one part at a time. `order` is the order in which power gets to the parts. `turned` are those that are connected

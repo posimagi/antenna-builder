@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import type { Answer, Stability } from "@app/analysis";
-import { compile, type Compiled, emptyProject, parseProject, type Project, rearranged, serializeProject, type UnitSystem } from "@app/core";
+import { compile, type Compiled, emptyProject, followFeed, parseProject, type Project, rearranged, serializeProject, type UnitSystem } from "@app/core";
 import type { EngineInfo } from "@app/engines";
 import { designMHz, groundOf, settle } from "@app/parts";
 import type { PlainIssue, Settings } from "../shared/protocol.ts";
@@ -47,6 +47,8 @@ export interface State {
   pinned: Pinned | null;
   /** The project at the start of a drag or a stretch of typing, which become one undo step. */
   gesture: Project | null;
+  /** What was typed during that time, before any lines followed a feedpoint: “0.3 m” starts as “0”, which is an end. */
+  typed: Project | null;
   /** True while something is being moved, when a quick answer beats a fine one. */
   dragging: boolean;
   /** The pane that takes the place of the others, if one does. */
@@ -74,7 +76,7 @@ export const MOST_ZOOM = 5;
 export const useApp = create<State>(() => ({
   project: first, compiled: look(first, "metric"), past: [], future: [], saved: first, path: null, selected: null, line: null, band: "20m", focus: undefined,
   answers: {}, fresh: false, busy: false, engineIssues: [], unfit: {}, stability: null, failure: null, engine: undefined,
-  settings: { engines: [], units: "metric", theme: "system", region: "us", zoom: 1, started: true, autoUpdate: false }, pinned: null, gesture: null, dragging: false, big: null, dialog: null, question: null, message: null, view: WHOLE, opened: 0, choosing: true,
+  settings: { engines: [], units: "metric", theme: "system", region: "us", zoom: 1, started: true, autoUpdate: false }, pinned: null, gesture: null, typed: null, dragging: false, big: null, dialog: null, question: null, message: null, view: WHOLE, opened: 0, choosing: true,
 }));
 
 const get = useApp.getState, set = useApp.setState;
@@ -95,20 +97,20 @@ function show(p: Project, more: Partial<State> = {}) {
 export type Edit = (p: Project) => Project;
 
 export function edit(fn: Edit, more: Partial<State> = {}) {
-  const s = get(), next = rearranged(s.project, fn(s.project));
-  if (next === s.project) { if (Object.keys(more).length) set(more); return; }
-  show(next, { ...(s.gesture ? {} : { past: [...s.past.slice(-199), s.project], future: [] }), message: null, ...more });
+  const s = get(), base = s.gesture ?? s.project, from = s.typed ?? s.project, typed = fn(from), next = rearranged(base, followFeed(base, typed));
+  if (typed === from || next === s.project) { if (Object.keys(more).length) set(more); return; }
+  show(next, { ...(s.gesture ? { typed } : { past: [...s.past.slice(-199), s.project], future: [] }), message: null, ...more });
 }
 
 /** Everything until `endGesture` is one undo step. */
-export function beginGesture(dragging: boolean) { if (!get().gesture) set({ gesture: get().project, dragging }); }
+export function beginGesture(dragging: boolean) { if (!get().gesture) set({ gesture: get().project, typed: null, dragging }); }
 export function endGesture(keep = true) {
   const s = get();
   if (!s.gesture) return;
   const base = s.gesture;
-  if (!keep) show(base, { gesture: null, dragging: false });
-  else if (base !== s.project) set({ gesture: null, dragging: false, past: [...s.past.slice(-199), base], future: [] });
-  else set({ gesture: null, dragging: false });
+  if (!keep) show(base, { gesture: null, typed: null, dragging: false });
+  else if (base !== s.project) set({ gesture: null, typed: null, dragging: false, past: [...s.past.slice(-199), base], future: [] });
+  else set({ gesture: null, typed: null, dragging: false });
 }
 
 export function undo() {
@@ -123,7 +125,7 @@ export function redo() {
 }
 
 export function load(p: Project, path: string | null, saved = p) {
-  set({ selected: null, answers: {}, pinned: null, failure: null, engineIssues: [], band: p.bands[0], focus: undefined, gesture: null, view: WHOLE, opened: get().opened + 1 });
+  set({ selected: null, answers: {}, pinned: null, failure: null, engineIssues: [], band: p.bands[0], focus: undefined, gesture: null, typed: null, view: WHOLE, opened: get().opened + 1 });
   show(p, { past: [], future: [], saved, path, dialog: null, message: null });
 }
 
