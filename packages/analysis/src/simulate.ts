@@ -65,16 +65,18 @@ export interface Stability { stable: boolean; reason: string }
 interface Outcome { swr: number; gamma: Cx; /** reflection at the radio */ figures: PatternFigures; surplus: number }
 
 /**
- * `surplus` is power radiated over power that reached the antenna. More than 1 is impossible, so it shows an error in the calculation. `own`: `half` leaves out
- * the numbers of segments that parts have of their own.
+ * `surplus` is power radiated, or lost in coils and the like, over power that reached the antenna. More than 1 is impossible, so it shows an error in the
+ * calculation. `sum` is the same without soil, and with the wire's own loss, so it has to be 1. The gain is off by as much. `own`: `half` leaves out the numbers
+ * of segments that parts have of their own.
  */
-export function judge(fine: Outcome, half: Outcome, own = false): Stability {
+export function judge(fine: Outcome, half: Outcome, own = false, sum = 1): Stability {
   const how = `Calculating with half the ${own ? "usual " : ""}detail`;
   const match = Math.hypot(fine.gamma.re - half.gamma.re, fine.gamma.im - half.gamma.im), gain = Math.abs(fine.figures.gain - half.figures.gain);
   // Half the detail changes the reflection by about 2.4 times the real error of the answer shown (1.5 to 9.7 times).
-  const stable = match < 0.1 && gain < 0.4 && fine.surplus < 1.03;
+  const off = 10 * Math.log10(Math.max(sum, 1e-3)), adds = Math.abs(off) < 0.4, stable = match < 0.1 && gain < 0.4 && fine.surplus < 1.03 && adds;
   const show = (s: number) => (s < 10 ? s.toFixed(2) : "over 10");
   if (fine.surplus >= 1.03) return { stable, reason: `The calculation shows ${Math.round((fine.surplus - 1) * 100)}% more power leaving the antenna than reaching it. Check for parts that are very close together or very thick${own ? ", or that have too few segments" : ""}.` };
+  if (!adds) return { stable, reason: off > 0 ? `The calculation shows ${Math.round((sum - 1) * 100)}% more power leaving the antenna than reaching it, so the gain is about ${off.toFixed(1)} dB too high.` : `The calculation loses ${Math.round((1 - sum) * 100)}% of the power that reaches the antenna, so the gain is about ${(-off).toFixed(1)} dB too low.` };
   const same = match < 0.02 && show(fine.swr) === show(half.swr) && gain < 0.05;
   return {
     stable, reason: same ? `${how} gives the same answer.`
@@ -256,10 +258,21 @@ export class Simulator {
       const r = known.get(f), s = r && solveFeed(c.parts, c.ports, r.y, f), pattern = s && combine(r, s.ports, s.powerIn);
       if (!s || !pattern) return null;
       const z0 = c.parts.find((p) => p.kind === "source")?.z0 ?? 50, fig = figures(pattern);
-      return { swr: s.swr, gamma: reflection(s.z, z0), figures: fig, surplus: s.powerAntenna > 1e-6 * s.powerIn ? (fig.radiated * s.powerIn) / s.powerAntenna : 1 };
+      return { swr: s.swr, gamma: reflection(s.z, z0), figures: fig, surplus: balance(c, s, fig) };
     };
-    const fine = await at(project, "fine"), half = await at(usual, "coarse");
-    return fine && half ? judge(fine, half, own) : null;
+    const fine = await at(project, "fine"), half = fine && await at(usual, "coarse");
+    return fine && half ? judge(fine, half, own, this.engine.leaks ? await this.sum(project, band, focusPoint(band, focus), signal) : 1) : null;
+  }
+
+  /** What comes out of the antenna for each watt that goes in, with the same segments but without soil, or over perfect ground if something stands on it. */
+  private async sum(project: Project, band: string, f: number, signal: AbortSignal): Promise<number> {
+    const { c, m } = this.prepare(project, band, "fine");
+    if (!m || m.ground.kind !== "real" || m.touchesSoil) return 1;
+    const mesh: Mesh = { ...m, ground: { kind: m.wires.some((w) => Math.min(w.a[2], w.b[2]) < 1e-6) ? "perfect" : "free" } };
+    let r: FrequencyResult | undefined;
+    await this.engine.run({ mesh, frequencies: [f], patterns: [f] }, (x) => { r = x; }, signal);
+    const s = r && solveFeed(c.parts, c.ports, r.y, f), pattern = s && combine(r!, s.ports, s.powerIn);
+    return s && pattern ? balance(c, s, figures(pattern), currentsOf(mesh, r!, s.ports, f)?.lost) : 1;
   }
 
   deck(project: Project, band: string, focus?: number): string {
@@ -309,8 +322,14 @@ function powerOf(c: Compiled, s: FeedSolution, f: PatternFigures, wire: number |
   return { figures: { ...f, radiated: sky / s.powerIn }, losses: [...losses.filter((l) => l.watts > s.powerIn * 5e-4), { kind: "radiated", block: null, label: "Radiated", watts: sky }] };
 }
 
+/** Power that leaves the antenna, or is lost in its coils and in its wire, for each watt that reaches it. */
+export function balance(c: Compiled, s: FeedSolution, f: PatternFigures, wire = 0): number {
+  const loads = Object.entries(s.parts).reduce((t, [block, r]) => t + (c.outward.includes(block) ? 0 : r.lost), 0), into = s.powerAntenna + loads;
+  return into > 1e-6 * s.powerIn ? (f.radiated * s.powerIn + wire + loads) / into : 1;
+}
+
 /** The current in each segment, and the power lost in the resistance of all of them. */
-function currentsOf(m: Mesh, r: FrequencyResult, volts: Cx[], f: number) {
+export function currentsOf(m: Mesh, r: FrequencyResult, volts: Cx[], f: number) {
   if (!r.currents) return null;
   const n = m.segments, ends = new Float32Array(n * 6), amps = new Float32Array(n), ohms = new Float64Array(n), blocks: string[] = Array.from({ length: n }, () => "");
   let k = 0;

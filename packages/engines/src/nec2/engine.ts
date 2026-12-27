@@ -16,7 +16,7 @@ import { parseNec2 } from "./parse.ts";
  * Only a long wire that is fed at its end needs it.
  * A wire near the soil needs short ones, or NEC-2 connects it to the soil.
  */
-export const NEC2_RULES: MeshRules = { density: 40, tips: 1, feeds: 1, ends: 1 / 8, loads: { density: 320, shortest: 3 }, shortest: 8, reach: 1.5, joins: 1e-3 };
+export const NEC2_RULES: MeshRules = { density: 40, tips: 1, feeds: 1, ends: 1 / 8, loads: { density: 320, shortest: 3, joined: 8 }, shortest: 8, reach: 1.5, joins: 1e-3 };
 const BIG = 300; // segments, where a full pattern takes long enough to show a rough one first
 /** How long one frequency may take, in milliseconds. 2,900 segments took 20 s on the development PC with nothing else going on. */
 const patience = (segments: number) => 30_000 + 270_000 * Math.min(1, segments / 3000) ** 3;
@@ -47,6 +47,7 @@ interface Task { deck: string; signal: AbortSignal; limit: number; resolve: (r: 
 export class Nec2Engine implements Engine {
   readonly id = "nec2";
   readonly rules = NEC2_RULES;
+  readonly leaks = true as const;
   readonly capabilities = { buriedWires: false, sourceAt: "segment-center" as const, maxSegments: 3000 };
   private path: string;
   private parallel: number;
@@ -87,7 +88,7 @@ export class Nec2Engine implements Engine {
     // What it says about rods covers the rest.
     const met = rods.size ? [] : joints(c, mhz).sort((a, b) => b.ratio - a.ratio), worst = met.find((x) => x.far && x.ratio >= 4) ?? met[0];
     if (worst?.ratio >= 4) say("warn", "thick", `NEC-2 isn't exact where thin wire meets thick tubing, as at ${worst.a === worst.b ? name(worst.a) : `${name(worst.a)} and ${name(worst.b)}`}. ${worst.far ? "SWR and gain can both be far off." : "The gain can be about 0.5 dB off, and the resonant frequency slightly."}`, worst.a);
-    else if (worst?.ratio >= 1.2) say("info", "tapered", `NEC-2 isn't exact for tubing of several diameters, as in ${name(worst.a)}. The resonant frequency may be slightly off.`, worst.a);
+    else if (worst?.ratio >= 1.2) say("info", "tapered", `NEC-2 isn't exact ${worst.a === worst.b ? `for tubing of several diameters, as in ${name(worst.a)}` : `where different diameters meet, as at ${name(worst.a)} and ${name(worst.b)}`}. The resonant frequency may be slightly off.`, worst.a);
     if (m.segments > 1200) say("info", "slow", `This is a big model (${m.segments.toLocaleString("en-US")} segments), so results take longer.`);
     return out;
   }

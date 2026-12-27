@@ -44,8 +44,8 @@ export interface Strand {
   insulation: string;
   /** How many segments the whole part gets, if the user has decided that. */
   segments?: number;
-  /** The part has a coil, a trap, or the like in it. */
-  loaded?: boolean;
+  /** What the part has in it: a coil, a trap, or a capacitor, or only a resistor. */
+  loaded?: "reactive" | "resistive";
   /** A ring of identical copies about a vertical axis (radials). */
   copies?: { count: number; center: Vec3 };
 }
@@ -211,8 +211,8 @@ class Compiler {
     this.liftSurfaceHubs();
     this.liftLooseEnds();
     this.settleEnds();
-    const loaded = new Set(this.p.blocks.map((b) => (b.type === "load" && b.kind !== "linear" && this.places[b.id] ? b.mount?.on : undefined)));
-    for (const s of this.strands) { const b = this.byId.get(s.block)!; if (propText(b, "segments")) s.segments = this.val(b, "segments"); if (loaded.has(s.block)) s.loaded = true; }
+    const loads = this.p.blocks.filter((b) => b.type === "load" && b.kind !== "linear" && this.places[b.id]), loaded = (id: string) => { const all = loads.filter((b) => b.mount?.on === id); return !all.length ? undefined : all.every((b) => b.kind === "resistor") ? "resistive" as const : "reactive" as const; };
+    for (const s of this.strands) { const b = this.byId.get(s.block)!; if (propText(b, "segments")) s.segments = this.val(b, "segments"); const has = loaded(s.block); if (has) s.loaded = has; }
     const ports = this.ports();
     const parts = this.circuit();
     this.checkTerminals(ports, parts);

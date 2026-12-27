@@ -108,6 +108,7 @@ describe("NEC-2", () => {
     expect(says(plane)).toContain("about 0.5 dB off"); expect(says(plane)).not.toContain("far off"); expect(says(plane, "20m")).toContain("SWR and gain can both be far off."); expect(says(plane, "20m")).not.toContain("0.5 dB");
     const feed = "  coax: {type: feedline, cable: RG-213, length: 20 m}\n  radio: {type: radio}\nconnections:\n  - coax.radio to radio.antenna\n";
     const yagi = (rest: string) => parseProject(`name: a\nbands: [20m]\nparts:\n  mast: {type: mast, on: ground, height: 15 m}\n  boom: {type: boom, on: mast at top, length: 5 m, metal: true, diameter: 60 mm}\n  driven: {type: element, on: boom at 2 m, orientation: across, length: 10.1 m, fed: center, diameter: 12 mm}\n  director: {type: element, on: "boom at 5 m, bonded", orientation: across, length: 9.6 m, diameter: 12 mm}\n${rest}${feed}  - coax.antenna.pin to driven.arm1\n  - coax.antenna.shield to driven.arm2\n`);
+    const mild = design(DESIGNS.find((d) => d.id === "ground-plane")!, ["2m"]); expect(says({ ...mild, blocks: mild.blocks.map((b) => (b.id === "vertical" ? { ...b, diameter: "4 mm" } : b)) })).toContain("where different diameters meet, as at Radials and Vertical.");
     expect(says(yagi(""))).toBe(""); // no current flows from the middle of an element into the boom
     const tower = (to: string) => parseProject(`name: b\nbands: [80m]\nparts:\n  tower: {type: element, name: Tower, orientation: vertical, on: ground, up: 0.1 m, length: 18 m, diameter: 250 mm}\n  radials: {type: radials, on: ground, up: 0.1 m, count: 8, length: 20 m, placement: raised, diameter: 2 mm}\n  post: {type: anchor point, on: ground, north: 0.8 m, height: 0.3 m}\n  shunt: {type: wire, from: tower at 0 m, via: [post at top], to: "${to}", diameter: 2 mm}\n${feed}  - radials.hub to tower.base\n  - coax.antenna.pin to shunt.near\n  - coax.antenna.shield to radials.hub\n`);
     for (const to of ["tower at 9 m, bonded", "tower at top, bonded"]) expect(says(tower(to))).toContain("as at Wire and Tower. SWR and gain can both be far off.");
@@ -184,6 +185,15 @@ describe("NEC-2", () => {
     await sim.solve({ project: p, band: "20m", quality: "coarse" }, (u) => all.push(u), never);
     expect(all.at(-1)!.answer!.focus!.figures.radiated).toBeLessThan(1e-6); expect(all.at(-1)!.issues.map((i) => i.code)).toEqual(["engine-no-power"]);
     expect(await sim.stability(p, "20m", undefined, never)).toMatchObject({ stable: true });
+  });
+
+  it("finds out without soil whether the power adds up, and how far off the gain is", async () => {
+    // Over soil, what NEC-2 loses looks like ground loss. NEC-5 has 0.45 dB less gain for the first, 0.87 dB more for the second, and the same for the rest.
+    const sim = new Simulator(engine), rate = async (p: Project, band: string) => (await sim.stability(p, band, undefined, never))!, made = (id: string, band: string) => design(DESIGNS.find((d) => d.id === id)!, [band]);
+    const high = await rate(made("ground-plane", "20m"), "20m"); expect(high.stable).toBe(false); expect(high.reason).toMatch(/10% more power .* the gain is about 0\.4 dB too high/);
+    const low = await rate(addPart(made("remote-tuner", "2m"), "coil").project, "2m"); expect(low.stable).toBe(false); expect(low.reason).toMatch(/loses \d+% of the power .* the gain is about 0\.[789] dB too low/);
+    const dipole = made("dipole", "20m"), metal = { ...dipole, blocks: dipole.blocks.map((b) => (b.type === "mast" ? { ...b, metal: true } : b)) };
+    for (const p of [dipole, metal, addPart(dipole, "resistor").project]) expect(await rate(p, "20m")).toMatchObject({ stable: true });
   });
 
   it("says so when the engine can't solve a model", async () => {

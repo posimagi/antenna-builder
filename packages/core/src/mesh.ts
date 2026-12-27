@@ -48,10 +48,11 @@ export interface MeshRules {
   /** The same for a long wire that is fed at its very end, where the current changes fastest. */
   ends: number;
   /**
-   * The same for a conductor with a coil or a trap in it, along all of its length, but none shorter than this many conductor radii.
+   * The same for a conductor with a coil or a trap in it, along all of its length, but none shorter than this many conductor radii: `shortest`,
+   * or `joined` if it meets something else at one of its ends, such as radials. If that is thicker or thinner, a resistor alone needs none of this.
    * Null where short segments beside the feedpoints (`feeds`) are enough.
    */
-  loads: { density: number; shortest: number } | null;
+  loads: { density: number; shortest: number; joined: number } | null;
   /** Halving stops at this many conductor radii. */
   shortest: number;
   /** How much of a buried radial gets short segments, in wavelengths in the soil. */
@@ -143,9 +144,16 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
   };
   const whole = new Map<string, number>(); // length of each part
   for (const s of c.strands) whole.set(s.block, (whole.get(s.block) ?? 0) + s.pieces.reduce((t, q) => t + dist(q.a, q.b), 0));
+  /** How many times thicker than the thinnest the thickest is where a conductor meets something else at one of its ends, or null if it doesn't. The other arm of a dipole and the other end of a loop don't count. */
+  const meets = (block: string) => {
+    const width = (e: typeof ends[number]) => { const q = c.strands[e.i].pieces; return q[e.end ? q.length - 1 : 0].radius; };
+    const all = ends.filter((e) => c.strands[e.i].block === block).map((e) => ends.filter((x) => dist(x.at, e.at) < c.same)).filter((met) => met.some((x) => c.strands[x.i].copies || met.filter((y) => c.strands[y.i].block === c.strands[x.i].block).length < 2) && met.length > 1);
+    return all.length ? Math.max(...all.map((met) => Math.max(...met.map(width)) / Math.min(...met.map(width)))) : null;
+  };
+  const steps = new Map((rules.loads ? [...new Set(c.strands.filter((s) => s.loaded).map((s) => s.block))] : []).map((block) => [block, meets(block)]));
   /** Length of the segments of a conductor with a coil or a trap in it, if the engine wants short ones there. */
-  const loaded = c.strands.filter((s) => s.loaded && !s.segments), many = loaded.reduce((t, s) => t + s.pieces.reduce((u, q) => u + dist(q.a, q.b), 0), 0);
-  const fine = new Map(loaded.flatMap((s) => (rules.loads ? [[s.block, Math.min(air, less * Math.max(LIGHT / topMHz / 2 / rules.loads.density, many / MANY, rules.loads.shortest * Math.max(...s.pieces.map((q) => q.radius))))] as const] : [])));
+  const loaded = c.strands.filter((s) => s.loaded && !s.segments && (s.loaded === "reactive" || (steps.get(s.block) ?? 1) < 1.5)), many = loaded.reduce((t, s) => t + s.pieces.reduce((u, q) => u + dist(q.a, q.b), 0), 0);
+  const fine = new Map(loaded.flatMap((s) => (rules.loads ? [[s.block, Math.min(air, less * Math.max(LIGHT / topMHz / 2 / rules.loads.density, many / MANY, (steps.get(s.block) ? rules.loads.joined : rules.loads.shortest) * Math.max(...s.pieces.map((q) => q.radius))))] as const] : [])));
   const share = (i: number, end: 0 | 1) => {
     const s = c.strands[i], at = tip(s, end);
     if (fine.has(s.block)) return 1;

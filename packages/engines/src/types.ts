@@ -58,6 +58,8 @@ export interface Engine {
   capabilities: Capabilities;
   /** How this engine wants conductors divided. */
   rules: MeshRules;
+  /** Power can go missing in it, or come from nowhere. Over soil, that looks like more or less ground loss, so only a second calculation without soil shows it. */
+  leaks?: true;
   detect(): Promise<EngineInfo>;
   /** What this engine cannot do with this model. */
   review(c: Compiled, m: Mesh, ground: Ground, mhz: number, units?: UnitSystem): Issue[];
