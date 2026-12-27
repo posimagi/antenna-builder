@@ -3,8 +3,7 @@ import {
   type Block, blockNames, cableAt, canConnect, canMatch, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, feedPlace, format, INCH, isDriven, isLoop, isPost, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
   propText, setByOf, shownTerminals, SPECS, swapSides, type Terminal, terminalsOf, tiesOf, toInput, turnsFor, updateBlock, usualPlace, wireInputs, wireSetBy, withUnit,
 } from "@app/core";
-import { bandFor, bandOf, CABLES, cableOf, designMHz, freeEnd, frequencyIn, groundOf, middleOf, sectionsOf } from "@app/parts";
-import { mhz } from "../charts/scale.ts";
+import { bandFor, bandOf, CABLES, cableOf, designMHz, freeEnd, frequencyIn, groundOf, mhz, middleOf, sectionsOf } from "@app/parts";
 import { shown } from "../commands.ts";
 import { deleteSelection, duplicateSelection, niceStep, swrText } from "../diagram/Diagram.tsx";
 import { match, trim } from "../solver.ts";

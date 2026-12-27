@@ -111,6 +111,8 @@ export function frequencyIn(b: Band, text: string): number | null {
   const tries = m[2] ? (/k/i.test(m[2]) ? [n / 1000, thousands / 1000] : [/g/i.test(m[2]) ? n * 1000 : n]) : [n, n / 1000, n * 1000]; // 14,250 kHz too
   return tries.find(inside) ?? null;
 }
+/** Three decimals, or four when they are needed: 14.250, 5.3685. More on the lowest bands, and only as many as needed on the highest: 0.1368, 10250. */
+export const mhz = (f: number) => (f >= 1000 ? String(+f.toFixed(2)) : f < 1 ? f.toFixed(5).replace(/0$/, "") : f.toFixed(4).replace(/0$/, ""));
 /** New parts are sized for the first band of the project. */
 export const designMHz = (p: Project) => middleOf(bandOf(p.bands[0]));
 

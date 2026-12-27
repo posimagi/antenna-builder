@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import { REACH, reach, Simulator, type Update } from "@app/analysis";
 import { format, parseProject, ProjectFileError, serializeProject } from "@app/core";
 import { EngineError, findNec5, openEngine, recognize } from "@app/engines";
-import { bandId, bandOf, BANDS, settle, STARTERS } from "@app/parts";
+import { bandId, bandOf, BANDS, mhz, settle, STARTERS } from "@app/parts";
 
 const { values: o, positionals } = parseArgs({
   allowPositionals: true,
@@ -49,10 +49,10 @@ try {
       for (const i of u?.issues ?? []) console.log(`  ${{ error: "Problem", warn: "Warning", info: "Note" }[i.level]}: ${i.message}`);
       const a = u?.answer;
       if (a) {
-        for (const p of a.points) console.log(`  ${p.f.toFixed(3)} MHz  ${p.z.re.toFixed(1).padStart(8)} ${p.z.im < 0 ? "-" : "+"} j${Math.abs(p.z.im).toFixed(1).padEnd(7)} SWR ${p.swr.toFixed(2)}`);
+        for (const p of a.points) console.log(`  ${mhz(p.f).padStart(8)} MHz  ${p.z.re.toFixed(1).padStart(8)} ${p.z.im < 0 ? "-" : "+"} j${Math.abs(p.z.im).toFixed(1).padEnd(7)} SWR ${p.swr.toFixed(2)}`);
         const x = a.focus;
         if (x) {
-          console.log(`  At ${x.f} MHz: ${x.figures.gain.toFixed(2)} dBi at ${+x.figures.elevation.toFixed(1)}° up, bearing ${x.figures.bearing}°, front-to-back ${x.figures.frontToBack.toFixed(1)} dB`);
+          console.log(`  At ${mhz(x.f)} MHz: ${x.figures.gain.toFixed(2)} dBi at ${+x.figures.elevation.toFixed(1)}° up, bearing ${x.figures.bearing}°, front-to-back ${x.figures.frontToBack.toFixed(1)} dB`);
           const far = reach(x.figures), r = REACH[far];
           console.log(`  ${r.label}: ${x.figures[far].toFixed(2)} dBi, averaged from ${r.from}° to ${r.to}° up`);
           for (const l of x.losses) console.log(`    ${l.label.padEnd(28)} ${format(l.watts, "power")}`);

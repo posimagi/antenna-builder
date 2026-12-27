@@ -1,10 +1,10 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Project, SOIL_LIMITS, UNTITLED } from "@app/core";
-import { bandMenu, bandOf, groundOf, SOILS } from "@app/parts";
+import { bandMenu, bandOf, groundOf, mhz, SOILS } from "@app/parts";
 import { beginGesture, edit, endGesture, isUnsaved, setBand, useApp } from "../store.ts";
 import { swrText } from "../diagram/Diagram.tsx";
 import { APP_NAME } from "../../shared/name.ts";
-import { mhz, percent, summarize } from "../charts/scale.ts";
+import { percent, summarize } from "../charts/scale.ts";
 import { shown } from "../commands.ts";
 import { Engines } from "./Engines.tsx";
 import { MenuBar } from "./MenuBar.tsx";

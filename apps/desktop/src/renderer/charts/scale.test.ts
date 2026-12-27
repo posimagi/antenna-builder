@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BANDS } from "@app/parts";
-import { bandTicks, edgeOf, logRadius, mhz, powerTable, someWatts, summarize, swrAt, swrTicks, swrTop, watts } from "./scale.ts";
+import { BANDS, mhz, sweepOf } from "@app/parts";
+import { bandTicks, logRadius, powerTable, rangeOf, someWatts, summarize, swrAt, swrTicks, swrTop, watts } from "./scale.ts";
 
 describe("watts in the drawing", () => {
   it("have the decimals of the table, so that a small loss of a small radio isn't 0 W", () => {
@@ -66,7 +66,18 @@ describe("frequencies", () => {
       for (const t of all) { expect(t.f).toBeGreaterThanOrEqual(b.from - 1e-9); expect(t.f).toBeLessThanOrEqual(b.to + 1e-9); expect(Number(t.text), b.id).toBeCloseTo(t.f, 9); }
     }
   });
-  it("doesn't pretend to know the edges of a range too exactly", () => { expect([14.17283, 0.136789, 146.31149, 10457.283].map(edgeOf)).toEqual(["14.173", "0.13679", "146.311", "10457"]); });
+  it("doesn't pretend to know the edges of a range too exactly", () => {
+    const text = (from: number, to: number) => rangeOf([], (from + to) / 2, [from, to]);
+    expect(text(14.17283, 14.2)).toBe("14.173 to 14.200"); expect(text(0.136789, 0.137)).toBe("0.13679 to 0.1370"); expect(text(146.31149, 147)).toBe("146.311 to 147.000"); expect(text(10457.283, 10460)).toBe("10457 to 10460");
+  });
+  it("knows the edges of a band, and keeps the lowest SWR inside the range", () => {
+    for (const b of BANDS) {
+      const points = sweepOf(b).map((f) => ({ f, swr: 1.2 })), s = summarize(points)!;
+      expect(rangeOf(points, s.best.f, s.usable!)).toBe(`${mhz(b.from)} to ${mhz(b.to)}`); expect(Math.abs(+mhz(b.from) - b.from) + Math.abs(+mhz(b.to) - b.to), b.id).toBeLessThan(1e-9);
+    }
+    expect(rangeOf([{ f: 5.3305 }, { f: 5.3343 }, { f: 5.3381 }], 5.3343, [5.3305, 5.33612])).toBe("5.3305 to 5.336"); // the edge of 60 m
+    expect(rangeOf([], 5.3343, [5.33412, 5.33434])).toBe("5.334 to 5.3343"); expect(rangeOf([], 5.3388, [5.33862, 5.3391])).toBe("5.3386 to 5.339");
+  });
   it("shows as many decimals as are needed", () => { expect([14.25, 5.3685, 144, 14.0751].map(mhz)).toEqual(["14.250", "5.3685", "144.000", "14.0751"]); });
   it("reads the SWR between points, and never beyond them", () => {
     const p = [{ f: 14, swr: 1 }, { f: 14.1, swr: 2 }, { f: 14.2, swr: 4 }];

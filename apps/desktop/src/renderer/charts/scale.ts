@@ -1,6 +1,7 @@
 // Shared arithmetic for the charts and the tables beside them.
 
 import type { Loss } from "@app/analysis";
+import { mhz } from "@app/parts";
 
 /** Radius for a gain on the scale antenna books use: about a third of the way in at 20 dB down, zero never quite reached. */
 export const logRadius = (gain: number, outer: number) => 0.89 ** ((outer - Math.max(gain, outer - 60)) / 2);
@@ -56,10 +57,13 @@ export function summarize(points: { f: number; swr: number }[], limit = 2): SwrS
   return { best: points[i], usable: [edge(-1), edge(1)] };
 }
 
-/** Three decimals, or four when they are needed: 14.250, 5.3685. More on the lowest bands, and only as many as needed on the highest: 0.1368, 10250. */
-export const mhz = (f: number) => (f >= 1000 ? String(+f.toFixed(2)) : f < 1 ? f.toFixed(5).replace(/0$/, "") : f.toFixed(4).replace(/0$/, ""));
-/** The same for where the SWR crosses 2:1. That lies between two calculated points, so 1 kHz is as fine as it gets, or 1 MHz on microwaves. */
-export const edgeOf = (f: number) => mhz(f < 1 ? f : f >= 1000 ? Math.round(f) : Math.round(f * 1000) / 1000);
+/** Where the SWR crosses 2:1. That lies between two calculated points, so 1 kHz is as fine as it gets, or 1 MHz on microwaves. */
+const crossing = (f: number) => mhz(f < 1 ? f : f >= 1000 ? Math.round(f) : Math.round(f * 1000) / 1000);
+/** The range under 2:1. An edge that is a calculated point, such as the edge of the band, is known exactly. Rounding never leaves the best frequency outside. */
+export function rangeOf(points: { f: number }[], best: number, [from, to]: [number, number]): string {
+  const known = (f: number) => points.some((p) => Math.abs(p.f - f) < 1e-9), text = (f: number, out: boolean) => (known(f) || out ? mhz(f) : crossing(f));
+  return `${text(from, +crossing(from) > best)} to ${text(to, +crossing(to) < best)}`;
+}
 /** Round frequencies along a band, as many as there is room for, with the decimals that their distance needs. */
 export function bandTicks(from: number, to: number, most = 7): { f: number; text: string }[] {
   for (let e = Math.floor(Math.log10((to - from) / most)); ; e++) for (const k of [1, 2, 5]) {

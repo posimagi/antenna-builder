@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Answer, SweepPoint } from "@app/analysis";
-import { bandOf } from "@app/parts";
+import { bandOf, mhz } from "@app/parts";
 import { swrText } from "../diagram/Diagram.tsx";
-import { bandTicks, edgeOf, mhz, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
+import { bandTicks, rangeOf, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
 
 const W = 420, TALL = 218, L = 34, R = 12, T = 14, B = 30;
 
@@ -19,7 +19,7 @@ export function Swr({ table, onTable, ...shown }: Shown & { table: boolean; onTa
     <figure className="chart">
       <figcaption><span>
         {s && answer.points.length > 1 && (same ? <>SWR {swrText(s.best.swr)} across the whole band.</> : s.usable
-          ? <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz. Under 2:1 from {edgeOf(s.usable[0])} to {edgeOf(s.usable[1])}{all ? ", the whole band." : "."}</>
+          ? <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz. Under 2:1 from {rangeOf(answer.points, s.best.f, s.usable)}{all ? ", the whole band." : "."}</>
           : <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz, so nowhere under 2:1 in this band.</>)}{!table && untunedOf(answer).length > 0 && " The dashed line is the SWR on the antenna side of the tuner."}
       </span><button className="swap" onClick={() => onTable(!table)}>{table ? "SWR chart" : "SWR table"}</button></figcaption>
       {table ? <SwrTable {...shown} /> : <SwrChart {...shown} />}

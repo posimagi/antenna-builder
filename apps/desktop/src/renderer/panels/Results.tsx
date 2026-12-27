@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { azimuthCut, elevationCut, gainAt, REACH, reach } from "@app/analysis/pattern";
 import { format } from "@app/core";
-import { middleOf, bandOf } from "@app/parts";
-import { edgeOf, mhz, powerTable, summarize, swrAt } from "../charts/scale.ts";
+import { bandOf, mhz, middleOf } from "@app/parts";
+import { powerTable, rangeOf, summarize, swrAt } from "../charts/scale.ts";
 import { brief } from "../diagram/layout.ts";
 import { PolarChart } from "../charts/PolarChart.tsx";
 import { Swr } from "../charts/SwrChart.tsx";
@@ -50,7 +50,7 @@ function AllBands() {
       <tbody>{bands.map((id) => {
         const a = answers[id], sum = a && summarize(a.points), g = a?.focus?.figures;
         return <tr key={id} className={id === now ? "on" : ""}><td><button className="link" onClick={() => setBand(id)}>{bandOf(id).label}</button></td>
-          {sum && g ? <><td>{swrText(sum.best.swr)} at {mhz(sum.best.f)}<small>{sum.usable ? `under 2:1 from ${edgeOf(sum.usable[0])} to ${edgeOf(sum.usable[1])}` : "never under 2:1"}</small></td><td>{db(g.gain, " dBi")}<small title={ABOUT[reach(g)]}>{REACH[reach(g)].label} {db(g[reach(g)])}</small></td><td>{angle(g.elevation)}°</td><td>{Math.round(g.radiated * 100)}%</td></>
+          {sum && g ? <><td>{swrText(sum.best.swr)} at {mhz(sum.best.f)}<small>{sum.usable ? `under 2:1 from ${rangeOf(a.points, sum.best.f, sum.usable)}` : "never under 2:1"}</small></td><td>{db(g.gain, " dBi")}<small title={ABOUT[reach(g)]}>{REACH[reach(g)].label} {db(g[reach(g)])}</small></td><td>{angle(g.elevation)}°</td><td>{Math.round(g.radiated * 100)}%</td></>
             : unfit[id] ? <td colSpan={4} className="muted" title={unfit[id].why}>{unfit[id].word[0].toUpperCase() + unfit[id].word.slice(1)}</td> : <td colSpan={4} className="muted">Calculating…</td>}</tr>;
       })}</tbody></table></>
   );
