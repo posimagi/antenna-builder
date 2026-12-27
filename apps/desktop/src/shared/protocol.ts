@@ -30,13 +30,16 @@ export type FromSolver =
   /** `stopped`: it was cut short by something else, so there is no answer. */
   | { t: "reply"; id: number; value?: unknown; error?: string; stopped?: boolean };
 
-/** An engine that the user added. The name and version are what it said about itself when it last worked. */
-export interface KnownEngine { path: string; name: string; version: string | null }
+/** An engine in the list. The name and version are what it said about itself when it last worked. `included` is NEC-2, which comes with the app. */
+export interface KnownEngine { path: string; name: string; version: string | null; included?: true }
 
 /** How large the user made the panes, as shares of the window. The ones that are missing have their default size. */
 export interface Panes { left?: number; right?: number; parts?: number; view?: number; checks?: number }
 
-export interface Settings { panes?: Panes; /** The size of the window and where it was, if the user changed it. */ window?: { width: number; height: number; x?: number; y?: number; maximized?: boolean }; engines: KnownEngine[]; /** Path of the one used last, which the app connects to at the start. */ engine?: string; units: UnitSystem; theme: "system" | "light" | "dark"; /** Which bands to offer, and whose sub-bands. */ region: Region; /** Size of everything in the window, where 1 is normal. */ zoom: number; started: boolean; autoUpdate: boolean; /** Used last for opening or saving. Only the main process sets it. */ folder?: string }
+export interface Settings { panes?: Panes; /** The size of the window and where it was, if the user changed it. */ window?: { width: number; height: number; x?: number; y?: number; maximized?: boolean }; engines: KnownEngine[]; /** Path of the one chosen last, which the app connects to at the start. Until one is, NEC-2 is used. */ engine?: string; units: UnitSystem; theme: "system" | "light" | "dark"; /** Which bands to offer, and whose sub-bands. */ region: Region; /** Size of everything in the window, where 1 is normal. */ zoom: number; started: boolean; autoUpdate: boolean; /** Used last for opening or saving. Only the main process sets it. */ folder?: string }
+
+/** Software by others that is in the app. The build collects them. */
+export interface License { name: string; version: string; license: string; url?: string; text: string }
 
 /** What came of looking for a newer version. More answers follow when there are releases to look for. */
 export interface UpdateCheck { state: "unsupported" }
@@ -46,9 +49,10 @@ export interface Bridge {
   settings(): Promise<Settings>;
   saveSettings(patch: Partial<Settings>): Promise<void>;
   browseEngine(): Promise<string | null>;
-  /** Fetches NEC-2 from the internet, unless it is already there, and says where it is. */
-  installNec2(): Promise<{ path: string } | { problem: string }>;
   checkUpdates(): Promise<UpdateCheck>;
+  licenses(): Promise<License[]>;
+  /** Opens the list that comes with Electron in the browser. It is about Chromium, Node.js, and what they contain, and far too long to show here. */
+  openChromiumLicenses(): Promise<void>;
   openFile(): Promise<{ path: string; text: string } | { problem: string } | null>;
   /** Saves to `path` when it is a file the user already chose, and asks otherwise. */
   saveFile(path: string | null, text: string, name: string): Promise<string | null>;

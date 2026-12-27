@@ -1,8 +1,9 @@
 // The menu bar. It is part of the window, not of the system, so that it follows the theme.
 // It works like the menus of other desktop programs: Alt or F10 goes to it, Alt with a letter opens a menu, and arrow keys move around.
+// On a Mac, that key is for typing special characters, so there it is only F10.
 
 import { useEffect, useRef, useState } from "react";
-import { type Command, type Menu, MENUS, shown } from "../commands.ts";
+import { type Command, mac, type Menu, MENUS, shown } from "../commands.ts";
 import { useApp } from "../store.ts";
 
 const buttons = (from: Element | null) => [...(from?.querySelectorAll<HTMLButtonElement>("[role^=menuitem]") ?? [])];
@@ -26,11 +27,11 @@ export function MenuBar() {
   useEffect(() => {
     let alone = false; // Alt counts when it is pressed and let go without anything in between
     const down = (e: KeyboardEvent) => {
-      const alt = e.key === "Alt" && !e.ctrlKey && !e.shiftKey;
+      const alt = !mac && e.key === "Alt" && !e.ctrlKey && !e.shiftKey;
       alone = alt && (alone || !e.repeat);
       if (blocked()) return;
       if (alt) { e.preventDefault(); setLetters(true); return; }
-      const i = e.altKey && !e.ctrlKey && !e.metaKey ? MENUS.findIndex((m) => m.label[0].toLowerCase() === e.key.toLowerCase()) : -1;
+      const i = !mac && e.altKey && !e.ctrlKey && !e.metaKey ? MENUS.findIndex((m) => m.label[0].toLowerCase() === e.key.toLowerCase()) : -1;
       if (i < 0 && (e.key !== "F10" || e.shiftKey)) return;
       e.preventDefault(); e.stopPropagation(); remember(); setLetters(true);
       if (i >= 0) show(i); else tops()[0].focus();

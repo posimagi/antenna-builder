@@ -4,16 +4,16 @@ There are no finished downloads yet, so for now the app is built on your own com
 
 | System | State |
 |---|---|
-| Windows 11 | Used and tested all the time |
+| Windows 10 and later | Used and tested all the time on Windows 11 |
 | Linux | Builds, opens, and calculates with NEC-2 on Ubuntu 26.04 |
-| macOS | Not tried yet. These steps should work, and reports are welcome |
+| macOS 13 and later | Not tried yet. These steps should work, and reports are welcome |
 
 ## 1. Get Git and Node.js
 
 The app needs [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org) 24 or later. `node --version` shows what you have.
 
 - **Windows:** use the installers from both sites.
-- **macOS:** use the installer from nodejs.org, or `brew install git node` with Homebrew.
+- **macOS:** use the installer from nodejs.org. The first `git` command offers to install Git. With Homebrew, `brew install git node` does both.
 - **Linux:** Git comes with your distribution. Its Node.js is often older than 24. If so, use a download from nodejs.org.
 
 ## 2. Build and start the app
@@ -29,13 +29,12 @@ npm start
 
 The first start also downloads Electron, which is about 120 MB. After that, `npm start` is all it takes. Ctrl+C in the terminal closes the app.
 
-## 3. Add an engine
+## 3. Engines
 
-The app needs an engine for the calculation. An arrow points to the engine selector at the top right.
-
-- **NEC-2** is free. Choose "Install NEC-2", and the app fetches it. It has been tried on Windows and Linux.
-- **NEC-5** has to be bought from Lawrence Livermore National Laboratory. Open the engine selector, choose "click here to connect it", and then the program file, which is
-  usually called `NEC5CL_x13.exe`. It has only been tried on Windows.
+- **NEC-2** comes with the app, so there is nothing to do.
+- **NEC-5** has to be bought from Lawrence Livermore National Laboratory. Open the engine selector at the top right, choose "click here to connect it", and then the
+  program file, which is usually called `NEC5CL_x13.exe`. This is a program for Windows. On macOS and Linux, it would have to be compiled from the source code
+  that comes with the license, and nobody has tried that with this app.
 
 ## Getting a newer version
 

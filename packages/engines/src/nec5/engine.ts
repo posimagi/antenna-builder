@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, unlink, utimes, writeFile } from "node:fs/promises";
-import { availableParallelism, tmpdir } from "node:os";
+import { availableParallelism, tmpdir, totalmem } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Compiled, Ground, Issue, Mesh, MeshRules } from "@app/core";
 import { Cancelled, type Engine, EngineError, type EngineInfo, EngineLost, type FrequencyResult, type Job, type RunStats } from "../types.ts";
@@ -17,8 +17,8 @@ export interface Nec5Options {
   cacheDir?: string;
   tempDir?: string;
   parallel?: number;
-  /** For each frequency. */
-  timeoutMs?: number;
+  /** How long one frequency may take, in milliseconds. */
+  limit?: (segments: number) => number;
 }
 
 const CACHE_LIMIT = 1500; // tables, at roughly 200 to 300 kB each
@@ -26,6 +26,13 @@ const OLDEST_GOOD = 13;
 /** Measured with apps/desktop/test/speed.spec.ts: processes started together slow each other down. */
 const HEAD_START = 50; // ms
 const SMALL = 150; // segments
+/**
+ * 5,400 segments take 91 s and 460 MB on the development PC with nothing else going on (research/scripts/big_models.ts). It is more than twice as
+ * long when others run beside it, and longer still on a slow PC.
+ */
+const patience = (segments: number) => 120_000 + 780_000 * Math.min(1, segments / 6000) ** 2;
+/** The engine keeps a square of complex numbers in memory. All of them together may take 40% of what the PC has. */
+const atOnce = (segments: number) => Math.max(1, Math.floor((0.4 * totalmem()) / (16 * segments ** 2)));
 
 /**
  * NEC-5 needs short segments at open ends (`near_ends` in research/scripts/experiments.py). Beside a feedpoint they matter where the voltage is
@@ -49,7 +56,7 @@ export class Nec5Engine implements Engine {
 
   constructor(o: Nec5Options) {
     const temp = o.tempDir ?? tmpdir();
-    this.o = { cacheDir: join(temp, "antenna-builder-ground"), tempDir: temp, parallel: Math.min(8, Math.max(1, availableParallelism() - 1)), timeoutMs: 120_000, ...o };
+    this.o = { cacheDir: join(temp, "antenna-builder-ground"), tempDir: temp, parallel: Math.min(8, Math.max(1, availableParallelism() - 1)), limit: patience, ...o };
   }
 
   async detect(): Promise<EngineInfo> {
@@ -58,6 +65,7 @@ export class Nec5Engine implements Engine {
     const deck = ["CE check", "GW 1 10 0 -5 0 0 5 0 0.001", "GE 0", "FR 0 1 0 0 14.1", "EX 0 1 5 2 1 0", "XQ", "EN", ""].join("\r\n");
     let r: { text: string; stdout: string };
     try { r = await this.launch(deck, [], AbortSignal.timeout(15_000), 10_000); } catch (e) {
+      if (e instanceof EngineLost && process.platform !== "win32" && /\.exe$/i.test(this.o.path)) return { ...info, problem: "This is a program for Windows, so it can't run here." };
       return { ...info, problem: e instanceof EngineError ? e.message : "This program didn't respond like NEC-5." };
     }
     if (!isNec5(r.text)) return { ...info, problem: "This program isn't NEC-5." };
@@ -97,7 +105,7 @@ export class Nec5Engine implements Engine {
     const ahead: DeckPoint = first.pattern && job.rough ? { ...first, pattern: "rough" } : first;
     if (ahead.pattern !== first.pattern) groups.push([first]);
     // Starting a process costs more than solving a small model, so small models use fewer of them.
-    const each = Math.max(1, Math.ceil(rest.length / Math.max(1, mesh.segments < SMALL ? Math.min(5, this.o.parallel) : this.o.parallel)));
+    const each = Math.max(1, Math.ceil(rest.length / Math.min(mesh.segments < SMALL ? 5 : atOnce(mesh.segments), this.o.parallel)));
     for (let i = 0; i < rest.length; i += each) groups.push(rest.slice(i, i + each));
 
     const own = new AbortController(), both = AbortSignal.any([signal, own.signal]);
@@ -125,7 +133,7 @@ export class Nec5Engine implements Engine {
     const g = mesh.ground;
     const named = points.map((p, i) => ({ ...p, ...(g.kind === "real" ? { table: `g${i}.nex` } : {}) }));
     const tables = g.kind === "real" ? named.map((p) => ({ name: p.table!, key: tableKey(g, p.f) })) : [];
-    const { text, stdout } = await this.launch(writeDeck(mesh, named), tables, signal, this.o.timeoutMs * points.length);
+    const { text, stdout } = await this.launch(writeDeck(mesh, named), tables, signal, this.o.limit(mesh.segments) * points.length);
     return parseOutput(text, mesh, points, stdout);
   }
 

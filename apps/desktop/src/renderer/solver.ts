@@ -4,7 +4,7 @@ import type { Answer, Match, Stability } from "@app/analysis";
 import type { EngineInfo } from "@app/engines";
 import { format, type Project } from "@app/core";
 import { referenceDipole } from "@app/parts";
-import type { Channel, FromSolver, ToSolver } from "../shared/protocol.ts";
+import type { Channel, FromSolver, Settings, ToSolver } from "../shared/protocol.ts";
 import { type Pinned, type State, useApp, without } from "./store.ts";
 
 const get = useApp.getState, set = useApp.setState;
@@ -105,6 +105,9 @@ function hear(m: FromSolver) {
   if (m.t === "failed" || m.done || waiting) next();
 }
 
+/** The engine that was chosen last. Before the first choice, it is NEC-2, which is always in the list. */
+export const engineOf = ({ engine, engines }: Settings) => engine ?? engines.find((e) => e.included)?.path;
+
 let wanted: string | undefined;
 /**
  * Connects to the engine at this path, or to none. A dipole to compare with was calculated by the engine before, so it goes. Results that were
@@ -116,7 +119,7 @@ export function connect(path?: string) {
 }
 
 export function startSolver() {
-  wanted = get().settings.engine;
+  wanted = engineOf(get().settings);
   window.addEventListener("message", (e) => {
     if (e.source !== window || e.data !== "solver-port" || !e.ports[0]) return;
     port = e.ports[0];

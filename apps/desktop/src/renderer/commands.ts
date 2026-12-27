@@ -31,17 +31,17 @@ const choice = <K extends keyof Settings>(key: K, label: string, value: Settings
 
 /** One step of the zoom buttons. */
 export const ZOOM_STEP = 1.3;
-const mac = navigator.platform.startsWith("Mac");
+export const mac = navigator.platform.startsWith("Mac");
 
 export const MENUS: Menu[] = [
   { label: "File", sections: [
     { items: [{ label: "New…", keys: "Ctrl+N", always: true, run: newAntenna }, { label: "Open…", keys: "Ctrl+O", always: true, run: () => void openProject() }] },
     { items: [{ label: "Save", keys: "Ctrl+S", always: true, run: () => void saveProject(), off: (s) => s.path !== null && !isUnsaved(s) }, { label: "Save as…", keys: "Ctrl+Shift+S", always: true, run: () => void saveProject(true) }] },
     { items: [{ label: "Engine input…", run: () => openDialog("deck"), off: (s) => !s.compiled.ok, hint: "What the engine is given, to look at or to save for another program" }] },
-    { items: [{ label: "Exit", keys: "Alt+F4", run: () => window.app.exit() }] },
+    { items: [{ label: mac ? "Quit" : "Exit", keys: mac ? "Ctrl+Q" : "Alt+F4", run: () => window.app.exit() }] },
   ] },
   { label: "Edit", sections: [
-    { items: [{ label: "Undo", keys: "Ctrl+Z", run: undo, off: (s) => !s.past.length && (!s.gesture || s.gesture === s.project) }, { label: "Redo", keys: "Ctrl+Y", also: ["Ctrl+Shift+Z"], run: redo, off: (s) => !s.future.length }] },
+    { items: [{ label: "Undo", keys: "Ctrl+Z", run: undo, off: (s) => !s.past.length && (!s.gesture || s.gesture === s.project) }, { label: "Redo", keys: mac ? "Ctrl+Shift+Z" : "Ctrl+Y", also: [mac ? "Ctrl+Y" : "Ctrl+Shift+Z"], run: redo, off: (s) => !s.future.length }] },
     { items: [{ label: "Add a part…", keys: "/", run: () => openDialog("add") }] },
     { items: [
       { label: "Duplicate", keys: "Ctrl+D", run: duplicateSelection, off: (s) => !s.selected || s.project.blocks.find((b) => b.id === s.selected)?.type === "radio", hint: "Copies the selected part" },
@@ -69,7 +69,7 @@ export const MENUS: Menu[] = [
 ];
 
 /** Keys as this computer writes them. */
-export const shown = (keys: string) => (mac ? keys.replace("Alt+F4", "Ctrl+Q").replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+", "⌘").replace("Plus", "+").replace("Minus", "−") : keys);
+export const shown = (keys: string) => (mac ? keys.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+", "⌘").replace("Plus", "+").replace("Minus", "−") : keys);
 
 /** What was pressed, written as in the list above. Signs such as / and ? count as they are, whatever it takes to type them. */
 const pressed = (e: KeyboardEvent) => { const k = e.key === "+" ? "Plus" : e.key === "-" ? "Minus" : e.key.length === 1 ? e.key.toUpperCase() : e.key; return e.ctrlKey || e.metaKey ? `Ctrl+${e.shiftKey ? "Shift+" : ""}${k}` : k; };

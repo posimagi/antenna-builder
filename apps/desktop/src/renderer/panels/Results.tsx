@@ -60,20 +60,20 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
   const [picked, setTab] = useState<Tab>("swr"), [table, setTable] = useState(false);
   const s = useApp(), tab = picked === "bands" && s.project.bands.length < 2 ? "swr" : picked, answer = s.answers[s.band], focus = answer?.focus;
   const errors = s.compiled.issues.some((i) => i.level === "error");
-  const lost = s.engine !== undefined && !s.engine?.ok, any = s.settings.engines.length > 0;
+  const lost = s.engine !== undefined && !s.engine?.ok;
   // What the engine said about the last version stays while the next one is calculated, but not for long.
   const [late, setLate] = useState(false);
   useEffect(() => { setLate(false); const wait = s.busy && setTimeout(() => setLate(true), 500); return () => { if (wait) clearTimeout(wait); }; }, [s.busy, s.project]);
   if (!answer || !focus) {
     const failure = late || errors ? null : s.failure;
-    const why = lost ? `Nothing can be calculated, because ${any ? "no engine is connected" : "there is no engine yet"}. ${s.engine?.problem ?? ""}`
+    const why = lost ? `Nothing can be calculated, because no engine is connected. ${s.engine?.problem ?? ""}`
       : s.project.blocks.length === 0 ? "Add an antenna and a radio to see results." : errors ? "Fix the problems below the block diagram to see results."
         : s.compiled.issues.some((i) => i.code === "empty") ? "Add an antenna to see results." : s.engine === undefined ? "Connecting to the engine…" : failure ? failure.message : !late && s.engineIssues.some((i) => i.level === "error" && i.code.startsWith("engine-")) ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is below the block diagram.` : "Calculating…";
     return (
       <section className="results" role={role} aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
         <div className="empty"><p>{why}</p>
           {!lost && failure?.raw && <details><summary>What the engine said</summary><pre>{failure.raw}</pre></details>}
-          {lost && <button onClick={showEngines}>{any ? "Show engines" : "Add an engine"}</button>}
+          {lost && <button onClick={showEngines}>Show engines</button>}
         </div>
       </section>
     );

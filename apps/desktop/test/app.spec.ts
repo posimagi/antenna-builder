@@ -196,6 +196,18 @@ test("the About window has the license, the disclaimer, and the update settings"
   await box.getByRole("button", { name: "Read the full license" }).click();
   await expect(box.getByRole("region")).toContainText("TERMS AND CONDITIONS"); await expect(box).toHaveCount(1);
   await page.keyboard.press("Escape"); await expect(box).toContainText("Version"); // back to About
+
+  await box.getByRole("button", { name: "Read their licenses" }).click();
+  const list = await page.evaluate(() => window.app.licenses()), names = list.map((x) => x.name), row = (name: string) => box.locator("details", { has: page.locator("summary b", { hasText: new RegExp(`^${name}$`) }) });
+  for (const x of ["electron", "nec2c-wasm", "react", "three", "yaml", "zod"]) expect(names).toContain(x);
+  for (const x of list) expect(x.text, x.name).toMatch(/permission|gnu general public license/i);
+  await expect(box.locator("details")).toHaveCount(list.length);
+  await row("three").locator("summary").click(); await expect(row("three")).toContainText("three.js authors"); await expect(row("three")).toContainText("Permission is hereby granted");
+  await shot(page, "licenses");
+  await app.evaluate(({ shell }) => { shell.openPath = async (file) => { (globalThis as unknown as { went: string[] }).went.push(file); return ""; }; });
+  await row("electron").locator("summary").click(); await row("electron").getByRole("button", { name: "Open it in the browser" }).click();
+  await expect.poll(async () => (await app.evaluate(() => (globalThis as unknown as { went: string[] }).went)).at(-1)).toMatch(/LICENSES\.chromium\.html$/);
+  await page.keyboard.press("Escape"); await expect(box).toContainText("Version");
   await page.keyboard.press("Escape"); await expect(box).toHaveCount(0);
   await pick(page, "Help", "About"); await expect(auto).toBeChecked();
   expect((await page.evaluate(() => window.app.settings())).autoUpdate).toBe(true);
@@ -348,9 +360,9 @@ test("the interface can't have a program started that nobody chose", async ({ pa
     const s = await window.app.settings(), port = await new Promise<MessagePort>((resolve) => { addEventListener("message", (e) => { if (e.data === "solver-port") resolve(e.ports[0]); }); window.app.connectSolver(); });
     const answer = new Promise<{ error?: string }>((resolve) => { port.onmessage = (e) => { if (e.data.id === 987) resolve(e.data); }; });
     port.postMessage({ t: "look", id: 987, path: "C:\\Windows\\System32\\where.exe" });
-    return { engines: s.engines.length, engine: s.engine, error: (await answer).error };
+    return { engines: s.engines.map((e) => e.name), engine: s.engine, error: (await answer).error };
   });
-  expect(said.error).toBe("This program wasn't chosen as an engine."); expect(said.engines).toBe(0); expect(said.engine).not.toContain("where.exe");
+  expect(said.error).toBe("This program wasn't chosen as an engine."); expect(said.engines).toEqual(["NEC-2"]); expect(said.engine).not.toContain("where.exe");
 });
 
 test("the drawing can be made larger, moved, and worked in at any size", async ({ page }) => {
@@ -1164,35 +1176,37 @@ const selector = (page: Page) => page.locator("button.engine"), menu = (page: Pa
 test.describe("on the first launch", () => {
   test.use({ engine: null });
 
-  test("an arrow points to the red engine selector, and an engine is remembered once it is added", async ({ app, page, folder }) => {
-    await expect(page.locator(".add-engine")).toContainText("Add an engine");
+  test("an arrow points to the engine selector, and an engine is remembered once it is added", async ({ app, page, folder }) => {
+    const box = page.locator(".add-engine");
+    await expect(box).toContainText("Add an engine"); await expect(box).toContainText(/NEC-2 is in use\. NEC-5 x\d+ is on this computer\./);
     await expect(page.locator("dialog")).toHaveCount(0); // nothing is in the way
-    await expect(selector(page)).toContainText("No engine");
+    await expect(selector(page)).toHaveClass(/ok/); await expect(selector(page)).toContainText("NEC-2");
     const look = await page.evaluate(() => {
       const arrow = document.querySelector(".add-engine svg")!, a = arrow.getBoundingClientRect(), b = document.querySelector("button.engine")!.getBoundingClientRect();
-      return { color: getComputedStyle(document.querySelector("button.engine")!).backgroundColor, moving: arrow.getAnimations().some((x) => x.playState === "running"), off: Math.abs(a.x + a.width / 2 - b.x - b.width / 2), below: a.y - b.bottom };
+      return { moving: arrow.getAnimations().some((x) => x.playState === "running"), off: Math.abs(a.x + a.width / 2 - b.x - b.width / 2), below: a.y - b.bottom };
     });
-    expect(look).toMatchObject({ color: "rgb(217, 54, 54)", moving: true }); expect(look.off).toBeLessThan(2); expect(look.below).toBeGreaterThan(0); expect(look.below).toBeLessThan(25);
+    expect(look.moving).toBe(true); expect(look.off).toBeLessThan(2); expect(look.below).toBeGreaterThan(0); expect(look.below).toBeLessThan(25);
     await shot(page, "first-launch");
 
     await selector(page).click();
-    await expect(page.locator(".add-engine")).toHaveCount(0); // the list is open, so the arrow has done its work
+    await expect(box).toHaveCount(0); // the list is open, so the arrow has done its work
     await expect(menu(page)).toContainText(/NEC-5 x\d+ is on this computer/);
+    await expect(menu(page).locator("li")).toHaveCount(1); await expect(menu(page).locator("li")).toContainText("Included"); await expect(menu(page).getByRole("button", { name: /^Remove/ })).toHaveCount(0);
     await shot(page, "engine-found");
     await app.evaluate(({ dialog }) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: ["C:\\Windows\\System32\\where.exe"] })) as never; });
-    await menu(page).getByRole("button", { name: "click here to connect it" }).click();
+    await menu(page).getByRole("button", { name: "Add another engine" }).click();
     await expect(menu(page)).toContainText("where.exe wasn't added.");
-    expect((await page.evaluate(() => window.app.settings())).engines).toEqual([]);
+    expect((await page.evaluate(() => window.app.settings())).engines).toMatchObject([{ name: "NEC-2" }]);
     await page.keyboard.press("Escape");
-    await expect(page.locator(".add-engine")).toBeVisible();
+    await expect(box).toBeVisible();
 
     await selector(page).click();
     await menu(page).getByRole("button", { name: "Add it" }).click();
-    await expect(selector(page)).toHaveClass(/ok/); await expect(page.locator(".add-engine")).toHaveCount(0);
+    await expect(selector(page)).toHaveClass(/ok/); await expect(selector(page)).toContainText(/NEC-5 x\d+/); await expect(box).toHaveCount(0);
     await open(page, "Dipole");
     await settled(page);
     await selector(page).click();
-    await expect(menu(page).locator("li")).toHaveCount(1); await expect(menu(page).locator("li")).toContainText("in use");
+    await expect(menu(page).locator("li")).toHaveCount(2); await expect(menu(page).locator("li").last()).toContainText("in use");
     await shot(page, "engine-list");
 
     await app.close();
@@ -1204,26 +1218,18 @@ test.describe("on the first launch", () => {
     await again.close();
   });
 
-  test("NEC-2 can be fetched and installed, and then calculates", async ({ app, page, folder }) => {
-    test.skip(!(await fetch("https://registry.npmjs.org/nec2c-wasm", { method: "HEAD" }).then((r) => r.ok, () => false)), "This needs the internet.");
-    const sent = await app.evaluate(({ session }) => {
-      const seen: { url: string; headers: Record<string, string> }[] = []; (globalThis as never as { seen: unknown }).seen = seen;
-      session.defaultSession.webRequest.onSendHeaders({ urls: ["https://*/*"] }, (d) => { seen.push({ url: d.url, headers: d.requestHeaders }); });
-      return seen.length;
+  test("NEC-2 comes with the app, and nothing is fetched", async ({ app, page, folder }) => {
+    await app.evaluate(({ session }) => {
+      const seen: string[] = []; (globalThis as never as { seen: string[] }).seen = seen;
+      session.defaultSession.webRequest.onSendHeaders({ urls: ["https://*/*", "http://*/*"] }, (d) => { seen.push(d.url); });
     });
-    expect(sent).toBe(0);
-    await expect(page.locator(".add-engine")).toContainText(/Add NEC-5 x\d+/); // it is on this computer, so it comes first
-    await page.getByRole("button", { name: "Install NEC-2" }).click();
-    await expect(selector(page)).toHaveClass(/ok/, { timeout: 30_000 }); await expect(selector(page)).toContainText("NEC-2");
-    const seen = await app.evaluate(() => (globalThis as never as { seen: { url: string; headers: Record<string, string> }[] }).seen);
-    expect(seen.map((x) => x.url)).toEqual(["https://registry.npmjs.org/nec2c-wasm/-/nec2c-wasm-0.1.1.tgz"]); // one request, with nothing about anyone in it
-    expect(JSON.stringify(seen[0].headers)).not.toMatch(/K9EO|antenna|cookie/i);
-    expect((await readdir(join(folder, "data", "engines", "nec2c-wasm-0.1.1"))).sort()).toEqual(["LICENSE", "README.md", "THIRD-PARTY-NOTICES.md", "nec2c-wasm-0.1.1.tgz", "nec2c.mjs", "nec2c.wasm"]);
+    await page.getByRole("button", { name: "Keep NEC-2" }).click();
+    await expect(page.locator(".add-engine")).toHaveCount(0);
     await open(page, "Yagi");
     await settled(page);
     await expect(page.locator(".results .tiles")).toContainText("11.3");
     await shot(page, "nec2-yagi");
-    await selector(page).click(); await expect(menu(page)).toContainText("in use"); await expect(menu(page).locator("p")).toHaveCount(0); await shot(page, "nec2-engine"); await page.keyboard.press("Escape");
+    await selector(page).click(); await expect(menu(page)).toContainText("in use"); await shot(page, "nec2-engine"); await page.keyboard.press("Escape");
 
     await open(page, "Vertical");
     await expect(page.locator(".checks")).toContainText("can't be calculated by NEC-2, because it can't handle wires in the soil");
@@ -1232,44 +1238,17 @@ test.describe("on the first launch", () => {
     await page.locator(".checks").getByRole("button", { name: /^Raise them by/ }).click();
     await settled(page);
     await expect(page.locator(".results .tiles")).toBeVisible();
+    expect(await app.evaluate(() => (globalThis as never as { seen: string[] }).seen)).toEqual([]);
 
-    // A copy that isn't the right one, such as an older version, can be replaced from the list.
+    // Early versions of the app fetched NEC-2, the first ones a build with a mistake in it. The one that comes with the app takes its place.
     await app.close();
-    await writeFile(join(folder, "data", "engines", "nec2c-wasm-0.1.1", "nec2c.wasm"), "damaged");
+    const old = join(folder, "data", "engines", "nec2c-wasm-0.1.4", "nec2c.wasm"), file = join(folder, "data", "settings.local.json");
+    await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, "utf8")), engines: [{ path: old, name: "NEC-2", version: "(nec2c 1.3.2)" }], engine: old }));
     const again = await launch(folder), next = await again.firstWindow();
-    await expect(selector(next)).toHaveClass(/bad/); await expect(selector(next)).toContainText("isn't connected");
-    await selector(next).click(); await expect(menu(next).locator("p.wrong")).toHaveText("The file nec2c.wasm isn't the one that came with NEC-2. Install NEC-2 again.");
-    await shot(next, "nec2-damaged");
-    await menu(next).getByRole("button", { name: "Install NEC-2" }).click();
-    await expect(selector(next)).toHaveClass(/ok/, { timeout: 30_000 });
-    await selector(next).click(); await expect(menu(next).locator("li")).toHaveCount(1); await expect(menu(next).getByRole("button", { name: "Install NEC-2" })).toHaveCount(0);
+    await expect(selector(next)).toHaveClass(/ok/); await expect(selector(next)).toContainText("NEC-2 (nec2c 1.3.1)");
+    await expect(next.locator(".add-engine")).toHaveCount(0); // it was chosen before
+    await selector(next).click(); await expect(menu(next).locator("li")).toHaveCount(1); await expect(menu(next).locator("li")).toContainText("in use");
     await again.close();
-  });
-
-  test("a failed download says what is wrong, and leaves nothing behind", async ({ app, page, folder }) => {
-    await app.evaluate(({ net }) => { net.fetch = (async () => { throw new Error("net::ERR_INTERNET_DISCONNECTED"); }) as never; });
-    await selector(page).click(); await shot(page, "engine-offer");
-    await menu(page).getByRole("button", { name: "Click here to download" }).click();
-    await expect(menu(page)).toContainText("NEC-2 couldn't be fetched. Check the internet connection, and try again.");
-    await app.evaluate(({ net }) => { net.fetch = (async () => new Response("something else")) as never; });
-    await menu(page).getByRole("button", { name: "Click here to download" }).click();
-    await expect(menu(page)).toContainText("so it wasn't installed");
-    await shot(page, "nec2-refused");
-    expect(await readdir(join(folder, "data", "engines")).catch(() => [])).toEqual([]);
-    await expect(selector(page)).toContainText("No engine");
-  });
-
-  test("the app can be looked at without an engine", async ({ page }) => {
-    await page.getByRole("button", { name: "Continue without an engine" }).click();
-    await open(page, "Dipole");
-    await expect(page.locator(".add-engine")).toHaveCount(0);
-    await expect(selector(page)).toHaveClass(/bad/);
-    await expect(page.locator(".results")).toContainText("there is no engine yet");
-    await shot(page, "no-engine");
-    await page.locator(".results").getByRole("button", { name: "Add an engine" }).click();
-    await menu(page).getByRole("button", { name: "Add it" }).click();
-    await settled(page);
-    await expect(page.locator("dialog")).toHaveCount(0); // someone who is building isn't interrupted
   });
 });
 
@@ -1283,22 +1262,21 @@ test.describe("with an engine that comes and goes", () => {
     await pickGround(page, "Salt water");
     await expect(selector(page)).toHaveClass(/bad/); await expect(selector(page)).toContainText("isn't connected");
     await expect(page.locator(".results")).toContainText("There is no program at this location"); await expect(page.locator(".band small")).toHaveCount(0);
-    await expect(page.locator(".add-engine")).toHaveCount(0); // it is still in the list
     await page.locator(".results").getByRole("button", { name: "Show engines" }).click();
-    await expect(menu(page).locator("li")).toContainText("not connected");
+    await expect(menu(page).locator("li").last()).toContainText("not connected");
     await shot(page, "engine-lost");
-    await menu(page).locator(".pick").click(); // still gone
+    await menu(page).locator(".pick").last().click(); // still gone
     await expect(menu(page)).toContainText("There is no program at this location"); await expect(menu(page)).toBeVisible();
     await cp((await findNec5())!, engine!);
-    await menu(page).locator(".pick").click();
+    await menu(page).locator(".pick").last().click();
     await expect(menu(page)).toBeHidden(); await expect(selector(page)).toHaveClass(/ok/);
     await settled(page);
     await selector(page).click();
     await menu(page).getByRole("button", { name: /^Remove/ }).click();
-    await expect(page.locator(".results .tiles")).toBeVisible(); // what is there is still right
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".add-engine")).toBeVisible(); await expect(selector(page)).toContainText("No engine");
-    expect(await page.evaluate(() => window.app.settings())).toMatchObject({ engines: [] });
+    await expect(selector(page)).toHaveClass(/ok/); await expect(selector(page)).toContainText("NEC-2"); // it takes over
+    await settled(page);
+    await expect(page.locator(".add-engine")).toHaveCount(0);
+    expect((await page.evaluate(() => window.app.settings())).engines).toMatchObject([{ name: "NEC-2" }]);
   });
 });
 
@@ -1310,5 +1288,9 @@ test.describe("with an engine that is gone at the start", () => {
     await expect(page.locator(".add-engine")).toHaveCount(0);
     await open(page, "Dipole");
     await expect(page.locator(".results")).toContainText("no engine is connected");
+    await shot(page, "no-engine");
+    await page.locator(".results").getByRole("button", { name: "Show engines" }).click();
+    await menu(page).getByRole("button", { name: /^NEC-2/ }).click();
+    await settled(page);
   });
 });

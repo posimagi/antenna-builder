@@ -8,7 +8,7 @@ import { Worker } from "node:worker_threads";
 import { type Compiled, dist, type Ground, type Issue, liftFor, LIGHT, type Mesh, type MeshRules, type Piece, type Strand, type UnitSystem, type Vec3 } from "@app/core";
 import { Cancelled, type Engine, EngineError, type EngineInfo, EngineLost, type FrequencyResult, type Job, type RunStats } from "../types.ts";
 import { type Nec2Point, plan, writeNec2 } from "./deck.ts";
-import { NEC2_FILES, NEC2_VERSION, NEC2_WRONG } from "./install.ts";
+import { NEC2_FILES, NEC2_VERSION } from "./files.ts";
 import { parseNec2 } from "./parse.ts";
 
 /**
@@ -60,13 +60,9 @@ export class Nec2Engine implements Engine {
 
   async detect(): Promise<EngineInfo> {
     const info: EngineInfo = { id: this.id, name: "NEC-2", path: this.path, version: `(nec2c ${NEC2_VERSION})`, ok: false, rules: this.rules, notes: [] };
-    // Only the files that this app was tested with are ever run.
     for (const { name, sha256 } of NEC2_FILES) {
       const bytes = await readFile(join(dirname(this.path), name)).catch(() => null);
-      if (!bytes) return { ...info, problem: `The file ${name} is missing. Install NEC-2 again.` };
-      const sum = createHash("sha256").update(bytes).digest("hex");
-      if (sum === NEC2_WRONG) return { ...info, version: "(nec2c 1.3.2)", problem: "This version of NEC-2 is wrong for long wires near the ground. Install NEC-2 again." };
-      if (sum !== sha256) return { ...info, problem: `The file ${name} isn't the one that came with NEC-2. Install NEC-2 again.` };
+      if (!bytes || createHash("sha256").update(bytes).digest("hex") !== sha256) return { ...info, problem: `The file ${name}, which comes with the app, is ${bytes ? "damaged" : "missing"}. Install the app again.` };
     }
     try {
       const { text } = await this.ask("CE check\nGW 1 11 0 -5 0 0 5 0 0.001\nGE 0\nFR 0 1 0 0 14.1\nEX 0 1 6 0 1 0\nXQ\nEN\n", AbortSignal.timeout(15_000));

@@ -1,12 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { open, rename, unlink, writeFile } from "node:fs/promises";
+import { open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, normalize } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, net, screen, shell, utilityProcess, type UtilityProcess } from "electron";
-import { installNec2 } from "@app/engines";
+import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, screen, shell, utilityProcess, type UtilityProcess } from "electron";
 import { APP_FOLDER, APP_NAME } from "../shared/name.ts";
 import { LEAST, placeOf, usual } from "./bounds.ts";
-import type { KnownEngine, Settings, UpdateCheck } from "../shared/protocol.ts";
+import { included, withNec2 } from "./engines.ts";
+import type { KnownEngine, License, Settings, UpdateCheck } from "../shared/protocol.ts";
 
 const testing = process.env.APP_TEST === "1"; // tests keep the window off the screen and use their own settings folder
 app.setName(APP_NAME);
@@ -17,9 +17,10 @@ app.setPath("userData", process.env.APP_DATA ?? join(app.getPath("appData"), APP
 let win: BrowserWindow | null = null, solver: UtilityProcess | null = null, unsaved = false, closing = false, quitting = false;
 /** Files the user picked in a dialog. The interface can't write anywhere else. */
 const allowed = new Set<string>();
-/** Programs the user picked in a dialog or had before, those that the app fetched, and those that the solver found. No others are started. */
-const programs = new Set<string>();
 const plain = (path: string) => (process.platform === "win32" ? normalize(path).toLowerCase() : normalize(path));
+const NEC2 = included(__dirname);
+/** NEC-2, programs that the user picked in a dialog or had before, and those that the solver found. No others are started. */
+const programs = new Set([plain(NEC2.path)]);
 const isProgram = (path: unknown) => typeof path === "string" && programs.has(plain(path));
 /** When the solver last stopped on its own, so that one that can't run isn't started forever. */
 const exits: number[] = [];
@@ -35,9 +36,9 @@ function readSettings(): Settings {
   let saved: Partial<Settings> = {};
   try { saved = { ...(JSON.parse(readFileSync(settingsFile(), "utf8")) as Partial<Settings>) }; } catch { /* first start */ }
   const engines = Array.isArray(saved.engines) ? saved.engines.filter((e: KnownEngine | null) => typeof e?.path === "string" && typeof e.name === "string") : [];
-  settings = { ...defaults, ...saved, engines };
+  settings = { ...defaults, ...saved, ...withNec2({ engines, engine: typeof saved.engine === "string" ? saved.engine : undefined }, NEC2) };
   if (!["system", "light", "dark"].includes(settings.theme)) settings.theme = defaults.theme; // Electron doesn't start with any other
-  for (const path of [...engines.map((e) => e.path), settings.engine]) if (typeof path === "string") programs.add(plain(path));
+  for (const path of [...settings.engines.map((e) => e.path), settings.engine]) if (path) programs.add(plain(path));
   return settings;
 }
 function writeSettings(patch: Partial<Settings>) {
@@ -113,15 +114,23 @@ ipcMain.handle("settings", () => readSettings());
 const ITS_OWN = ["engines", "engine", "units", "theme", "region", "zoom", "started", "autoUpdate", "panes"] as const;
 ipcMain.handle("save-settings", (_e, patch: Partial<Settings>) => {
   const mine: Partial<Settings> = Object.fromEntries(ITS_OWN.filter((k) => k in patch).map((k) => [k, patch[k]]));
-  if (mine.engines) mine.engines = mine.engines.filter((e) => isProgram(e.path));
+  if (mine.engines) ({ engines: mine.engines } = withNec2({ engines: mine.engines.filter((e) => isProgram(e.path)) }, NEC2));
   if (mine.engine && !isProgram(mine.engine)) delete mine.engine;
   writeSettings(mine);
 });
 // Nothing is asked over the network yet. When this is built, `autoUpdate` decides whether it also runs at the start. Only versions with a build
 // count (0.1.0, 0.2.0, 1.0.0), which is what GitHub gives as the latest release: the ones in between are marked as pre-releases.
 ipcMain.handle("check-updates", (): UpdateCheck => ({ state: "unsupported" }));
+ipcMain.handle("licenses", async (): Promise<License[]> => JSON.parse(await readFile(join(__dirname, "licenses.json"), "utf8")));
+ipcMain.handle("chromium-licenses", async () => {
+  // Beside the program, or on a Mac, beside the app when it runs from source and in its resources when it is a package.
+  const at = dirname(process.execPath), file = [at, join(at, "../../.."), process.resourcesPath].map((d) => join(d, "LICENSES.chromium.html")).find((x) => existsSync(x));
+  const problem = file ? await shell.openPath(file) : "It is missing.";
+  if (problem) throw new Error(problem);
+});
 ipcMain.handle("browse-engine", async () => {
-  const r = await dialog.showOpenDialog(win!, { title: "Choose the NEC-5 program", properties: ["openFile"], filters: [{ name: "Programs", extensions: ["exe"] }, { name: "All files", extensions: ["*"] }] });
+  const filters = process.platform === "win32" ? [{ name: "Programs", extensions: ["exe"] }, { name: "All files", extensions: ["*"] }] : []; // programs have no ending elsewhere
+  const r = await dialog.showOpenDialog(win!, { title: "Choose the NEC-5 program", properties: ["openFile"], filters });
   if (r.filePaths[0]) programs.add(plain(r.filePaths[0]));
   return r.filePaths[0] ?? null;
 });
@@ -160,13 +169,6 @@ ipcMain.handle("export-text", async (_e, text: string, name: string, extension: 
 });
 ipcMain.on("title", (_e, title: string, dirty: boolean) => { unsaved = dirty; win?.setTitle(`${dirty ? "• " : ""}${title}`); });
 ipcMain.on("connect-solver", connectSolver);
-let installing: Promise<{ path: string } | { problem: string }> | null = null;
-ipcMain.handle("install-nec2", () => {
-  // Nothing about the user, the computer, or this app goes along with the request.
-  const get = (url: string) => net.fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, credentials: "omit", signal: AbortSignal.timeout(60_000) });
-  installing ??= installNec2(join(app.getPath("userData"), "engines"), get).then((path) => { programs.add(plain(path)); return { path }; }, (e: Error) => ({ problem: e.message })).finally(() => { installing = null; });
-  return installing;
-});
 process.on("message", (m) => { if (m === "close") { if (win) win.close(); else app.quit(); } }); // Ctrl+C in tools/start.mjs
 ipcMain.on("exit", () => win?.close()); // as with its close button, so unsaved changes come up first
 ipcMain.on("reset-window", () => {
@@ -209,7 +211,7 @@ function createWindow() {
     const now = shape(w);
     if (opened && JSON.stringify(now) !== JSON.stringify(opened)) { opened = now; writeSettings({ window: now }); }
     if (closing || !unsaved || (testing && !process.env.APP_TEST_CLOSE)) return;
-    e.preventDefault();
+    e.preventDefault(); quitting = false; // ⌘Q on a Mac, and the user may still decide to stay
     if (!stuck) { w.webContents.send("closing"); return; }
     const choice = dialog.showMessageBoxSync(w, { type: "warning", message: "The app doesn't respond. Close it and lose the changes to this antenna?", buttons: ["Wait", "Close"], defaultId: 0, cancelId: 0, noLink: true });
     if (choice === 1) { closing = true; w.destroy(); }
@@ -225,8 +227,10 @@ else {
     if (!existsSync(join(__dirname, "renderer", "index.html")) && !process.env.APP_DEV_URL) { dialog.showErrorBox(APP_NAME, "The app hasn't been built. Run: npm run build"); app.quit(); return; }
     nativeTheme.themeSource = readSettings().theme;
     // The menu bar is part of the page, where it follows the theme. But on a Mac, copying and pasting only work with a menu that has them.
-    Menu.setApplicationMenu(process.platform === "darwin" ? Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }]) : null);
-    if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(ICON); // a packaged app brings its own
+    const mac = process.platform === "darwin";
+    Menu.setApplicationMenu(mac ? Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { label: "Window", submenu: [{ role: "minimize" }, { role: "zoom" }, { type: "separator" }, { role: "close" }] }]) : null);
+    if (mac) app.setAboutPanelOptions({ copyright: "Copyright © 2026 Elliot Daniel, K9EO" });
+    if (mac && !app.isPackaged) app.dock?.setIcon(ICON); // a packaged app brings its own
     createWindow();
   });
   app.on("window-all-closed", () => app.quit());

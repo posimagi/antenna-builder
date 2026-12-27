@@ -8,7 +8,7 @@ import { designMHz, groundOf, settle } from "@app/parts";
 import type { PlainIssue, Settings } from "../shared/protocol.ts";
 
 export type Pane = "blocks" | "view" | "results";
-export type Dialog = "deck" | "add" | "keys" | "report" | "reset" | "detail" | "about" | "updates" | "disclaimer" | "license" | null;
+export type Dialog = "deck" | "add" | "keys" | "report" | "reset" | "detail" | "about" | "updates" | "disclaimer" | "license" | "others" | null;
 
 export interface Pinned {
   label: string;

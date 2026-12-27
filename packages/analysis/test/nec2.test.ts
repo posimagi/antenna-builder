@@ -1,13 +1,13 @@
 // Runs NEC-2 from the development package, so this works everywhere, on GitHub too. The numbers to compare with are NEC-5's, from
 // research/results/nec2-app-2026-12-27.txt.
 
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { compile, connect, liftRadialsFix, mesh, removeLine, parseProject, type Project, updateBlock, withDetail } from "@app/core";
-import { Cancelled, EngineError, type FrequencyResult, gridFor, installNec2, isNec2, NEC2_FILES, NEC2_RULES, Nec2Engine, plan } from "@app/engines";
+import { Cancelled, EngineError, type FrequencyResult, gridFor, isNec2, NEC2_FILES, NEC2_RULES, Nec2Engine, plan } from "@app/engines";
 import { addPart, bandOf, design, DESIGNS, designMHz, groundOf, middleOf, STARTERS } from "@app/parts";
 import { combine, figures, Simulator, solveFeed, type Update } from "../src/index.ts";
 
@@ -35,8 +35,8 @@ describe("NEC-2", () => {
     const other = join(dir, "changed"); await mkdir(other);
     for (const { name } of NEC2_FILES) await cp(join(files, name), join(other, name));
     await writeFile(join(other, "nec2c.mjs"), `${await readFile(join(files, "nec2c.mjs"), "utf8")}\n`);
-    expect((await new Nec2Engine({ path: join(other, "nec2c.wasm") }).detect()).problem).toMatch(/isn't the one/);
-    expect((await new Nec2Engine({ path: join(dir, "nothing", "nec2c.wasm") }).detect()).problem).toMatch(/missing/);
+    expect((await new Nec2Engine({ path: join(other, "nec2c.wasm") }).detect()).problem).toBe("The file nec2c.mjs, which comes with the app, is damaged. Install the app again.");
+    expect((await new Nec2Engine({ path: join(dir, "nothing", "nec2c.wasm") }).detect()).problem).toMatch(/nec2c.mjs, .* is missing/);
     expect([isNec2(path), isNec2("C:\\NEC5\\NEC5CL_x13.exe")]).toEqual([true, false]);
   });
 
@@ -232,24 +232,5 @@ describe("bands that are too much for an engine", () => {
     const tube = (d: string, band: string) => problem(wide(["20m", band], { diameter: d }), band);
     expect(tube("25 mm", "5cm")).toMatchObject({ level: "error", code: "engine-too-thick", block: "driven", instead: { bands: ["20m"] }, message: "Dipole is 25 mm thick, and that is 49% of a wavelength on 5 cm. The engine can only handle up to 15%. 20 m still works." });
     expect(tube("12 mm", "13cm")).toMatchObject({ level: "warn", code: "engine-thick-here" }); expect(tube("6 mm", "13cm")?.code).not.toBe("engine-thick-here"); expect(tube("25 mm", "70cm")).toBeUndefined();
-  });
-});
-
-describe("installing NEC-2", () => {
-  const answer = (body: BodyInit, status = 200) => async () => new Response(body, { status });
-  it("saves nothing unless exactly the right version arrives", async () => {
-    const inside = join(dir, "none");
-    await expect(installNec2(inside, answer("something else"))).rejects.toThrow(/isn't the version/);
-    let sent = 0;
-    const endless = async () => new Response(new ReadableStream({ pull(c) { sent++; c.enqueue(new Uint8Array(1_000_000)); } }));
-    await expect(installNec2(inside, endless)).rejects.toThrow(/couldn't be fetched/); expect(sent).toBeLessThan(20); // it stops by itself
-    await expect(installNec2(inside, answer("", 503))).rejects.toThrow(/Check the internet connection/);
-    await expect(installNec2(inside, async () => { throw new TypeError("offline"); })).rejects.toThrow(/Check the internet connection/);
-    await expect(readdir(inside)).rejects.toThrow();
-  });
-  it("doesn't fetch what is already there", async () => {
-    const inside = join(dir, "there"), folder = join(inside, "nec2c-wasm-0.1.1"); await mkdir(folder, { recursive: true });
-    for (const { name } of NEC2_FILES) await cp(join(files, name), join(folder, name));
-    expect(await installNec2(inside, () => { throw new Error("not needed"); })).toBe(join(folder, "nec2c.wasm"));
   });
 });

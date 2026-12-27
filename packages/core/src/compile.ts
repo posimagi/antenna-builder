@@ -1417,9 +1417,8 @@ class Compiler {
         const hubs = other.copies && dist(ring.copies!.center, other.copies.center);
         if (hubs && hubs > spread(ring) + spread(other) + 0.1) continue;
         if (!meet(ring, other)) continue;
-        const tie = [...this.ties.values()].find((t) => t.block === ring.block && t.on === other.block && !t.bonded), [a, b] = [this.name(ring.block), this.name(other.block)];
-        this.issue("error", "touching", other.copies ? `${a} and ${b} cross each other. Make them shorter, or put them at different depths.` : `${b} touches ${a}. Move one of them${tie ? ", or connect them" : ""}.`,
-          { block: other.copies ? other.block : ring.block, fixes: tie ? [bondFix("Connect them", tie.block, tie.key)] : [] });
+        const [a, b] = [this.name(ring.block), this.name(other.block)];
+        this.issue("error", "touching", other.copies ? `${a} and ${b} cross each other. Make them shorter, or put them at different depths.` : `${b} touches ${a}. Move one of them.`, { block: other.copies ? other.block : ring.block });
       }
     });
   }

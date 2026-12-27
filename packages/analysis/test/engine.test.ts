@@ -292,6 +292,12 @@ describe.skipIf(!path)("with NEC-5", () => {
     expect(performance.now() - t).toBeLessThan(1500);
   });
 
+  it("stops a run that takes far too long, and says so", async () => {
+    const hasty = new Nec5Engine({ path: path!, cacheDir: join(dir, "cache"), limit: () => 1 });
+    await expect(new Simulator(hasty).solve({ project: updateBlock(STARTERS[2].project, "radials", { count: "120" }), band: "40m", quality: "fine" }, () => {}, never)).rejects.toThrow(/still busy after 0 seconds/);
+    await hasty.dispose();
+  });
+
   it("stops its runs and cleans up when it is replaced", async () => {
     const mine = await mkdtemp(join(tmpdir(), "n5d-")), old = new Nec5Engine({ path: path!, cacheDir: join(mine, "cache"), tempDir: mine });
     const p = dipole("average"), run = new Simulator(old).solve({ project: p, band: "20m", quality: "fine" }, () => {}, never);

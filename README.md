@@ -18,8 +18,8 @@ npm start
 
 **[INSTALL.md](INSTALL.md) has the steps for Windows, macOS, and Linux,** and what to do if something goes wrong.
 
-The app needs an engine for the calculation, and an arrow shows where to add one. **NEC-2** is free, suits most antennas above the ground, and is fetched by the app
-if you ask for it. **NEC-5** is more exact and can calculate buried radials. It is licensed separately by Lawrence Livermore National Laboratory and isn't included.
+**NEC-2 comes with the app.** It is free software and suits most antennas above the ground. **NEC-5** is more exact and can calculate buried radials. It is
+licensed separately by Lawrence Livermore National Laboratory and isn't included. If you have it, connect it with the engine selector at the top right.
 
 ## Files
 
@@ -29,7 +29,8 @@ Antennas are saved as readable YAML files, described in [docs/FILE-FORMAT.md](do
 npm run cli -- my-antenna.yaml
 ```
 
-NEC-2 is [nec2c](https://github.com/charlieh0tel/nec2-js) by Neoklis Kyriazis (5B4AZ), compiled to WebAssembly by the project nec2c-wasm.
+NEC-2 is nec2c by Neoklis Kyriazis (5B4AZ), compiled to WebAssembly by the project [nec2-js](https://github.com/charlieh0tel/nec2-js).
+[vendor/](vendor/README.md) has it with its source code.
 
 [CLAUDE.md](CLAUDE.md) describes the code, and [docs/PLAN.md](docs/PLAN.md) the plan.
 

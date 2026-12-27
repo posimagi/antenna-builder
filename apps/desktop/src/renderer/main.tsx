@@ -6,7 +6,6 @@ import { mayLeave, useApp } from "./store.ts";
 import "./style.css";
 
 const settings = await window.app.settings();
-// Without an engine, adding one comes first. The sheet with antennas follows after that.
 useApp.setState({ settings });
 window.app.onClosing(() => { void mayLeave().then((ok) => { if (ok) window.app.closeNow(); }); });
 window.app.onSolverGone(() => useApp.setState({ busy: false, fresh: false, answers: {}, failure: { message: "The part of the app that runs the calculations keeps stopping. Save your work and start the app again.", raw: "" } }));

@@ -2,13 +2,14 @@ import icon from "../../../icons/icon.svg";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Detail } from "@app/core";
 import { PARTS } from "@app/parts";
-import { MENUS, shown } from "../commands.ts";
+import { mac, MENUS, shown } from "../commands.ts";
 import { focusSelected, insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
 import { changeSettings, type Dialog, edit, exportText, openDialog, resetInterface, useApp } from "../store.ts";
 import { showEngines } from "./Engines.tsx";
 import { NumberInput } from "./Header.tsx";
 import { APP_NAME, REPOSITORY } from "../../shared/name.ts";
+import type { License } from "../../shared/protocol.ts";
 import { type Component, COMPONENTS, issueFor } from "../../shared/report.ts";
 import { version } from "../../../package.json";
 import disclaimer from "../../../../../DISCLAIMER.md?raw";
@@ -78,6 +79,16 @@ const Legal = ({ title, children }: { title: string; children: ReactNode }) => <
 /** The same text as in DISCLAIMER.md: headings start with ##, and paragraphs are one line each. */
 const Disclaimer = () => <>{disclaimer.split(/\r?\n/).filter((x) => x && !x.startsWith("# ")).map((x) => (x.startsWith("## ") ? <h2 key={x}>{x.slice(3)}</h2> : <p key={x}>{x}</p>))}</>;
 
+/** What the build found in the app. Electron contains much more, for which it brings a list of its own. */
+function Others() {
+  const [list, setList] = useState<License[]>([]), [said, setSaid] = useState("");
+  useEffect(() => { window.app.licenses().then(setList, (e: Error) => setSaid(`The licenses couldn't be read. ${e.message}`)); }, []);
+  return <>{said && <p role="status">{said}</p>}{list.map((x) => <details key={x.name}><summary><b>{x.name}</b> {x.version}, {x.license}</summary>
+    {x.url && <p><a href={x.url} target="_blank" rel="noreferrer">{x.url}</a></p>}
+    {x.name === "electron" && <p>Electron contains Chromium and Node.js, which have a list of their own. <button className="link" onClick={() => void window.app.openChromiumLicenses().catch((e: Error) => setSaid(`The list couldn't be opened. ${e.message}`))}>Open it in the browser</button></p>}
+    <pre>{x.text}</pre></details>)}</>;
+}
+
 function About({ checking = false }) {
   const auto = useApp((s) => s.settings.autoUpdate), [said, setSaid] = useState("");
   const check = async () => { const r = await window.app.checkUpdates(); setSaid(r.state === "unsupported" ? "This version can't check for updates yet." : ""); };
@@ -87,6 +98,7 @@ function About({ checking = false }) {
     <div className="actions"><button onClick={() => void check()}>Check for updates</button><label><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label><span role="status">{said}</span></div>
     <p>This software comes with <b>absolutely no warranty</b>. <button className="link" onClick={() => openDialog("disclaimer")}>Read the full disclaimer</button></p>
     <p>It is free software. You may share and change it under the terms of the GNU General Public License, version 3 or any later version. <button className="link" onClick={() => openDialog("license")}>Read the full license</button></p>
+    <p>It includes open-source software by others. <button className="link" onClick={() => openDialog("others")}>Read their licenses</button></p>
   </Shell>;
 }
 
@@ -120,7 +132,7 @@ function ReportIssue() {
 function Keys() {
   const list = [
     ...MENUS.flatMap((m) => m.sections.flatMap((x) => x.items)).flatMap((c): [string, string][] => (c.keys ? [[[c.keys, ...(c.also ?? []).filter((k) => !/(Plus|=)$/.test(k))].map(shown).join(", "), c.label.replace("…", "")]] : [])),
-    ["Alt, F10", "Go to the menus"], ["Tab, Enter", "Move between parts and select one"], ["Enter, Esc", "Go from the selected part to its settings, and back"], ["Arrow keys", "Slide the selected part along its support, or step a number in a field"], ["Esc", "Close what is open, go back to all panes, or select nothing"],
+    [mac ? "F10" : "Alt, F10", "Go to the menus"], ["Tab, Enter", "Move between parts and select one"], ["Enter, Esc", "Go from the selected part to its settings, and back"], ["Arrow keys", "Slide the selected part along its support, or step a number in a field"], ["Esc", "Close what is open, go back to all panes, or select nothing"],
   ];
   return <Shell title="Keyboard shortcuts">{<table className="keys"><tbody>{list.map(([k, d]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{d}</td></tr>)}</tbody></table>}</Shell>;
 }
@@ -143,5 +155,5 @@ export function Dialogs() {
 }
 function Opened({ d }: { d: Dialog }) {
   return d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "report" ? <ReportIssue /> : d === "detail" ? <DetailSettings /> : d === "reset" ? <Reset /> : d === "about" || d === "updates" ? <About checking={d === "updates"} />
-    : d === "disclaimer" ? <Legal key={d} title="Disclaimer of warranty and limitation of liability"><Disclaimer /></Legal> : d === "license" ? <Legal key={d} title="GNU General Public License, version 3"><pre>{license}</pre></Legal> : null;
+    : d === "disclaimer" ? <Legal key={d} title="Disclaimer of warranty and limitation of liability"><Disclaimer /></Legal> : d === "license" ? <Legal key={d} title="GNU General Public License, version 3"><pre>{license}</pre></Legal> : d === "others" ? <Legal key={d} title="Licenses of included software"><Others /></Legal> : null;
 }

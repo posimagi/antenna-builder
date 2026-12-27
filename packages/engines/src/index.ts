@@ -1,13 +1,13 @@
 import type { Engine } from "./types.ts";
 import { Nec2Engine } from "./nec2/engine.ts";
-import { isNec2 } from "./nec2/install.ts";
+import { isNec2 } from "./nec2/files.ts";
 import { Nec5Engine } from "./nec5/engine.ts";
 
 export * from "./types.ts";
 export * from "./cards.ts";
 export * from "./nec2/deck.ts";
 export * from "./nec2/engine.ts";
-export * from "./nec2/install.ts";
+export * from "./nec2/files.ts";
 export * from "./nec2/parse.ts";
 export * from "./nec5/engine.ts";
 export * from "./nec5/deck.ts";
