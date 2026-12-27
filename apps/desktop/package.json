@@ -1,6 +1,6 @@
 {
   "name": "@app/desktop",
-  "version": "0.0.53",
+  "version": "0.0.54",
   "private": true,
   "description": "Antenna modeling with building blocks",
   "type": "module",
