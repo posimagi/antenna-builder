@@ -9,7 +9,7 @@ const RULES: Record<keyof Panes, Rule> = {
   right: { label: "Width of the 3D view and results", grows: ".results", shrinks: ".blocks", least: 320, rest: 360, sideways: true, way: -1 },
   parts: { label: "Height of the parts", grows: ".palette", shrinks: ".inspector", least: 120, rest: 160, sideways: false, way: 1 },
   view: { label: "Height of the 3D view", grows: ".view", shrinks: ".results", least: 150, rest: 250, sideways: false, way: 1 },
-  checks: { label: "Height of the issues", grows: ".checks", shrinks: ".blocks,.view,.results", least: 46, rest: 408, sideways: false, way: -1 },
+  checks: { label: "Height of the issues", grows: ".checks", shrinks: ".blocks,.view,.results", least: 46, rest: 360, sideways: false, way: -1 },
 };
 const STEP = 16;
 

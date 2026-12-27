@@ -94,6 +94,11 @@ describe("adding", () => {
       if (s === "yagi") expect(p.blocks.find((b) => b.type === "load")!.mount!.on).toBe("driven");
     }
   });
+  it("starts coils and traps with values that suit the band, and tunes traps to it", () => {
+    const made = (band: string, part: "coil" | "trap") => { const p = { ...starter("dipole"), bands: [band] }, b = addPart(p, part).project.blocks.find((x) => x.type === "load")!; return { f: designMHz(p) * 1e6, l: evaluate(String(b.inductance), "inductance"), c: part === "trap" ? evaluate(String(b.capacitance), "capacitance") : 0 }; };
+    for (const part of ["coil", "trap"] as const) { const [a, b] = [made("40m", part), made("2m", part)]; expect((a.l * a.f) / (b.l * b.f)).toBeCloseTo(1, 1); }
+    for (const band of ["40m", "2m"]) { const t = made(band, "trap"); expect(1 / (2 * Math.PI * Math.sqrt(t.l * t.c)) / t.f).toBeCloseTo(1, 2); }
+  });
   it("connects a second and a third set of radials to the first", () => {
     for (const s of ["vertical", "ground-plane"]) {
       const p = addPart(addPart(starter(s), "radials").project, "radials").project, rings = p.blocks.filter((b) => b.type === "radials");

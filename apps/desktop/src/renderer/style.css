@@ -25,7 +25,7 @@ button{background:var(--panel);border:1px solid var(--line);border-radius:6px;pa
 button:hover:not(:disabled,[aria-pressed=true],.primary){background:var(--hover)}
 button:disabled{opacity:.45;cursor:default}
 button[aria-pressed=true],button.primary{background:var(--ink);color:var(--panel);border-color:var(--ink)}
-button.plain{border:0;background:none;padding:0;font:inherit;color:inherit}button.link{border:0;background:none;padding:0 4px;color:var(--elec);font-size:12.5px}
+button.plain{border:0;background:none;padding:0;font:inherit;color:inherit}td:has(>.plain){padding-block:0}td>.plain{min-height:24px}button.link{border:0;background:none;padding:0 4px;color:var(--elec);font-size:12.5px}
 button.link.danger{color:var(--bad)}button.link:hover{background:none}button.link:hover:not(:disabled){text-decoration:underline}
 button.x{border:0;background:none;padding:0 6px;min-width:24px;min-height:24px;color:var(--muted)}
 input,select{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:4px 7px}
@@ -39,13 +39,13 @@ kbd{font:12px/1 "Cascadia Mono",Consolas,monospace;border:1px solid var(--line);
 .grow{flex:1}.muted,.help,small{color:var(--muted)}.wrong{color:var(--bad)}
 
 .app{display:grid;height:100%;gap:8px;padding:0 8px 8px;grid-template-columns:var(--left,300px) minmax(var(--middle,420px),1.5fr) var(--right,minmax(380px,1fr));
-  grid-template-rows:auto var(--view,minmax(190px,1fr)) minmax(var(--below,300px),1.28fr) var(--checks,auto); /* shares of 1 and up: with less, the browser gives the rest to the header */
-  grid-template-areas:"head head head" "left blocks view" "left blocks res" "left checks checks"}
+  grid-template-rows:auto var(--view,minmax(190px,1fr)) minmax(var(--below,250px),1.28fr) var(--checks,auto); /* shares of 1 and up: with less, the browser gives the rest to the header */
+  grid-template-areas:"head head head" "left blocks view" "left blocks res" "left checks res"}
 .left{grid-area:left;min-height:0;display:grid;gap:8px;grid-template-rows:var(--parts,fit-content(max(48%,100% - 248px))) minmax(160px,1fr)}
 .app>section,.app>main,.left>section{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column}
 .app h2{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--muted);padding:7px 10px 4px;flex:none}
 /* The gaps between the panes, which can be dragged. */
-.app[style*="--"]{--middle:360px;--below:250px}
+.app[style*="--"]{--middle:360px;--below:200px}
 .divider{position:relative;z-index:2;touch-action:none;height:8px;cursor:row-resize;align-self:start;margin-top:-8px}.divider.sideways{height:auto;width:8px;cursor:col-resize;align-self:stretch;margin:0}
 .for-left{grid-area:left;justify-self:end;margin-right:-8px!important}.for-right{grid-column:view-start;grid-row:view-start/res-end;justify-self:start;margin-left:-8px!important}
 .for-view{grid-area:res}.for-checks{grid-area:checks}.for-parts{grid-row:2;grid-column:1}.left>.inspector{grid-row:2;grid-column:1}
@@ -162,7 +162,9 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 .series,.grid,.limit,.cross{vector-effect:non-scaling-stroke}.series{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.series.now{stroke:var(--now)}.series.pinned{stroke:var(--pinned)}.series.untuned{stroke:var(--muted);stroke-dasharray:4 4}.series.wash{fill:var(--now);fill-opacity:.1}
 .dot{stroke:var(--panel);stroke-width:2}.dot.now{fill:var(--now)}.cross{stroke:var(--muted);stroke-width:1}.cross.faint{opacity:.5}
 .tip rect{fill:var(--panel);stroke:var(--line)}.tip{pointer-events:none}.ring{font-size:10px!important}
-.polars{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:end}.polar figcaption{font-size:12.5px;text-align:center;color:var(--muted)}.polar svg{display:block;width:100%}.readout{font-size:12.5px;text-align:center;color:var(--muted)}.readout b{color:var(--ink)}
+/* Both charts get smaller together when there is less height, so that the table below them stays in sight: a caption, a circle, and a line of text. */
+.body.pattern{display:flex;flex-direction:column}.body.pattern>*{flex:none}.body.pattern>.polar-room{flex:0 1 calc(50cqi + 30px);min-height:180px;container-type:size}.big-results .body.pattern>.polar-room{flex-basis:450px}
+.polars{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:end;width:min(100%,200cqh - 80px);margin:0 auto}.polar figcaption{font-size:12.5px;text-align:center;color:var(--muted)}.polar svg{display:block;width:100%}.readout{margin:0;font-size:12.5px;text-align:center;color:var(--muted)}.readout b{color:var(--ink)}
 table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
 caption{text-align:left;color:var(--muted);padding:6px 0 3px}
 th,td{text-align:right;padding:2px 6px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-weight:600;color:var(--muted)}th:first-child,td:first-child{text-align:left}tr.on{background:var(--metal-fill)}
@@ -211,7 +213,7 @@ dialog::backdrop{background:rgb(0 0 0/.35)}.sheet{padding:16px 20px 20px;display
 :is(.sheet,.engines) p .link{font-size:inherit;padding:0}.sheet a{color:var(--elec)}.legal{max-height:62vh;overflow:auto;background:var(--bg);border-radius:6px;padding:10px 14px;font-size:12.5px;line-height:1.5}.legal p{margin:0 0 8px}.app .legal h2{margin:12px 0 4px;font-size:13px}.legal pre{white-space:pre-wrap;margin:0;font-size:12px}
 .deck{max-height:46vh;overflow:auto;background:var(--bg);border-radius:6px;padding:10px;white-space:pre}.keys td:last-child{text-align:left;white-space:normal}.keys td{padding:5px 6px}
 @media (max-height:960px){.part{padding-block:1px}}
-@media (max-height:720px){.app{grid-template-rows:auto var(--view,minmax(150px,1fr)) minmax(250px,1.28fr) var(--checks,auto)}}
+@media (max-height:860px){.app{grid-template-rows:auto var(--view,minmax(150px,1fr)) minmax(200px,1.7fr) var(--checks,auto)}}
 @media (max-width:1240px){.fields{--value:146px}.app{grid-template-columns:var(--left,270px) minmax(360px,1.3fr) var(--right,minmax(320px,1fr))}.key{font-size:11.5px;gap:0 3px}.key i{width:10px;margin-left:4px}.part{font-size:12px;padding-inline:4px}}
 .unstable{margin:0;padding:0 12px 6px;font-size:12.5px;flex:none}.unstable b{color:var(--bad);font-weight:600}
 .all-bands{width:100%;border-collapse:collapse}.all-bands th,.all-bands td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}.all-bands th{font-weight:500;color:var(--muted);font-size:12.5px}.all-bands tr.on td{font-weight:600}

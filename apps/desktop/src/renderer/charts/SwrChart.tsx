@@ -16,7 +16,7 @@ export function Swr({ table, onTable, ...shown }: Shown & { table: boolean; onTa
   return (
     <figure className="chart">
       <figcaption><span>
-        {s && (s.usable
+        {s && answer.points.length > 1 && (s.usable
           ? <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz. Under 2:1 from {mhz(s.usable[0])} to {mhz(s.usable[1])}{answer.points.length && s.usable[0] <= band.from + 1e-6 && s.usable[1] >= band.to - 1e-6 ? ", the whole band." : "."}</>
           : <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz, so nowhere under 2:1 in this band.</>)}{!table && untunedOf(answer).length > 0 && " The dashed line is the SWR on the antenna side of the tuner."}
       </span><button className="swap" onClick={() => onTable(!table)}>{table ? "SWR chart" : "SWR table"}</button></figcaption>
@@ -32,7 +32,7 @@ function SwrTable({ answer, pinned, focus, onFocus }: Shown) {
       <tbody>{answer.points.map((p) => <tr key={p.f} className={p === now ? "on" : ""} onClick={() => onFocus(p.f)}><td><button className="plain" aria-pressed={p === now}>{mhz(p.f)}</button></td><td>{swrText(p.swr)}</td>{tuned && <td>{swrText(p.untuned ?? NaN)}</td>}<td>{signed(p.z.re)}</td><td>{signed(p.z.im)}</td>{pinned && <td>{swrText(swrAt(pinned.points, p.f))}</td>}</tr>)}</tbody></table></div>
   );
 }
-const signed = (n: number) => n.toFixed(1).replace("-", "−");
+const signed = (n: number) => n.toFixed(1).replace(/^-(?!0\.0$)/, "−").replace("-", "");
 
 function SwrChart({ answer, pinned, focus, onFocus }: Shown) {
   const svg = useRef<SVGSVGElement>(null), room = useRef<HTMLDivElement>(null), [hover, setHover] = useState<number | null>(null), [H, setH] = useState(TALL);
@@ -54,13 +54,16 @@ function SwrChart({ answer, pinned, focus, onFocus }: Shown) {
   const span = band.to - band.from, digits = axisDigits(span), untuned = untunedOf(answer);
   const step = (d: 1 | -1) => { const i = answer.points.indexOf(closest(focus)); const p = answer.points[i + d]; if (p) onFocus(p.f); };
   const tipLeft = x(shown.f) > W - 150;
+  /** Where "2:1" is clear of the curves: at one of the ends of its line, or on the way between them, above or below it. */
+  const curves = [answer.points, untuned, pinned?.points ?? []].map((p) => p.slice(1).flatMap((q, i) => [0, 0.25, 0.5, 0.75, 1].map((k) => [x(p[i].f + (q.f - p[i].f) * k), y(p[i].swr + (q.swr - p[i].swr) * k)]))).flat();
+  const limit = [-5, 14].flatMap((dy) => [W - R, L + 26, (W + L) / 2 + 60, (W + L) / 2 - 40].map((right) => ({ right, base: y(2) + dy }))).find((t) => !curves.some(([a, b]) => a > t.right - 26 && a < t.right + 5 && b > t.base - 13 && b < t.base + 4)) ?? { right: W - R, base: y(2) - 5 };
   return (
     <div className="room" ref={room}><svg ref={svg} viewBox={`0 0 ${W} ${H}`} role="slider" tabIndex={0} aria-label="SWR across the band. Arrow keys move the frequency." aria-valuemin={band.from} aria-valuemax={band.to} aria-valuenow={shown.f} aria-valuetext={`SWR ${swrText(shown.swr)} at ${mhz(shown.f)} MHz`}
       onPointerMove={(e) => setHover(at(e))} onPointerLeave={() => setHover(null)} onPointerDown={(e) => onFocus(at(e))}
       onKeyDown={(e) => { if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); } if (e.key === "ArrowRight") { step(1); e.preventDefault(); } }}>
       {swrTicks(top).map((t) => <g key={t}><line className="grid" x1={L} x2={W - R} y1={y(t)} y2={y(t)} /><text className="tick" x={L - 7} y={y(t) + 4} textAnchor="end">{t}{over && t === top ? "+" : ""}</text></g>)}
       {[0, 0.25, 0.5, 0.75, 1].map((k) => <text key={k} className="tick" x={L + k * (W - L - R)} y={H - 11} textAnchor={k === 0 ? "start" : k === 1 ? "end" : "middle"}>{(band.from + k * span).toFixed(digits)}</text>)}
-      <line className="limit" x1={L} x2={W - R} y1={y(2)} y2={y(2)} /><text className="tick" x={W - R} y={y(2) - 5} textAnchor="end">2:1</text>
+      <line className="limit" x1={L} x2={W - R} y1={y(2)} y2={y(2)} /><text className="tick" x={limit.right} y={limit.base} textAnchor="end">2:1</text>
       {pinned && <path className="series pinned" d={path(pinned.points)} />}
       {untuned.length > 0 && <path className="series untuned" d={path(untuned)} />}
       <path className="series now" d={path(answer.points)} />

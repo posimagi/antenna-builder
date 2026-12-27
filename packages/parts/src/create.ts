@@ -143,11 +143,12 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const length = host ? c.rails[host.id]?.length ?? 0 : 0, there = p.blocks.filter((b) => b.mount?.on === host?.id).map((b) => (c.along[b.id] ?? 0) / (length || 1));
       const free = [0.25, 0.75].find((k) => there.every((x) => Math.abs(x - k) > 0.02)) ?? largestGap([0.5, ...there], 1); // one on each side, and then between
       const mount = target ?? (host && { on: host.id, at: `${+(free * 100).toFixed(1)}%` });
-      const f = designMHz(p), l = 5e-6;
+      const f = designMHz(p), l = +(2.5e-7 * lam).toPrecision(2); // 10 µH on 40 m
       return put({
         type: "load", kind: part, ...(mount ? { mount } : {}),
         ...(part === "linear" ? { length: L(0.03), spacing: L(small ? 0.01 : 0.002), diameter: thick("#12") } : {}),
-        ...(part === "trap" ? { inductance: "5 uH", capacitance: toInput(1 / ((2 * Math.PI * f * 1e6) ** 2 * l), "capacitance") } : {}),
+        ...(part === "coil" ? { inductance: toInput(l, "inductance") } : {}),
+        ...(part === "trap" ? { inductance: toInput(l, "inductance"), capacitance: toInput(1 / ((2 * Math.PI * f * 1e6) ** 2 * l), "capacitance") } : {}),
       });
     }
     case "gamma": {

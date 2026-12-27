@@ -557,9 +557,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
           const beside = (ty: number) => (host.at && Math.abs(ty - 4 - host.at.y) < 17 ? host.at.y + 23 : ty); // a name below the connector goes below that handle too
           if (upright) pin(t.ref, { x: f.x - 18, y: f.y - half * side, dx: -1, dy: 0 }, { text: t.spec.short, x: f.x - 9, y: side > 0 ? f.y - half * side - 14 : beside(f.y - half * side + 22), anchor: "end" }); // above and below the connector, clear of the lines
           else {
-            // The name is beside the connector, or below an arm that slopes down there, unless the lines of another element pass at that place.
+            // The name is beside the connector, or below an arm that slopes down there. Where the lines of another element pass at that place, it is above the arm.
             const x = f.x + half * side, tree = !!host.on && byId.get(host.on)?.type === "tree", tip = (tree || side > 0) === a.x < z.x ? z : a, reach = Math.min(1, (half + (tree ? 84 : 48)) / Math.max(1, Math.abs(tip.x - f.x))), low = bars.some((q) => q !== host && q.on === host.on && !!q.at && !!host.at && q.at.y > host.at.y + 1);
-            const ty = low ? f.y + 21 : Math.max(f.y + 21, f.y + (tip.y - f.y) * reach + 13);
+            const near = Math.min(1, (half + 14) / Math.max(1, Math.abs(tip.x - f.x))), ty = low ? ((tip.y - f.y) * reach > 6 ? f.y + (tip.y - f.y) * near - 9 : f.y + 21) : Math.max(f.y + 21, f.y + (tip.y - f.y) * reach + 13);
             pin(t.ref, { x, y: f.y + 21, dx: 0, dy: 1 }, tree ? both(b, side > 0, x, ty) : tag(x, ty)); // a trunk is in the way on one side
           }
         }

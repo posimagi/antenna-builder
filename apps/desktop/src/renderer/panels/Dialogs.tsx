@@ -58,7 +58,7 @@ function DetailSettings() {
       <option value="short">Shorter{usual ? " (usual)" : ""}</option><option value="same">Same as the rest{usual ? "" : " (usual)"}</option></select></label>;
   };
   return <Shell title="Calculation detail">
-    <p>The engine divides every conductor into short segments.{count ? ` This one has ${count} segments.` : ""}</p>
+    <p>The engine divides every conductor into short segments.{count ? ` This antenna has ${count} segments.` : ""}</p>
     <div className="detail">
       <NumberInput label="Segments per half wavelength" value={detail?.segments ?? rules.density} min={10} max={200} put={(n) => put({ segments: Math.round(n) === rules.density ? undefined : Math.round(n) })} />
       {lengths("tips", "Segments at open ends")}{lengths("feeds", "Segments beside feedpoints")}

@@ -101,15 +101,15 @@ export function Results({ tools }: { tools: ReactNode }) {
       <div className="tabs" role="tablist">
         {([["swr", "SWR"], ["pattern", "Pattern"], ["power", "Power"], ...(s.project.bands.length > 1 ? [["bands", "All bands"]] : [])] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" id={`tab-${k}`} aria-selected={tab === k} aria-controls="tab-panel" tabIndex={tab === k ? 0 : -1} onClick={() => setTab(k)} onKeyDown={step}>{l}</button>)}
       </div>
-      {s.pinned && <div className="legend"><span><i className="now" />Now</span><span><i className="pinned" />{s.pinned.label[0].toUpperCase() + s.pinned.label.slice(1)}</span>{!pin && <em>{s.pinned.word === "dipole" ? "No results for the dipole on this band yet." : "The pinned version has no results for this band."}</em>}
+      {s.pinned && <div className="legend"><span><i className="now" />Now</span><span><i className="pinned" />{s.pinned.word === "was" ? "Pinned" : s.pinned.label[0].toUpperCase() + s.pinned.label.slice(1)}</span>{!pin && <em>{s.pinned.word === "dipole" ? "No results for the dipole on this band yet." : "The pinned version has no results for this band."}</em>}
         {old && Math.abs(old.f - focus.f) > 1e-6 && <em>Its gain and pattern are for {mhz(old.f)} MHz.</em>}</div>}
-      <div className="body" role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
+      <div className={`body ${tab}`} role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
         {tab === "swr" && <Swr table={table} onTable={setTable} answer={answer} pinned={pin} focus={s.focus ?? middleOf(bandOf(s.band))} onFocus={setFocus} />}
         {tab === "pattern" && <>
-          <div className="polars">
+          <div className="polar-room"><div className="polars">
             <PolarChart up title={`From the side, toward ${f.bearing}°`} rays={elevationCut(focus.pattern, f.bearing)} pinned={old ? elevationCut(old.pattern, f.bearing) : undefined} outer={outer} />
             <PolarChart title={`From above, at ${side}° up`} rays={azimuthCut(focus.pattern, side)} pinned={old ? azimuthCut(old.pattern, side) : undefined} outer={outer} />
-          </div>
+          </div></div>
           <table className="angles" aria-label={`Gain toward ${f.bearing}°, by angle above the horizon`}>
             <thead><tr><th>Angle</th>{[5, 10, 20, 30, 60].map((a) => <th key={a}>{a}°</th>)}</tr></thead>
             <tbody><tr><td>dBi</td>{[5, 10, 20, 30, 60].map((a) => <td key={a}>{db(gainAt(focus.pattern, a, f.bearing))}</td>)}</tr>

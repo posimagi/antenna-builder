@@ -256,6 +256,22 @@ test("the parts list fits above the settings without scrolling, and neither cove
   await shot(page, "layout-small");
 });
 
+test("the pattern fits its pane without scrolling, and the status bar is only below the drawing", async ({ app, page }) => {
+  await open(page, "Yagi"); await settled(page); await page.getByRole("tab", { name: "Pattern" }).click();
+  const look = () => page.evaluate(() => {
+    const r = (q: string) => document.querySelector(q)!.getBoundingClientRect(), body = document.querySelector(".results .body")!;
+    const [main, checks, results, side, above] = [r(".blocks"), r(".checks"), r(".results"), ...[...document.querySelectorAll(".polar svg")].map((e) => e.getBoundingClientRect())];
+    return { hidden: body.scrollHeight - body.clientHeight, under: [checks.left - main.left, checks.right - main.right, results.bottom - checks.bottom].map(Math.round), chart: Math.round(above.width), same: Math.round(side.width - above.width), height: innerHeight };
+  });
+  expect(await look()).toMatchObject({ hidden: 0, under: [0, 0, 0], same: 0 }); expect((await look()).chart).toBeGreaterThan(200);
+  await page.getByRole("button", { name: "Pin to compare" }).click(); await expect(page.locator(".angles tbody tr")).toHaveCount(2); // one more line in the table, and a legend
+  expect((await look()).hidden).toBe(0);
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1459, 775); });
+  await expect.poll(async () => (await look()).height).toBeLessThan(800); await page.getByRole("button", { name: "Unpin this version" }).click();
+  expect(await look()).toMatchObject({ hidden: 0, same: 0 }); expect((await look()).chart).toBeGreaterThan(130);
+  await shot(page, "pattern-low");
+});
+
 test("panes can be resized, and their sizes and the window's are kept until they are reset", async ({ app, page, folder }) => {
   const of = (p: Page) => p.evaluate(() => { const r = (q: string) => document.querySelector(q)!.getBoundingClientRect(), app = r(".app"); return { window: [innerWidth, innerHeight], left: r(".left").width, right: r(".results").width, parts: r(".palette").height, view: r(".view").height, checks: r(".checks").height, over: document.querySelector(".app")!.scrollWidth - app.width }; });
   /** From outside, with its frame, which Windows leaves out after a change of size off the screen. */
@@ -846,6 +862,7 @@ test("coils and linear loading are found for a short dipole", async ({ page }) =
   await page.locator("svg.diagram").getByText("Dipole", { exact: true }).click();
   await side.getByLabel("Length", { exact: true }).fill("7 m"); await side.getByLabel("Length", { exact: true }).press("Enter");
   await page.locator(".palette").getByText("Coil", { exact: true }).click();
+  await side.getByLabel("Inductance").fill("10 uH"); await side.getByLabel("Inductance").press("Enter"); // too much, so that there is something to find
   await side.getByRole("button", { name: "Duplicate" }).click(); // lands on the other side
   await settled(page);
   expect(await number(page, "SWR")).toBeGreaterThan(2);
