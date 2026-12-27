@@ -29,16 +29,15 @@ function useColors() {
   return colors;
 }
 
-interface Group { block: string; ends: number[]; colors: number[]; width: number; dashed?: boolean }
+interface Group { block: string; ends: number[]; colors: number[]; width: number }
 
 function Lines({ g, onPick }: { g: Group; onPick: () => void }) {
   const size = useThree((s) => s.size), invalidate = useThree((s) => s.invalidate);
   const object = useMemo(() => {
-    const geo = new LineSegmentsGeometry(), mat = new LineMaterial({ vertexColors: true, toneMapped: false, transparent: true, linewidth: g.width, dashed: g.dashed, dashSize: 0.4, gapSize: 0.3 });
+    const geo = new LineSegmentsGeometry(), mat = new LineMaterial({ vertexColors: true, toneMapped: false, transparent: true, linewidth: g.width });
     geo.setPositions(g.ends); geo.setColors(g.colors);
     const o = new LineSegments2(geo, mat);
     o.renderOrder = 1; // on top of the pattern, and in the exact colors of the style sheet, so that they match the scale for the current
-    if (g.dashed) o.computeLineDistances();
     return o;
   }, [g]);
   useEffect(() => { object.material.resolution.set(size.width, size.height); invalidate(); }, [object, size, invalidate]);
@@ -57,7 +56,7 @@ function expand(c: Compiled) {
   });
 }
 
-function PatternSurface({ focus, size, color }: { focus: Focus; size: number; color: THREE.Color }) {
+function PatternSurface({ focus, size, at: from, color }: { focus: Focus; size: number; at: Vec3; color: THREE.Color }) {
   const geometry = useMemo(() => {
     const { grid, gain } = focus.pattern, at: number[] = [], index: number[] = [], top = focus.figures.gain;
     for (let p = 0; p < grid.phis; p++) for (let t = 0; t < grid.thetas; t++) {
@@ -73,7 +72,7 @@ function PatternSurface({ focus, size, color }: { focus: Focus; size: number; co
   }, [focus, size]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <group>
+    <group position={from}>
       <mesh geometry={geometry} raycast={() => null}><meshLambertMaterial color={color} transparent opacity={0.34} side={THREE.DoubleSide} depthWrite={false} /></mesh>
       <mesh geometry={geometry} raycast={() => null}><meshBasicMaterial color={color} wireframe transparent opacity={0.13 * Math.min(1, focus.pattern.grid.dTheta / 2) ** 1.5} depthWrite={false} /></mesh>
     </group>
@@ -97,13 +96,26 @@ function fit(points: Vec3[], center: Vec3, from: THREE.Vector3, eye: THREE.Persp
   return { far, target: new THREE.Vector3(...center).addScaledVector(right, (r - l) / 2).addScaledVector(up, (u - top * far + low * far - d) / 2) };
 }
 
-/** `front` is the way the antenna points, and goes to the right at first, as in the drawing. */
-function Rig({ center, radius, outline, opened, front: [fx, fy] }: { center: Vec3; radius: number; outline: Vec3[]; opened: number; front: [number, number] }) {
-  const { camera: eye, gl, invalidate } = useThree(), controls = useRef<OrbitControls | null>(null), fitted = useRef(0), last = useRef(-1), aimed = useRef(new THREE.Vector3()), [again, setAgain] = useState(0);
+/** `front` is the way the antenna points, and goes to the right at first, as in the drawing. `subject` is the middle of the conductors, and `small` the closest view of them. */
+function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] }: { center: Vec3; radius: number; subject: Vec3; small: number; outline: Vec3[]; opened: number; front: [number, number] }) {
+  const { camera: view, gl, invalidate } = useThree(), eye = view as THREE.PerspectiveCamera, controls = useRef<OrbitControls | null>(null), fitted = useRef(0), last = useRef(-1), aimed = useRef(new THREE.Vector3()), [again, setAgain] = useState(0);
+  const about = useRef(subject);
+  about.current = subject;
   useEffect(() => {
     const c = new OrbitControls(eye, gl.domElement);
-    c.addEventListener("change", () => invalidate());
+    c.addEventListener("change", () => {
+      const near = Math.min(fitted.current / 200, eye.position.distanceTo(c.target) / 20);
+      if (Math.abs(near / eye.near - 1) > 0.01) { eye.near = near; eye.updateProjectionMatrix(); }
+      invalidate();
+    });
     c.maxPolarAngle = Math.PI * 0.55;
+    c.zoomToCursor = true;
+    /** Zooming in ends at what the view turns about. That is as far away as the antenna then, which can be much smaller than its mast. */
+    const aim = () => {
+      const ahead = c.target.clone().sub(eye.position).normalize(), far = new THREE.Vector3(...about.current).sub(eye.position).dot(ahead);
+      if (far > 0) c.target.copy(eye.position).addScaledVector(ahead, far);
+    };
+    gl.domElement.addEventListener("wheel", aim, { capture: true, passive: true });
     controls.current = c;
     fitted.current = 0;
     /** The arrow keys turn the view, plus and minus go closer and back, and 0 starts afresh. */
@@ -111,39 +123,42 @@ function Rig({ center, radius, outline, opened, front: [fx, fy] }: { center: Vec
       if (key === "0") { last.current = -1; setAgain((n) => n + 1); return true; }
       const by = { ArrowLeft: [-10, 0, 1], ArrowRight: [10, 0, 1], ArrowUp: [0, 8, 1], ArrowDown: [0, -8, 1], "+": [0, 0, 0.85], "=": [0, 0, 0.85], "-": [0, 0, 1 / 0.85] }[key];
       if (!by) return false;
-      const from = eye.position.clone().sub(c.target), far = from.length() * by[2], turn = Math.atan2(from.y, from.x) + (by[0] * Math.PI) / 180, up = Math.max(-0.14, Math.min(1.55, Math.asin(from.z / from.length()) + (by[1] * Math.PI) / 180));
+      if (by[2] !== 1) aim();
+      const from = eye.position.clone().sub(c.target), far = Math.max(c.minDistance, from.length() * by[2]), turn = Math.atan2(from.y, from.x) + (by[0] * Math.PI) / 180, up = Math.max(-0.14, Math.min(1.55, Math.asin(from.z / from.length()) + (by[1] * Math.PI) / 180));
+      if (by[2] < 1) c.target.lerp(new THREE.Vector3(...about.current), 0.3); // the antenna comes to the middle
       eye.position.copy(c.target).add(new THREE.Vector3(Math.cos(up) * Math.cos(turn), Math.cos(up) * Math.sin(turn), Math.sin(up)).multiplyScalar(far));
       c.update(); invalidate();
       return true;
     };
-    return () => { camera.current = null; c.dispose(); };
+    return () => { camera.current = null; gl.domElement.removeEventListener("wheel", aim, { capture: true }); c.dispose(); };
   }, [eye, gl, invalidate]);
   useEffect(() => {
     const c = controls.current;
     if (!c) return;
+    c.minDistance = small;
     // Refit only when the size really changed, so that the view stays put during small edits.
     if (last.current === opened && fitted.current && radius / fitted.current < 1.15 && radius / fitted.current > 0.6 && aimed.current.distanceTo(new THREE.Vector3(...center)) < radius * 0.3) return;
     const from = last.current === opened && fitted.current ? eye.position.clone().sub(c.target).normalize() : new THREE.Vector3(0.34 * fx + 0.82 * fy, 0.34 * fy - 0.82 * fx, 0.42).normalize();
     fitted.current = radius; last.current = opened; aimed.current.set(...center);
-    const { far, target } = fit(outline, center, from, eye as THREE.PerspectiveCamera, 34 / Math.max(120, gl.domElement.clientHeight));
+    const { far, target } = fit(outline, center, from, eye, 34 / Math.max(120, gl.domElement.clientHeight));
     c.target.copy(target);
     eye.position.copy(target).addScaledVector(from, far);
     eye.near = radius / 200; eye.far = radius * 60;
     eye.updateProjectionMatrix();
     c.update();
     invalidate();
-  }, [eye, gl, radius, outline, opened, center, fx, fy, invalidate, again]);
+  }, [eye, gl, radius, small, outline, opened, center, fx, fy, invalidate, again]);
   return null;
 }
 
-function North({ size, color }: { size: number; color: THREE.Color }) {
+function North({ size, at: [x, y], color }: { size: number; at: [number, number]; color: THREE.Color }) {
   const map = useMemo(() => {
     const c = document.createElement("canvas"); c.width = c.height = 64;
     const x = c.getContext("2d")!; x.font = "600 44px 'Segoe UI', sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = `#${color.getHexString()}`; x.fillText("N", 32, 34);
     return new THREE.CanvasTexture(c);
   }, [color]);
   useEffect(() => () => map.dispose(), [map]);
-  return <sprite position={[size * 1.06, 0, 0]} scale={size * 0.11}><spriteMaterial map={map} depthWrite={false} /></sprite>;
+  return <sprite position={[x + size * 1.06, y, 0]} scale={size * 0.11}><spriteMaterial map={map} depthWrite={false} /></sprite>;
 }
 
 /** Size of the pattern, compared with the antenna. */
@@ -159,19 +174,21 @@ export function View3d({ hidden }: { hidden: boolean }) {
     return c.supports.flatMap((s) => standing(project, c, s, middle).map(([a, b]) => ({ block: s.block, a, b })));
   }, [pieces, project, c]);
 
-  const { center, radius, outline } = useMemo(() => {
-    const pts = [...pieces.flatMap((p) => [p.a, p.b]), ...posts.flatMap((s) => [s.a, s.b])];
-    if (!pts.length) return { center: [0, 0, 2] as Vec3, radius: 6, outline: [[-6, -6, 0], [6, -6, 0], [-6, 6, 0], [6, 6, 0], [0, 0, 6]] as Vec3[] };
-    const lo = [0, 1, 2].map((i) => Math.min(...pts.map((p) => p[i]))), hi = [0, 1, 2].map((i) => Math.max(...pts.map((p) => p[i])));
+  /** `base` is where the pattern starts: on the ground below the antenna, or in the middle of it in free space. */
+  const { center, base, radius, subject, small, outline } = useMemo(() => {
+    const metal = pieces.flatMap((p) => [p.a, p.b]), pts = [...metal, ...posts.flatMap((s) => [s.a, s.b])];
+    if (!pts.length) return { center: [0, 0, 2] as Vec3, base: [0, 0, 0] as Vec3, radius: 6, subject: [0, 0, 2] as Vec3, small: 0.1, outline: [[-6, -6, 0], [6, -6, 0], [-6, 6, 0], [6, 6, 0], [0, 0, 6]] as Vec3[] };
+    const around = (all: Vec3[]) => { const ends = [Math.min, Math.max].map((f) => [0, 1, 2].map((i) => all.reduce((n, p) => f(n, p[i]), all[0][i]))); return { lo: ends[0], hi: ends[1] }; };
+    const middle = (lo: number[], hi: number[]) => lo.map((l, i) => (l + hi[i]) / 2) as unknown as Vec3, half = (lo: number[], hi: number[]) => Math.hypot(...lo.map((l, i) => hi[i] - l)) / 2;
+    const own = around(metal.length ? metal : pts), { lo, hi } = around(pts);
     if (!free) lo[2] = Math.min(lo[2], 0); // the ground below belongs to it, even if nothing stands on it
-    const mid = lo.map((l, i) => (l + hi[i]) / 2) as unknown as Vec3;
-    const radius = Math.max(0.3, Math.hypot(...lo.map((l, i) => hi[i] - l)) / 2), size = radius * PATTERN;
+    const mid = middle(lo, hi), radius = half(lo, hi) || 0.3, size = radius * PATTERN, base: Vec3 = [mid[0], mid[1], free ? mid[2] : 0];
     // The room that a pattern can take, whatever its shape turns out to be, so that the view stays put when the results come in or when it is hidden.
     const room = (free ? [-90, -50, -12, 12, 50, 90] : [12, 50, 90]).flatMap((up) => Array.from({ length: 16 }, (_, i): Vec3 => {
       const e = (up * Math.PI) / 180, a = (i * Math.PI) / 8;
-      return [size * Math.cos(e) * Math.cos(a), size * Math.cos(e) * Math.sin(a), size * Math.sin(e)];
+      return [base[0] + size * Math.cos(e) * Math.cos(a), base[1] + size * Math.cos(e) * Math.sin(a), base[2] + size * Math.sin(e)];
     }));
-    return { center: mid, radius, outline: [...pts, ...room] };
+    return { center: mid, base, radius, subject: middle(own.lo, own.hi), small: Math.max(1e-6, half(own.lo, own.hi) / 50), outline: [...pts, ...room] };
   }, [pieces, posts, free]);
 
   const front = useMemo((): [number, number] => {
@@ -183,8 +200,8 @@ export function View3d({ hidden }: { hidden: boolean }) {
 
   const groups = useMemo(() => {
     const out = new Map<string, Group>(), current = fresh ? focus?.currents : null, most = current ? Math.max(...current.amps) || 1 : 1;
-    const add = (block: string, a: ArrayLike<number>, b: ArrayLike<number>, color: THREE.Color, width: number, dashed = false) => {
-      const g = out.get(block) ?? { block, ends: [], colors: [], width, dashed };
+    const add = (block: string, a: ArrayLike<number>, b: ArrayLike<number>, color: THREE.Color, width: number) => {
+      const g = out.get(block) ?? { block, ends: [], colors: [], width };
       g.ends.push(a[0], a[1], a[2], b[0], b[1], b[2]);
       g.colors.push(color.r, color.g, color.b, color.r, color.g, color.b);
       out.set(block, g);
@@ -202,7 +219,8 @@ export function View3d({ hidden }: { hidden: boolean }) {
   }, [posts, pieces, focus, fresh, colors, selected]);
 
   const grid = useMemo(() => { const unit = system === "feet" ? 0.3048 : 1, raw = (radius * 2.6) / 10 / unit, p = 10 ** Math.floor(Math.log10(raw)), step = (raw / p > 5 ? 10 * p : raw / p > 2 ? 5 * p : raw / p > 1 ? 2 * p : p) * unit; return { step, size: step * 10 }; }, [radius, system]);
-  const lines = useMemo(() => { const g = new THREE.GridHelper(grid.size * 2, 20, colors.line, colors.line); g.rotation.x = Math.PI / 2; return g; }, [grid, colors]);
+  const [north, west] = base.map((x) => Math.round(x / grid.step) * grid.step || 0); // below the antenna, with its lines at whole steps
+  const lines = useMemo(() => { const g = new THREE.GridHelper(grid.size * 2, 20, colors.line, colors.line); g.rotation.x = Math.PI / 2; g.position.set(north, west, 0); return g; }, [grid, colors, north, west]);
   return (
     <div className="view3d" hidden={hidden}>
       <Guard instead={<p className="empty">The 3D view requires WebGL.</p>}>
@@ -210,10 +228,10 @@ export function View3d({ hidden }: { hidden: boolean }) {
           onKeyDown={(e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && camera.current?.(e.key)) e.preventDefault(); }}>
           <ambientLight intensity={1.6} /><directionalLight position={[-3, -4, 6]} intensity={1.7} />
           <primitive object={lines} />
-          <North size={grid.size} color={colors.north} />
+          <North size={grid.size} at={[north, west]} color={colors.north} />
           {antenna && groups.map((g) => <Lines key={g.block} g={g} onPick={() => select(g.block)} />)}
-          {surface && focus && <PatternSurface focus={focus} size={radius * PATTERN} color={colors.now} />}
-          <Rig center={center} radius={radius} outline={outline} opened={opened} front={front} />
+          {surface && focus && <PatternSurface focus={focus} size={radius * PATTERN} at={base} color={colors.now} />}
+          <Rig center={center} radius={radius} subject={subject} small={small} outline={outline} opened={opened} front={front} />
         </Canvas>
       </Guard>
       <div className="overlay"><span><b>Grid</b> {format(grid.step, "length", system).replace(/\.00 /, " ")}</span>

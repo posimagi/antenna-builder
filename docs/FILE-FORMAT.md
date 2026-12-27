@@ -67,7 +67,8 @@ Every part has a `type`. Everything else can be left out and then has its usual 
 ### Sizes and other values
 
 - With a unit: `10.2 m`, `35 mm`, `33 ft 6 in`, `33' 6"`, `1/2 in`, `14 AWG`, `45 deg`, `5 uH`, `100 pF`, `450 ohm`, `1.5 kW`.
-- Without a unit, a number is in meters, degrees, ohms, watts, microhenries, or picofarads, whichever fits the setting.
+- Without a unit, a number is in meters, degrees, ohms, watts, microhenries, or picofarads, whichever fits the setting. A calculation such as `143 / 14.2` is too.
+- A comma is a decimal point: `10,5 m` is 10.5 m, and `1,500 W` is 1.5 W. (In the app's own fields, `1,500 W` is 1500 W.)
 - As a formula: `0.48 * wavelength`, `1.05 * driven.length`, or `min(5 m, 0.5 * mast.height)`. In a formula, a setting of two words is written as one, with a
   capital letter: `driven.bendLength`.
 - A `#` starts a comment in YAML, so wire gauges are written `14 AWG` and not `#14`.

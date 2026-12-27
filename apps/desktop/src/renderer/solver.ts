@@ -75,19 +75,22 @@ function hear(m: FromSolver) {
   const a = asked[m.ch];
   if (!a || a.id !== m.id) return;
   const s = get(), current = a.project === s.project;
+  /** A band without results says why, instead of waiting for them forever. */
+  const without = (word: string, why: string) => { if (current) set({ unfit: { ...s.unfit, [a.band]: { word, why } } }); };
   if (m.t === "failed") {
     a.done = true;
+    without("failed", m.message);
     if (m.ch === "main") set({ busy: false, ...(current ? { failure: { message: m.message, raw: m.raw }, answers: {}, fresh: false } : {}) });
   } else {
     a.done = m.done;
-    const bad = current && m.issues.find((i) => i.instead);
-    if (bad) set({ unfit: { ...s.unfit, [a.band]: { word: bad.code === "engine-too-big" ? "too large" : "too thick", why: bad.message } } });
+    const bad = m.issues.find((i) => i.instead), unsolved = m.done && m.answer && !m.answer.focus && m.issues[0];
+    if (bad) without(bad.code === "engine-too-big" ? "too large" : "too thick", bad.message); else if (unsolved) without("unsolvable", unsolved.message);
     if (m.ch === "back") { if (m.done && m.answer && current) set({ answers: { ...s.answers, [a.band]: m.answer } }); }
     else {
-      const patch: Partial<State> = { busy: !m.done, failure: null, engineIssues: m.issues };
+      const patch: Partial<State> = { busy: !m.done, failure: null, engineIssues: m.issues }, none = m.done && !m.answer?.focus;
       // Hold the last full picture until the new one has a pattern, so that the charts don't blink.
       if (m.answer?.focus && (current || s.dragging)) { patch.answers = { ...s.answers, [a.band]: m.answer }; patch.fresh = current; }
-      if (!m.answer && m.done && current) { patch.answers = bad ? Object.fromEntries(Object.entries(s.answers).filter(([b]) => b !== a.band)) : {}; patch.fresh = false; } // the other bands may be fine
+      if (none && current) { patch.answers = bad || m.answer ? Object.fromEntries(Object.entries(s.answers).filter(([b]) => b !== a.band)) : {}; patch.fresh = false; } // the other bands may be fine
       set(patch);
     }
   }

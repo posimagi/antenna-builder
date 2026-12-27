@@ -2,16 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import type { Answer, SweepPoint } from "@app/analysis";
 import { bandOf } from "@app/parts";
 import { swrText } from "../diagram/Diagram.tsx";
-import { axisDigits, mhz, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
+import { axisDigits, edgeOf, mhz, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
 
 const W = 420, TALL = 218, L = 34, R = 12, T = 14, B = 30;
 
 interface Shown { answer: Answer; pinned?: Answer; focus: number; onFocus: (f: number) => void }
 const untunedOf = (a: Answer) => a.points.filter((p) => p.untuned !== undefined).map((p) => ({ ...p, swr: p.untuned! }));
 const closestTo = (points: SweepPoint[], f: number) => points.reduce((b, p) => (Math.abs(p.f - f) < Math.abs(b.f - f) ? p : b), points[0]);
-
-/** Where the SWR crosses 2:1 lies between two calculated points, so 1 kHz is as fine as it gets. */
-const edge = (f: number) => mhz(f < 1 ? f : Math.round(f * 1000) / 1000);
 
 /** The SWR across a band as a chart, or as a table in its place. */
 export function Swr({ table, onTable, ...shown }: Shown & { table: boolean; onTable: (on: boolean) => void }) {
@@ -20,7 +17,7 @@ export function Swr({ table, onTable, ...shown }: Shown & { table: boolean; onTa
     <figure className="chart">
       <figcaption><span>
         {s && answer.points.length > 1 && (s.usable
-          ? <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz. Under 2:1 from {edge(s.usable[0])} to {edge(s.usable[1])}{answer.points.length && s.usable[0] <= band.from + 1e-6 && s.usable[1] >= band.to - 1e-6 ? ", the whole band." : "."}</>
+          ? <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz. Under 2:1 from {edgeOf(s.usable[0])} to {edgeOf(s.usable[1])}{answer.points.length && s.usable[0] <= band.from + 1e-6 && s.usable[1] >= band.to - 1e-6 ? ", the whole band." : "."}</>
           : <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz, so nowhere under 2:1 in this band.</>)}{!table && untunedOf(answer).length > 0 && " The dashed line is the SWR on the antenna side of the tuner."}
       </span><button className="swap" onClick={() => onTable(!table)}>{table ? "SWR chart" : "SWR table"}</button></figcaption>
       {table ? <SwrTable {...shown} /> : <SwrChart {...shown} />}

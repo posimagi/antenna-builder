@@ -1,8 +1,8 @@
 // Adding a part the way a person would: it lands somewhere sensible, at a workable size, connected to the obvious thing.
 
 import {
-  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, evaluate, FormulaError, frontOf, isPost, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, onlyRadials, plugOf, pointAt,
-  type Project, propText, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock, usualCoax,
+  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, dist, evaluate, FormulaError, frontOf, isLoop, isPost, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, onlyRadials, plugOf, pointAt,
+  type Project, propText, removeBlock, setByOf, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock, usualCoax, type Vec3,
 } from "@app/core";
 import { bandOf, designMHz, groundOf, middleOf } from "./catalog.ts";
 
@@ -58,7 +58,7 @@ function onSupport(p: Project, upright = false): Mount[] {
 /** Places on the ground: in the middle if nothing stands there, and then north of everything that does. Verticals are far enough apart for their radials. */
 function onGround(p: Project, c: ReturnType<typeof compile>, lam: number, units?: UnitSystem): Mount[] {
   const there = p.blocks.filter((b) => (isPost(b.type) || (b.type === "element" && isUpright(b))) && c.places[b.id]).map((b) => c.places[b.id][0]);
-  const at = (north: number, west = 0): Mount => ({ on: "ground", offset: [toInput(north, "length", units), toInput(west, "length", units), "0 m"] });
+  const at = (north: number, west = 0): Mount => ({ on: "ground", offset: [toInput(north, "length", units), toInput(west, "length", units), toInput(0, "length", units)] });
   const far = Math.max(...there), near = Math.min(...there);
   return there.length ? [at(far + lam / 2), at(near - lam / 2), at(far, lam / 2), at(far, -lam / 2)] : [{ on: "ground" }, at(lam / 2)];
 }
@@ -224,6 +224,33 @@ export function referenceDipole(p: Project, band: string, height: number, bearin
     ],
     wires: [["radio.antenna.pin", "dipole.arm1"], ["radio.antenna.shield", "dipole.arm2"]],
   };
+}
+
+/** Removes a part. The wires that it held keep their shape, so the antenna is still the same one. */
+export function removePart(p: Project, id: string, units?: UnitSystem): Project {
+  const held = p.blocks.filter((b) => b.type === "wire" && b.id !== id && (b.to?.on === id || b.via?.some((m) => m.on === id)));
+  if (!held.length) return removeBlock(p, id);
+  const { rails } = compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), fine = LIGHT / designMHz(p) < 2; // meters with micrometers for tiny antennas
+  let q = p;
+  for (const w of held) {
+    if (w.to?.on === id) q = freeEnd(q, w.id, units);
+    const at = rails[w.id]?.points; if (!w.via || at?.length !== w.via.length + 2) continue;
+    q = updateBlock(q, w.id, { via: w.via.map((m, i) => (m.on === id ? { on: "ground", offset: at[i + 1].map((v) => (fine ? `${+v.toFixed(6)} m` : toInput(v, "length", units))) as [string, string, string] } : m)) });
+  }
+  return removeBlock(q, id);
+}
+
+/** Unties the far end of a wire, which stays where it is, but from now on because of its length, slope, and direction. */
+export function freeEnd(p: Project, id: string, units?: UnitSystem): Project {
+  const b = p.blocks.find((x) => x.id === id)!, c = compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), at = c.rails[id]?.points, long = c.values[`${id}.length`], loose = { to: undefined, setBy: undefined };
+  if (!at || !long) return updateBlock(p, id, loose);
+  const [y, z] = at.slice(-2), run: Vec3 = [z[0] - y[0], z[1] - y[1], 0], flat = Math.hypot(run[0], run[1]), last = dist(y, z);
+  return updateBlock(p, id, {
+    ...loose, setBy: "length+slope", slope: `${+((Math.atan2(y[2] - z[2], flat) * 180) / Math.PI).toFixed(3)} deg`,
+    heading: flat > last * 1e-6 ? `${+((toBearing(run) * 180) / Math.PI).toFixed(3)} deg` : undefined,
+    // A closed loop gets a gap, or its ends would still touch. One that is fed there keeps its feedpoint.
+    ...(setByOf(b) === "length" ? {} : { length: toInput(isLoop(b) && b.to!.bonded ? long - Math.min(long / 20, last / 2) : long, "length", units) }),
+  });
 }
 
 /** A copy that lands beside the original, not on top of it. It isn't connected to anything. */

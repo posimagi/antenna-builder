@@ -403,6 +403,7 @@ connections:
   await settled(page);
   // The band that works isn't bothered by the other one.
   await expect(chips.nth(0)).toContainText("lowest SWR"); await expect(chips.nth(1)).toHaveText("5 cmtoo large"); await expect(checks).toContainText("No issues found.");
+  await page.getByRole("tab", { name: "All bands" }).click(); await expect(page.locator(".all-bands")).toContainText("Too large"); await expect(page.locator(".all-bands")).not.toContainText("Calculating"); await page.getByRole("tab", { name: "SWR" }).click();
   await chips.nth(1).click();
   await expect(checks).toContainText("too large to calculate on 5 cm"); await expect(page.locator(".results")).toContainText("20 m still works"); await expect(chips.nth(0)).toContainText("lowest SWR");
   await shot(page, "too-large");
@@ -470,6 +471,13 @@ test("a dipole can be built from nothing", async ({ page }) => {
   await shot(page, "built");
   await settled(page);
   await expect(page.locator(".check.error")).toHaveCount(0);
+  // There is one radio, and choosing it again selects it.
+  await block(page, "mast").first().press("Enter"); await page.locator(".palette").getByText("Radio", { exact: true }).click();
+  await expect(block(page, "radio2")).toHaveCount(0); await expect(page.locator(".inspector").getByLabel("Name")).toHaveAttribute("placeholder", "Radio");
+  // Without anything that radiates, there is nothing to wait for. A metal mast doesn't count.
+  await block(page, "mast").first().press("Enter"); await expect(page.locator(".inspector")).not.toContainText("Mounted on"); await page.locator(".inspector").getByLabel("Made of").selectOption("true");
+  await block(page, "driven").first().press("Enter"); await page.locator(".inspector").getByRole("button", { name: "Delete" }).click();
+  await expect(page.locator(".results")).toContainText("Add an antenna to see results.");
 });
 
 test("parts are dropped onto supports and wired by dragging", async ({ page }) => {
@@ -533,6 +541,9 @@ test("settings are checked as they are typed, take formulas, and change with the
   await pick(page, "Config", "Feet and inches");
   await settled(page);
   await shot(page, "feet");
+  // The usual formula for a dipole gives feet.
+  await length.fill("468 / 14.2"); await length.press("Enter"); await expect(length).toHaveValue("(468 / 14.2) ft");
+  await expect(page.locator(".comes-to").first()).toContainText("32' 11.5"); await settled(page); expect(await number(page, "SWR")).toBeLessThan(3); // 33 meters would be far off
 });
 
 test("every setting of every part is on one line, in one column, with its explanation in a tooltip", async ({ page }) => {
@@ -666,6 +677,12 @@ test("pinned results stay on the charts, in the dark as well", async ({ page }) 
   await page.waitForTimeout(300);
   await shot(page, "view-enlarged");
   await page.getByRole("button", { name: "Back to all panes" }).click();
+  // Esc goes back too. In the drawing, it takes back the selection first.
+  await expect(page.locator(".blocks")).toBeVisible();
+  await page.getByRole("button", { name: "Enlarge" }).nth(1).click(); await page.keyboard.press("Escape"); await expect(page.locator(".blocks")).toBeVisible();
+  await page.getByRole("button", { name: "Enlarge" }).nth(0).click(); await page.locator('.box[aria-label^="Coax"]').click(); await expect(page.locator(".results")).toBeHidden();
+  await page.keyboard.press("Escape"); await expect(page.locator(".results")).toBeHidden(); await expect(page.locator(".inspector")).toContainText("Select a part");
+  await page.keyboard.press("Escape"); await expect(page.locator(".results")).toBeVisible();
   await page.getByRole("button", { name: "Enlarge" }).nth(2).click();
   await page.getByRole("tab", { name: "Pattern" }).click();
   await page.waitForTimeout(200);
@@ -911,9 +928,9 @@ test("wires bend, close into loops, and connect to what they meet", async ({ pag
   await page.locator('[data-block="loop"]').first().press("Enter"); // its middle is empty
   await expect(side.getByLabel("Bend 2, at")).toHaveValue("north");
   await side.getByLabel("Bend 2, at").selectOption({ label: "Remove this bend" }); // out and back over the same path
-  await expect(checks).toContainText("Loop touches itself");
+  await expect(checks).toContainText("Loop runs back along itself. A loop needs at least two bends.");
   await pick(page, "Edit", "Undo");
-  await expect(checks).not.toContainText("touches itself");
+  await expect(checks).not.toContainText("runs back");
   await settled(page);
   expect(await number(page, "SWR")).toBeCloseTo(swr, 2);
 

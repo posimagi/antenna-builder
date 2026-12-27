@@ -393,6 +393,19 @@ describe("continuing a conductor", () => {
     expect(i.block).toBe(id); expect(c.ports).toHaveLength(2); // kept apart by an open port
     expect(run(i.fixes[0].apply(cut)).ports).toHaveLength(1);
   });
+  it("goes by the highest band for what is too close, whatever the order of the bands", () => {
+    const p = (bands: string[]) => parseProject(`format: 2
+bands: [${bands.join(", ")}]
+parts:
+  mast: {type: mast, on: ground, height: 10 m}
+  small: {type: element, on: mast at top, orientation: across, length: 14 mm, fed: center, diameter: 0.1 mm}
+  coax: {type: feedline, length: 1 m}
+  radio: {type: radio}
+connections: [coax.antenna.pin to small.arm1, coax.antenna.shield to small.arm2, coax.radio to radio.antenna]
+`);
+    for (const bands of [["3cm"], ["3cm", "20m"], ["20m", "3cm"]]) expect(run(p(bands)).issues.filter((i) => i.level !== "info"), bands.join()).toEqual([]);
+    expect(codes(run(p(["20m"])))).toContain("feed-off-end"); // on 20 m alone, that is a point
+  });
   it("takes 0 m for the base, in any unit", () => {
     for (const feed of ["0", "0 m", "0.0 m", "0.00 ft", "0 ft", '0"', "0%", "0,0 m"]) expect(run(pole({ feed })).issues.filter((i) => i.level === "error"), feed).toEqual([]);
   });

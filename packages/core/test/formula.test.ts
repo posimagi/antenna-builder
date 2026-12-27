@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { awg, evaluate, format, FormulaError, lengthScale, placeFrom, placeName, plainUnits, prettyUnits, toInput } from "../src/index.ts";
+import { awg, evaluate, format, FormulaError, lengthScale, placeFrom, placeName, plainUnits, prettyUnits, toInput, withUnit } from "../src/index.ts";
 
 const len = (s: string, ctx = {}) => evaluate(s, "length", ctx);
 
@@ -57,6 +57,16 @@ describe("field values", () => {
     expect(format(10.2108, "length", "feet")).toBe("33' 6\"");
   });
 
+  it("gives numbers and calculations the unit of the field that they are typed in", () => {
+    const feet = (t: string) => withUnit(t, "length", "feet"), meters = (t: string) => withUnit(t, "length", "metric");
+    expect(feet(" 33 ")).toBe("33 ft"); expect(feet("1e3")).toBe("1e3 ft"); expect(feet("10,5")).toBe("10,5 ft"); expect(meters("10,5")).toBe("10,5 m"); expect(meters("-2.5")).toBe("-2.5 m");
+    for (const [text, value] of [["468 / 14.2", 32.958], ["10 + 5", 15], ["1/2", 0.5], ["2 * (3 + 4)", 14], ["sqrt(16)", 4], ["max(1,200)", 200]] as const) { expect(len(feet(text)) / 0.3048, text).toBeCloseTo(value, 2); expect(len(meters(text)), text).toBeCloseTo(value, 2); }
+    for (const t of ["33' 6\"", "10.2 m", "#14", "wavelength / 4", "0.95 * Driven.length", "50%", "center", "abc", "", "2 m + 3"]) { expect(feet(t)).toBe(t); expect(meters(t)).toBe(t); }
+    // A comma before three digits: thousands of watts, ohms, and feet, but a decimal one in meters and megahertz.
+    expect(withUnit("1,500", "power", "metric")).toBe("1500 W"); expect(withUnit("1,500 W", "power", "metric")).toBe("1500 W"); expect(withUnit("0,500", "power", "metric")).toBe("0,500 W"); expect(withUnit("2,450", "resistance", "feet")).toBe("2450 ohm");
+    expect(feet("1,000 ft")).toBe("1000 ft"); expect(feet("1,000,000")).toBe("1000000 ft"); expect(feet("1,5")).toBe("1,5 ft"); expect(meters("1,250")).toBe("1,250 m"); expect(len(meters("1,250"))).toBe(1.25); expect(withUnit("14,200", "frequency", "feet")).toBe("14,200 MHz");
+    expect(withUnit("5", "number", "feet")).toBe("5"); expect(withUnit("90 / 2", "angle", "feet")).toBe("(90 / 2) deg");
+  });
   it("writes values that read back the same", () => {
     for (const system of ["metric", "feet"] as const) for (const v of [0.0016, 0.05, 1.234, 10.1, 160]) expect(len(toInput(v, "length", system))).toBeCloseTo(v, system === "feet" ? 2 : 3);
   });
@@ -69,6 +79,11 @@ describe("field values", () => {
   it("keeps enough of an inch for short elements", () => {
     expect(len(toInput(0.3355, "length", "feet"))).toBeCloseTo(0.3355, 3);
     expect(toInput(0.003175, "length", "feet")).toBe('0.125"');
+  });
+  it("keeps enough digits of the sizes and values on the highest bands", () => {
+    for (const system of ["metric", "feet"] as const) for (const v of [6.21e-7, 1.383e-5, 3.952e-4, 0.00124]) { expect(len(toInput(v, "length", system)) / v, `${v}`).toBeCloseTo(1, 2); expect(format(v, "length", system)).toMatch(/[1-9]/); }
+    expect(toInput(6.21e-7, "length")).toBe("0.000621 mm"); expect(format(6.21e-7, "length")).toBe("0.00062 mm"); expect(toInput(3.75e-10, "inductance")).toBe("0.000375 uH"); expect(format(3.75e-10, "inductance")).toBe("0.38 nH");
+    expect(toInput(1.06e-13, "capacitance")).toBe("0.106 pF"); expect(format(4.7e-9, "inductance")).toBe("4.7 nH"); expect(format(4.7e-8, "inductance")).toBe("47 nH");
   });
 });
 

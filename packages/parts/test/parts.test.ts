@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type Block, cableAt, compile, dist, evaluate, followFeed, mesh, parseProject, ProjectSchema, type Project, removeBlock, removeLine, serializeProject, updateBlock, type Vec3 } from "@app/core";
-import { addPart, bandOf, BANDS, design, DESIGNS, designMHz, duplicatePart, frequencyIn, groundOf, middleOf, sectionsOf, settle, STARTERS } from "../src/index.ts";
+import { type Block, cableAt, compile, conducts, dist, evaluate, followFeed, LIGHT, mesh, parseProject, ProjectSchema, type Project, removeBlock, removeLine, serializeProject, updateBlock, type Vec3 } from "@app/core";
+import { addPart, bandOf, BANDS, design, DESIGNS, designMHz, duplicatePart, freeEnd, frequencyIn, groundOf, middleOf, removePart, sectionsOf, settle, STARTERS } from "../src/index.ts";
 
 const starter = (id: string) => structuredClone(STARTERS.find((s) => s.id === id)!.project);
 const look = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
@@ -168,6 +168,30 @@ describe("adding", () => {
       expect(new Set(p.blocks.filter((b) => b.type === "load").map((b) => b.mount!.on)).size).toBe(1);
       if (s === "yagi") expect(p.blocks.find((b) => b.type === "load")!.mount!.on).toBe("driven");
     }
+  });
+  it("offers a support that carries nothing to what has none, and only takes one radio", () => {
+    const says = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues, yagi = STARTERS.find((s) => s.id === "yagi")!.project;
+    const lost = addPart(removeBlock(yagi, "mast"), "tree").project, [issue, ...more] = says(lost).filter((i) => i.code === "unmounted");
+    expect(more).toEqual([]); expect(issue.fixes.map((f) => f.label)).toEqual(["Mount it on Tree"]); expect(says(issue.fixes[0].apply(lost)).filter((i) => i.level !== "info")).toEqual([]);
+    expect(says(removeBlock(yagi, "mast")).find((i) => i.code === "unmounted")!.fixes).toEqual([]); // there is nothing to put it on
+    const two = says(addPart(yagi, "radio").project).find((i) => i.code === "two-radios")!; expect(two.fixes.map((f) => f.label)).toEqual(["Remove Radio 2"]); expect(says(two.fixes[0].apply(addPart(yagi, "radio").project))).toEqual(says(yagi));
+  });
+  it("keeps the shape of wires when a support goes away, or when their far end is untied", () => {
+    const at = (p: Project, id: string) => look(p).strands.filter((s) => s.block === id).flatMap((s) => s.pieces.flatMap((q) => [q.a, q.b]));
+    const near = (p: Project, q: Project, id: string, by: number) => { const a = at(p, id), b = at(q, id); expect(b.length, id).toBe(a.length); a.forEach((v, i) => expect(dist(v, b[i]), `${id}, ${i}`).toBeLessThan(by)); };
+    for (const band of ["160m", "20m", "2m", "3cm"]) for (const s of DESIGNS) for (const units of ["metric", "feet"] as const) {
+      const p = design(s, [band]), wave = LIGHT / designMHz(p);
+      for (const gone of p.blocks) {
+        const held = p.blocks.filter((b) => b.type === "wire" && b.id !== gone.id && b.from!.on !== gone.id && (b.to?.on === gone.id || b.via?.some((m) => m.on === gone.id))), q = removePart(p, gone.id, units);
+        for (const w of held) near(p, q, w.id, Math.max(0.002, wave / 5000)); // positions are written to the millimeter
+        if (held.length && !conducts(gone)) expect(errors(q), `${s.id} on ${band} without ${gone.id}`).toEqual([]);
+      }
+    }
+    const loop = design(DESIGNS.find((d) => d.id === "delta")!, ["20m"]), open = freeEnd(loop, "loop"), w = open.blocks.find((b) => b.id === "loop")!, long = look(loop).values["loop.length"];
+    expect(w.to).toBeUndefined(); expect(errors(open)).toEqual([]); expect(len(w)).toBeCloseTo(long, 2); // it is fed where it starts and ends
+    const shut = { ...loop, wires: [], blocks: loop.blocks.filter((b) => conducts(b) || b.type === "mast" || b.type === "anchor").map((b) => (b.id === "loop" ? { ...b, to: { ...b.to!, bonded: true } } : b)) }, cut = freeEnd(shut, "loop").blocks.find((b) => b.id === "loop")!;
+    expect(len(cut)).toBeCloseTo(long * 0.95, 2); expect(look(freeEnd(shut, "loop")).issues.map((i) => i.code)).not.toContain("open-loop"); // with a gap
+    const flat = removeBlock(loop, "south"); expect(look(flat).issues.map((i) => i.message)).toContain("Loop runs back along itself. A loop needs at least two bends.");
   });
   it("puts a second choke where the coax still hangs down", () => {
     const p = [0, 1].reduce((q) => addPart(q, "choke").project, STARTERS.find((s) => s.id === "yagi")!.project), all = { ...p, blocks: p.blocks.map((b): Block => (b.type === "feedline" ? { ...b, outside: "include" } : b)) };

@@ -75,6 +75,9 @@ const trim = (n: number, digits: number) => {
   return s.includes(".") ? s.replace(/\.?0+$/, "") : s;
 };
 
+/** Decimals that leave a small number with this many digits. */
+const digitsOf = (n: number, count: number) => (n > 0 ? Math.min(12, count - 1 - Math.floor(Math.log10(n))) : 0);
+
 /** Feet and inches, with inches to one decimal unless asked for more. */
 function feetInches(m: number, digits = 1): string {
   const sign = m < 0 ? "-" : "", part = 10 ** digits;
@@ -91,17 +94,17 @@ export function format(value: number, kind: Kind, system: UnitSystem = "metric")
   const a = Math.abs(value);
   switch (kind) {
     case "length":
-      if (system === "feet") return a < 0.0127 && a > 0 ? `${trim(value / INCH, 3)}"` : feetInches(value);
+      if (system === "feet") return a < 0.0127 && a > 0 ? `${trim(value / INCH, Math.max(3, digitsOf(a / INCH, 2)))}"` : feetInches(value);
       if (a === 0) return "0 m";
-      if (a < 0.02) return `${trim(value * 1000, a < 1e-3 ? 3 : 2)} mm`;
+      if (a < 0.02) return `${trim(value * 1000, a < 1e-3 ? Math.max(3, digitsOf(a * 1000, 2)) : 2)} mm`;
       if (a < 0.5) return `${trim(value * 100, 1)} cm`;
       return `${value.toFixed(2)} m`;
     case "angle": return `${trim((value * 180) / Math.PI, 1)}°`;
     case "resistance": return a >= 1000 ? `${trim(value / 1000, 2)} kΩ` : `${trim(value, 1)} Ω`;
     case "power": return a >= 1000 ? `${trim(value / 1000, 2)} kW` : `${trim(value, 1)} W`;
     case "loss": return `${trim(value, 2)} dB`;
-    case "inductance": return a < 1e-6 ? `${trim(value * 1e9, 0)} nH` : `${trim(value * 1e6, 2)} µH`;
-    case "capacitance": return a < 1e-9 ? `${trim(value * 1e12, 1)} pF` : `${trim(value * 1e9, 2)} nF`;
+    case "inductance": return a < 1e-6 ? `${trim(value * 1e9, a < 1e-8 ? digitsOf(a * 1e9, 2) : 0)} nH` : `${trim(value * 1e6, 2)} µH`;
+    case "capacitance": return a < 1e-9 ? `${trim(value * 1e12, a < 1e-12 ? digitsOf(a * 1e12, 2) : 1)} pF` : `${trim(value * 1e9, 2)} nF`;
     case "frequency": return `${trim(value, 3)} MHz`;
     default: return trim(value, 3);
   }
@@ -129,10 +132,11 @@ export function lengthScale(values: number[], system: UnitSystem = "metric"): { 
 /** A value for storing in a field: short, exact enough, and typed back in without change. */
 export function toInput(value: number, kind: Kind, system: UnitSystem = "metric"): string {
   if (kind === "length") {
-    if (system === "feet") return feetInches(value, Math.abs(value) < FEET ? 3 : Math.abs(value) < 3 ? 2 : 1);
+    if (system === "feet") return feetInches(value, Math.abs(value) < INCH ? digitsOf(Math.abs(value) / INCH, 4) : Math.abs(value) < FEET ? 3 : Math.abs(value) < 3 ? 2 : 1);
     const a = Math.abs(value);
-    return a < 0.1 && a > 0 ? `${trim(value * 1000, a < 1e-3 ? 4 : a < 0.005 ? 3 : 2)} mm` : `${trim(value, a < 0.2 ? 4 : 3)} m`;
+    return a < 0.1 && a > 0 ? `${trim(value * 1000, a < 1e-3 ? digitsOf(a * 1000, 4) : a < 0.005 ? 3 : 2)} mm` : `${trim(value, a < 0.2 ? 4 : 3)} m`;
   }
   const u = bareUnit(kind, system);
-  return `${trim(value / u.value, 3)}${u.suffix}`;
+  const x = value / u.value;
+  return `${trim(x, kind === "inductance" || kind === "capacitance" ? Math.max(3, digitsOf(Math.abs(x), 3)) : 3)}${u.suffix}`;
 }

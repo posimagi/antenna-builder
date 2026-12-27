@@ -149,7 +149,7 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 /* The columns are as wide as the longest value each of them can hold, so that nothing moves when the values change. */
 .tiles{display:grid;grid-template-columns:minmax(0,54fr) minmax(0,73fr) minmax(0,64fr) minmax(0,72fr) minmax(0,80fr) minmax(0,54fr);gap:2px 6px;padding:2px 10px 6px;flex:none;font-variant-numeric:tabular-nums}
 @container (max-width:439px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.tile{display:flex;flex-direction:column;min-width:0}.tile span{color:var(--muted);font-size:12px}.tile{cursor:help}.losses tr[title],.all-bands small[title]{cursor:help}.tile b{font-size:17px;font-weight:600;white-space:nowrap}.tile .good{color:var(--good)}.tile small{font-size:11.5px;white-space:nowrap}
+.tile{display:flex;flex-direction:column;min-width:0}.tile span{color:var(--muted);font-size:12px}.tile{cursor:help}.losses tr[title],.all-bands small[title]{cursor:help}.tile b{font-size:17px;font-weight:600;white-space:nowrap}.tile i{font-style:normal;font-size:13px}.tile .good{color:var(--good)}.tile small{font-size:11.5px;white-space:nowrap}
 /* Tabs over the full width: the open one belongs to what is below it, and the others lie behind. */
 .tabs{display:flex;flex:none;margin-top:4px;border-bottom:1px solid var(--line)}
 .tabs button{flex:1 1 0;min-width:0;padding:6px 4px;border:solid var(--line);border-width:1px 1px 0 0;border-radius:8px 8px 0 0;color:var(--muted);background:var(--bg);white-space:nowrap}
@@ -174,7 +174,7 @@ th,td{text-align:right;padding:2px 6px;border-bottom:1px solid var(--line);white
 .losses :is(th,td){padding:5px 6px}.losses th{color:inherit;font-weight:400}.losses .bar{width:36%}.losses i{display:block;height:9px;min-width:1px;background:var(--support)}.losses td span{display:inline-block;width:2.4em;padding-left:.35em;text-align:left}
 .losses .from-output i{background:none;box-shadow:inset 0 0 0 1px var(--support)}.losses .from-radiated i{background:var(--now)}.losses .from-radiated :is(th,td){border-top:2px solid var(--ink);border-bottom:0;font-weight:600}
 
-summary{cursor:pointer;color:var(--muted)}.scroll{overflow:auto;max-height:170px}.scroll:is(.coords,.room){flex:1;max-height:none}.scroll.coords{min-height:0;margin:0 10px 6px}.scroll thead{position:sticky;top:0;background:var(--panel)}.coords thead th[colspan]{text-align:center}
+summary{cursor:pointer;color:var(--muted)}.scroll{overflow:auto;max-height:170px}.scroll:is(.coords,.room){flex:1;max-height:none}.scroll.coords{min-height:0;margin:0 10px 6px}.scroll thead{position:sticky;top:0;background:var(--panel)}.coords thead th[colspan]{text-align:center}.coords th span{display:block;font-weight:400}.coords :is(th,td){padding:2px 4px}.coords tr+tr th{text-align:right}
 .empty{padding:14px 14px;color:var(--muted);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 pre{font:12px/1.4 "Cascadia Mono",Consolas,monospace;white-space:pre-wrap;margin:6px 0;user-select:text}
 

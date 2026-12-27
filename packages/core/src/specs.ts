@@ -111,7 +111,7 @@ const INSULATION: PropSpec = {
   help: "Adds a few percent of electrical length. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate.",
 };
 const wireSize = (d: string, label = "Wire size"): PropSpec => ({
-  key: "diameter", label, kind: "length", default: d, min: 1e-6, max: 2, help: "A wire gauge such as #14, or a diameter such as 25 mm or 1/2 in.",
+  key: "diameter", label, kind: "length", default: d, min: 1e-7, max: 2, help: "A wire gauge such as #14, or a diameter such as 25 mm or 1/2 in.",
 });
 const SEGMENTS: PropSpec = {
   key: "segments", label: "Segments", kind: "number", default: "", min: 1, max: 2000, whole: true, empty: "automatic",
@@ -153,7 +153,7 @@ const arms = (labels: [string, string] = ["Arm 1", "Arm 2"]): TerminalSpec[] => 
 const FIXED: BlockType[] = ["tree", "building", "anchor"];
 /** Whether it stands on the ground and holds things at a height. */
 export const isPost = (type: string) => type === "mast" || FIXED.includes(type as BlockType);
-const height = (usual: string, help?: string): PropSpec => ({ key: "height", label: "Height", kind: "length", default: usual, min: 1e-4, max: 1000, ...(help ? { help } : {}) });
+const height = (usual: string, help?: string): PropSpec => ({ key: "height", label: "Height", kind: "length", default: usual, min: 1e-5, max: 1000, ...(help ? { help } : {}) });
 
 export const SPECS: Record<BlockType, BlockSpec> = {
   mast: {
@@ -181,7 +181,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     type: "boom", label: "Boom", family: "support", mountsOn: ["mast", ...FIXED],
     about: "Sets the spacing of the elements on it.",
     props: [
-      { key: "length", label: "Length", kind: "length", default: "5.4 m", min: 1e-4, max: 500 },
+      { key: "length", label: "Length", kind: "length", default: "5.4 m", min: 1e-5, max: 1000 },
       { key: "heading", label: "Points toward", kind: "angle", default: "0 deg", help: "Compass bearing: 0° is north, 90° is east." },
       { key: "attach", label: "Held at", kind: "place", default: "center", help: "The point of the boom that sits on the mast." },
       ...metalProps("50 mm"),
@@ -192,17 +192,17 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     type: "element", label: "Element", family: "conductor", mountsOn: ["boom", "mast", "ground", ...FIXED],
     about: "A rod or wire that radiates.",
     props: [
-      { key: "length", label: "Length", kind: "length", default: "0.48 * wavelength", min: 1e-4, max: 5000 },
+      { key: "length", label: "Length", kind: "length", default: "0.48 * wavelength", min: 1e-5, max: 5000 },
       { key: "fed", label: "Role", kind: "flag", default: false, when: (b, p) => !isMatched(b, p), choices: [["true", "Driven"], ["false", "Parasitic"]], help: "A driven element is connected to the feedline. A parasitic one is a reflector or a director." },
       { key: "feed", label: "Fed at", kind: "place", default: "", when: FED, help: "The center, the base, a distance such as 3 m, or a percentage such as 33%." },
       { key: "orientation", label: "Direction", kind: "choice", default: "", choices: [["across", "Horizontal"], ["upright", "Vertical"]] },
       { key: "droop", label: "Arms droop by", kind: "angle", default: "0 deg", min: 0, max: 1.5, when: (b) => !isUpright(b), help: "0° is straight. 45° makes an inverted V." },
       { key: "bend", label: "Ends", kind: "choice", default: "none", when: (b) => !isUpright(b),
         choices: [["none", "Straight"], ["down", "Bent down"], ["up", "Bent up"], ["forward", "Bent forward"], ["back", "Bent back"]], help: "Bent ends make an element shorter from side to side, as in a Moxon." },
-      { key: "bendLength", label: "Bent length", kind: "length", default: "0.07 * wavelength", min: 1e-4, max: 1000, when: (b) => !isUpright(b) && (b.bend ?? "none") !== "none", help: "Of each bent end. It is part of the length above, not extra." },
+      { key: "bendLength", label: "Bent length", kind: "length", default: "0.07 * wavelength", min: 1e-5, max: 1000, when: (b) => !isUpright(b) && (b.bend ?? "none") !== "none", help: "Of each bent end. It is part of the length above, not extra." },
       { key: "folded", label: "Conductors", kind: "flag", default: false, when: isSplit, choices: [["false", "One"], ["true", "Two (folded)"]], help: "Two make a folded dipole, with about four times the impedance." },
-      { key: "foldSpacing", label: "Spacing", kind: "length", default: "50 mm", min: 1e-4, max: 10, when: (b, p) => isSplit(b, p) && b.folded === true, help: "Between the centers of the two conductors, in air. The plastic of ribbon line makes a difference that isn't included." },
-      { key: "foldDiameter", label: "Second diameter", kind: "length", default: "", min: 1e-6, max: 2, empty: "the same", when: (b, p) => isSplit(b, p) && b.folded === true, help: "A thicker second conductor raises the impedance, a thinner one lowers it." },
+      { key: "foldSpacing", label: "Spacing", kind: "length", default: "50 mm", min: 1e-6, max: 10, when: (b, p) => isSplit(b, p) && b.folded === true, help: "Between the centers of the two conductors, in air. The plastic of ribbon line makes a difference that isn't included." },
+      { key: "foldDiameter", label: "Second diameter", kind: "length", default: "", min: 1e-7, max: 2, empty: "the same", when: (b, p) => isSplit(b, p) && b.folded === true, help: "A thicker second conductor raises the impedance, a thinner one lowers it." },
       wireSize("25 mm", "Diameter"), MATERIAL, INSULATION,
       { key: "taper", label: "Tube sections", kind: "text", default: "", when: (b) => !isUpright(b),
         empty: "one diameter", help: "From the center outward: diameter x length, such as 25 mm x 1.8 m, 19 mm x 1.7 m, 12 mm. The last one runs to the tip." },
@@ -218,7 +218,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     about: "A wire between two supports, or from one support to a point you describe.",
     props: [
       { key: "setBy", label: "Defined by", kind: "choice", default: "", help: "The values that you give. The others are computed from them, and a support at the far end moves to fit." },
-      { key: "length", label: "Length", kind: "length", default: "20 m", min: 1e-4, max: 5000 },
+      { key: "length", label: "Length", kind: "length", default: "20 m", min: 1e-5, max: 5000 },
       { key: "spacing", label: "Ground distance", kind: "length", default: "20 m", min: 0, max: 5000 },
       { key: "endHeight", label: "Height of far end", kind: "length", default: "2 m", min: -5, max: 1000 },
       { key: "slope", label: "Slopes down by", kind: "angle", default: "30 deg", min: -1.571, max: 1.571 },
@@ -234,9 +234,9 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     about: "A set of equal wires spread around the base of a vertical.",
     props: [
       { key: "count", label: "How many", kind: "number", default: "16", min: 1, max: 180, whole: true },
-      { key: "length", label: "Length of each", kind: "length", default: "0.25 * wavelength", min: 1e-4, max: 1000 },
+      { key: "length", label: "Length of each", kind: "length", default: "0.25 * wavelength", min: 1e-5, max: 1000 },
       { key: "placement", label: "Placement", kind: "choice", default: "buried", choices: [["buried", "Buried"], ["surface", "On the ground"], ["raised", "Raised"]] },
-      { key: "depth", label: "Depth", kind: "length", default: "5 cm", min: 0.005, max: 2, when: (b) => (b.placement ?? "buried") === "buried" },
+      { key: "depth", label: "Depth", kind: "length", default: "5 cm", min: 1e-5, max: 2, when: (b) => (b.placement ?? "buried") === "buried" },
       { key: "droop", label: "Droop by", kind: "angle", default: "0 deg", min: 0, max: 1.5, when: (b) => b.placement === "raised" },
       wireSize("#14"), MATERIAL, INSULATION, SEGMENTS,
     ],
@@ -246,7 +246,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     type: "counterpoise", label: "Counterpoise", family: "conductor", mountsOn: ["wire", "element", "mast", ...FIXED],
     about: "A short return wire for an end-fed antenna.",
     props: [
-      { key: "length", label: "Length", kind: "length", default: "0.05 * wavelength", min: 1e-4, max: 1000 },
+      { key: "length", label: "Length", kind: "length", default: "0.05 * wavelength", min: 1e-5, max: 1000 },
       { key: "heading", label: "Runs toward", kind: "angle", default: "180 deg", help: "Compass bearing: 0° is north, 90° is east." },
       { key: "droop", label: "Slopes down by", kind: "angle", default: "30 deg", min: -1.571, max: 1.571 },
       wireSize("#14"), MATERIAL, INSULATION, SEGMENTS,
@@ -261,9 +261,9 @@ export const SPECS: Record<BlockType, BlockSpec> = {
       ...COIL("10 uH", 0),
       { key: "capacitance", label: "Capacitance", kind: "capacitance", default: "50 pF", min: 1e-15, when: (b) => ["capacitor", "trap"].includes(String(b.kind)) },
       { key: "resistance", label: "Resistance", kind: "resistance", default: "450 ohm", min: 0, when: (b) => b.kind === "resistor" },
-      { key: "length", label: "Folded length", kind: "length", default: "0.05 * wavelength", min: 1e-4, max: 500, when: (b) => b.kind === "linear", help: "From the gap in the conductor to the fold. The wire goes there and back." },
+      { key: "length", label: "Folded length", kind: "length", default: "0.05 * wavelength", min: 1e-5, max: 500, when: (b) => b.kind === "linear", help: "From the gap in the conductor to the fold. The wire goes there and back." },
       { key: "runs", label: "Folded toward", kind: "choice", default: "in", choices: [["in", "The feedpoint"], ["out", "The tip"]], when: (b) => b.kind === "linear" },
-      { key: "spacing", label: "Spacing", kind: "length", default: "0.003 * wavelength", min: 1e-4, max: 20, when: (b) => b.kind === "linear", help: "Between the centers of the conductor and of both wires, which are equally far apart." },
+      { key: "spacing", label: "Spacing", kind: "length", default: "0.003 * wavelength", min: 1e-6, max: 20, when: (b) => b.kind === "linear", help: "Between the centers of the conductor and of both wires, which are equally far apart." },
       { ...wireSize("#12"), when: (b) => b.kind === "linear" },
       { key: "side", label: "Runs", kind: "choice", default: "above", when: (b, p) => b.kind === "linear" && !besideUpright(b, p), choices: [["above", "Above it"], ["below", "Below it"], ["front", "In front of it"], ["behind", "Behind it"]] },
       { key: "heading", label: "Stands off toward", kind: "angle", default: "0 deg", when: (b, p) => b.kind === "linear" && besideUpright(b, p), help: "Compass bearing: 0° is north, 90° is east." },
@@ -275,8 +275,8 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     about: "A rod beside a conductor that isn't cut at its feedpoint. The coax goes to the rod, and its shield to the conductor.",
     props: [
       { key: "kind", label: "Kind", kind: "choice", default: "gamma", choices: [["gamma", "Gamma"], ["omega", "Omega"], ["tee", "T"]], help: "An omega match has a second capacitor instead of a longer rod. A T match has a rod on both sides." },
-      { key: "length", label: "Rod length", kind: "length", default: "0.05 * wavelength", min: 1e-4, max: 500, help: "From the feedpoint to the strap. A longer rod gives a higher impedance." },
-      { key: "spacing", label: "Spacing", kind: "length", default: "0.006 * wavelength", min: 1e-4, max: 20, help: "From the center of the rod to the center of what it runs along." },
+      { key: "length", label: "Rod length", kind: "length", default: "0.05 * wavelength", min: 1e-5, max: 500, help: "From the feedpoint to the strap. A longer rod gives a higher impedance." },
+      { key: "spacing", label: "Spacing", kind: "length", default: "0.006 * wavelength", min: 1e-6, max: 20, help: "From the center of the rod to the center of what it runs along." },
       wireSize("10 mm", "Rod diameter"),
       { key: "series", label: "Series capacitor", kind: "capacitance", default: "", min: 1e-15, empty: "none", help: "It cancels the inductance of the rod. A T has one of this size on each side." },
       { key: "shunt", label: "Second capacitor", kind: "capacitance", default: "", min: 1e-15, empty: "none", when: (b) => kindOf(b) === "omega", help: "From the start of the rod to the conductor. It does what a longer rod would." },
@@ -290,8 +290,8 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     about: "A hairpin, coil, capacitor, or short piece of cable across a feedpoint. It is calculated as a circuit, so it doesn't radiate.",
     props: [
       { key: "kind", label: "Kind", kind: "choice", default: "hairpin", choices: [["hairpin", "Hairpin"], ["coil", "Coil"], ["capacitor", "Capacitor"], ["shorted", "Shorted cable"], ["open", "Open cable"]] },
-      { key: "length", label: "Length", kind: "length", default: "0.03 * wavelength", min: 1e-4, max: 500, when: (b) => ["hairpin", "shorted", "open"].includes(kindOf(b)) },
-      { key: "spacing", label: "Spacing", kind: "length", default: "50 mm", min: 1e-4, max: 5, when: (b) => kindOf(b) === "hairpin", help: "Between the centers of its two sides." },
+      { key: "length", label: "Length", kind: "length", default: "0.03 * wavelength", min: 1e-5, max: 500, when: (b) => ["hairpin", "shorted", "open"].includes(kindOf(b)) },
+      { key: "spacing", label: "Spacing", kind: "length", default: "50 mm", min: 1e-6, max: 20, when: (b) => kindOf(b) === "hairpin", help: "Between the centers of its two sides." },
       { ...wireSize("6 mm", "Diameter"), when: (b) => kindOf(b) === "hairpin" },
       { key: "cable", label: "Type", kind: "choice", default: "RG-213", when: (b) => ["shorted", "open"].includes(kindOf(b)) },
       ...COIL("1 uH", 1e-12),

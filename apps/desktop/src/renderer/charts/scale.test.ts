@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { logRadius, mhz, powerTable, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
+import { edgeOf, logRadius, mhz, powerTable, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
 
 describe("the power table", () => {
   const lost = (watts: number[], sky: number) => [...watts.map((w, i) => ({ kind: "part" as const, block: `p${i}`, label: `Part ${i}`, watts: w })), { kind: "radiated" as const, block: null, label: "Radiated", watts: sky }];
@@ -49,6 +49,7 @@ describe("chart arithmetic", () => {
 });
 
 describe("frequencies", () => {
+  it("doesn't pretend to know the edges of a range too exactly", () => { expect([14.17283, 0.136789, 146.31149, 10457.283].map(edgeOf)).toEqual(["14.173", "0.13679", "146.311", "10457"]); });
   it("shows as many decimals as are needed", () => { expect([14.25, 5.3685, 144, 14.0751].map(mhz)).toEqual(["14.250", "5.3685", "144.000", "14.0751"]); });
   it("reads the SWR between points, and never beyond them", () => {
     const p = [{ f: 14, swr: 1 }, { f: 14.1, swr: 2 }, { f: 14.2, swr: 4 }];

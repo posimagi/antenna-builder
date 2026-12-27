@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { areasOf, canConnect, compile, connect, emptyProject, format, parseProject, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
-import { addPart, designMHz, groundOf, PARTS, STARTERS } from "@app/parts";
-import { along, curve, layout, PAIR, project as nearest, type Scene } from "./layout.ts";
+import { addPart, design, DESIGNS, designMHz, groundOf, PARTS, removePart, STARTERS } from "@app/parts";
+import { along, curve, layout, PAIR, project as nearest, type Scene, sideways } from "./layout.ts";
 
 const scene = (p: Project, room = { w: 660, h: 660 }, readings?: Record<string, string[]>): Scene => layout(p, compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), { show: (v) => format(v, "length"), room, ...(readings ? { readings } : {}) });
 const everything = () => PARTS.reduce((p, part) => addPart(p, part.id).project, emptyProject());
@@ -15,6 +15,7 @@ function sound(p: Project, s: Scene) {
     expect(q.x).toBeGreaterThanOrEqual(-1); expect(q.x).toBeLessThanOrEqual(s.width + 1);
     expect(q.y).toBeGreaterThanOrEqual(-1); expect(q.y).toBeLessThanOrEqual(s.height + 1);
   }
+  for (const { tag } of s.pins) if (tag) { const w = 5.6 * tag.text.length, l = tag.anchor === "end" ? tag.x - w : tag.x; expect(l, tag.text).toBeGreaterThan(0); expect(l + w, tag.text).toBeLessThan(s.width); }
   expect(s.lines.reduce((n, l) => n + (l.look === "wire" ? 1 : 2), 0)).toBe(p.wires.length); // a cable stands for two lines
   expect(new Set(s.pins.map((q) => q.ref)).size).toBe(s.pins.length);
   // Everything sits in its own area, so that only lines cross from one to another.
@@ -50,6 +51,43 @@ function points(d: string): { x: number; y: number }[] {
   }
   return out;
 }
+
+describe("the shape of wires", () => {
+  const made = (id: string, band: string) => design(DESIGNS.find((d) => d.id === id)!, [band]), wire = (s: Scene, id: string) => s.bars.find((b) => b.block === id)!;
+  const tall = (pts: { y: number }[]) => Math.max(...pts.map((q) => q.y)) - Math.min(...pts.map((q) => q.y));
+  it("shows a small loop high up as a loop, not as a line", () => {
+    for (const band of ["40m", "2m", "70cm", "3cm", "1mm"]) { const p = made("delta", band), s = scene(p); sound(p, s); expect(tall(wire(s, "loop").pts), band).toBeGreaterThan(60); }
+  });
+  it("puts a corner that lost its support where it was, on its side of the mast", () => {
+    for (const gone of ["south", "north"]) {
+      const p = made("delta", "40m"), before = scene(p), after = scene(removePart(p, gone)), x = (s: Scene, i: number) => wire(s, "loop").pts[i].x - s.bars.find((b) => b.block === "apex")!.pts[0].x;
+      sound(removePart(p, gone), after);
+      for (const i of [1, 2]) expect(Math.sign(x(after, i)), `${gone}, corner ${i}`).toBe(Math.sign(x(before, i)));
+      expect(new Set(after.pins.filter((q) => q.block === "loop").map((q) => Math.round(q.x))).size, "both ends can be seen").toBe(2);
+    }
+  });
+  it("draws a wire that nothing holds in its own shape", () => {
+    const loop = parseProject(`format: 2\nbands: [20m]\nparts:\n  w: {type: wire, from: ground, north: -3 m, up: 5 m, via: [{on: ground, north: -3 m, up: 10 m}, {on: ground, north: 3 m, up: 10 m}, {on: ground, north: 3 m, up: 5 m}], to: w at near}\n`), s = scene(loop), pts = wire(s, "w").pts;
+    sound(loop, s);
+    expect(pts[1].x).toBeLessThan(pts[2].x - 200); expect(Math.abs(pts[2].x - pts[3].x)).toBeLessThan(2); expect(tall(pts)).toBeGreaterThan(60);
+    expect(new Set(s.pins.map((q) => Math.round(q.x))).size).toBe(2);
+  });
+  it("keeps points in the air in proportion to those that are held", () => {
+    const at = (...n: number[][]) => n.map(([x, y]): [number, number, number] => [x, y, 5]);
+    expect(sideways(at([0, 0], [5, 0], [10, 0]), [100, null, 500])).toEqual([100, 300, 500]);
+    expect(sideways(at([0, 0], [-5, 3], [10, 0]), [100, null, 500])).toEqual([100, -100, 500]); // no farther than 200 pixels
+    expect(sideways(at([0, 0], [-6, 0], [6, 0]), [100, null, null]).map(Math.round)).toEqual([100, -50, 250]);
+    expect(sideways(at([0, 0], [0, 8]), [100, null])).toEqual([100, -50]); // west is on the left
+    expect(sideways(at([0, 0], [0, 0]), [100, null])).toEqual([100, 140]); // a wire that hangs down is beside its mast
+    expect(sideways(at([4, 0], [0, 0], [8, 0]), [null, null, null], 300).map(Math.round)).toEqual([300, 150, 450]);
+  });
+  it("keeps the name of raised radials off the wire above them", () => {
+    for (const band of ["80m", "2m", "70cm"]) {
+      const p = made("remote-tuner", band), s = scene(p, { w: 860, h: 800 }), f = s.fans[0], w = Math.max(6.8 * f.title.length, 5.8 * f.sub.length), left = f.anchor === "end" ? f.label.x - w : f.label.x;
+      for (const b of s.bars) for (let k = 0; k <= 60; k++) { const q = along(b.pts, k / 60); expect(q.x > left && q.x < left + w && q.y > f.label.y - 9 && q.y < f.label.y + 18, `${band}: ${b.block}`).toBe(false); }
+    }
+  });
+});
 
 describe("antennas above each other", () => {
   for (const [n, how, way] of [[2, "boom", "upright"], [4, "boom", "upright"], [2, "yagi", "across"], [4, "yagi", "across"], [3, "yagi", "upright"], [3, "mast", "upright"], [3, "mast", "across"]] as const) for (const room of [{ w: 420, h: 700 }, { w: 760, h: 700 }]) {
@@ -186,6 +224,11 @@ describe("block diagram", () => {
       all.forEach((a, i) => { for (const b of all.slice(i + 1)) if (a.id !== b.id && Math.min(Math.min(a.r, b.r) - Math.max(a.l, b.l), Math.min(a.b, b.b) - Math.max(a.t, b.t)) > 3) bad.push(`${parts}: ${a.id} on ${b.id}`); });
     }
     expect(bad).toEqual([]);
+  });
+  it("has room for the names of connectors at its edges, also of boxes that were moved there", () => {
+    const row = (["feedline", "transformer", "tuner", "feedline", "network"] as const).reduce((p, id) => addPart(p, id).project, emptyProject()), ids = row.blocks.map((b) => b.id);
+    const ring = { ...row, wires: ids.map((id, i): [string, string] => [`${id}.radio.pin`, `${ids[(i + 1) % ids.length]}.antenna.pin`]) }; // every connector is on a side
+    for (const w of [420, 660, 1100]) for (const x of [undefined, -300, 0, 5000]) sound(ring, scene(x === undefined ? ring : { ...ring, canvas: { [ids[1]]: [x, 40] } }, { w, h: 600 }));
   });
   it("keeps chokes off the SWR at the side of their coax", () => {
     const s = scene(["mast", "driven", "transformer", "feedline", "radio", "choke", "choke"].reduce((p, id) => addPart(p, id as "mast").project, emptyProject()));

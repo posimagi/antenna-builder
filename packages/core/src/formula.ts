@@ -1,6 +1,6 @@
 // Field values: numbers with units (`33' 6"`, `#14`, `1/2 in`) and formulas (`0.95 * Driven.length`).
 
-import { awg, bareUnit, DIMS, type Dim, findUnit, type Kind, sameDim } from "./units.ts";
+import { awg, bareUnit, DIMS, type Dim, findUnit, type Kind, sameDim, type UnitSystem } from "./units.ts";
 
 export interface Quantity { value: number; dim: Dim }
 
@@ -202,8 +202,23 @@ export function evaluate(text: string, kind: Kind, ctx: FormulaContext = {}): nu
   if (!Number.isFinite(q.value)) throw new FormulaError("The result is NaN.");
   if (sameDim(q.dim, DIMS[kind])) return q.value;
   if (sameDim(q.dim, {})) return q.value * bareUnit(kind, "metric").value;
-  const want: Partial<Record<Kind, string>> = { length: "a length", angle: "an angle", power: "a power in watts", number: "a plain number" };
+  const want: Partial<Record<Kind, string>> = { length: "a length", angle: "an angle", power: "a power in watts", number: "a plain number", resistance: "a value in ohms" };
   throw new FormulaError(`This needs ${want[kind] ?? `a value in ${bareUnit(kind, "metric").suffix.trim()}`}.`);
+}
+
+/**
+ * What is typed into a field, as it is stored. A number without a unit gets the one that people see in the field, and so does a calculation such as
+ * 468 / 14.2, so that a file never depends on a setting.
+ */
+export function withUnit(text: string, kind: Kind, system: UnitSystem): string {
+  let t = text.trim();
+  // 1,500 W and 1,000 ft are thousands. In meters and most other units, a comma stands for the decimal point.
+  const thousands = kind === "power" || kind === "resistance" || (kind === "length" && system === "feet");
+  if (thousands && !/[a-z]\s*\(/i.test(t)) t = t.replace(/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])/g, (x) => x.replaceAll(",", ""));
+  const { suffix } = bareUnit(kind, system);
+  if (!suffix) return t;
+  if (/^[-−]?(\d+([.,]\d*)?|\.\d+)(e[-+]?\d+)?$/i.test(t)) return t + suffix;
+  try { return sameDim(evaluateNode(parseFormula(t), {}).dim, {}) ? `(${t})${suffix}` : t; } catch { return t; } // it has a unit, or can't be read
 }
 
 /** Names of the blocks a formula refers to. */

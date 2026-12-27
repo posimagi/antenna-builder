@@ -9,8 +9,8 @@ describe("a design for a band", () => {
   it("is the starter itself on the bands it was written for", () => {
     for (const s of DESIGNS) { const p = design(s, s.project.bands); expect(serializeProject({ ...p, bands: s.project.bands }), s.id).toBe(serializeProject(s.project)); }
   });
-  it("has nothing wrong with it, from 630 m to 33 cm", () => {
-    for (const s of DESIGNS) for (const b of BANDS.filter((x) => x.from > 0.4 && x.from < 1000)) expect(look(design(s, [b.id])).issues.filter((i) => i.level !== "info").map((i) => i.message), `${s.id}, ${b.id}`).toEqual([]);
+  it("has nothing wrong with it on any band, from 2200 m to 1 mm", () => {
+    for (const s of DESIGNS) for (const b of BANDS) expect(look(design(s, [b.id])).issues.filter((i) => i.level !== "info").map((i) => i.message), `${s.id}, ${b.id}`).toEqual([]);
   });
   it("is cut for the lowest band, whatever the order", () => {
     const p = design(of("dipole"), ["20m", "80m", "40m"]);
@@ -41,6 +41,7 @@ describe("a design for a band", () => {
     const coax = (d: string, bands: string[]) => { const b = design(of(d), bands).blocks.find((x) => x.id === "coax")!; return `${b.length} of ${b.cable}`; };
     expect(coax("dipole", ["20m"])).toBe("20 m of RG-8X"); expect(coax("dipole", ["70cm"])).toBe("15 m of LMR-400"); expect(coax("dipole", ["23cm"])).toBe("15 m of LMR-600"); expect(coax("dipole", ["3cm"])).toBe("0.3 m of LMR-240");
     expect(coax("fan", ["20m", "2m"])).toContain("LMR-400"); // the band with the most loss decides
+    expect(coax("dipole", ["20m", "3cm"])).toBe("15 m of LMR-600"); // it still has to reach the shack
   });
   it("gives a fan dipole one dipole for each band, none on top of another", () => {
     const p = design(of("fan"), ["10m", "40m", "20m", "15m"]), arms = p.blocks.filter((b) => b.type === "element");
@@ -52,11 +53,18 @@ describe("a design for a band", () => {
   it("can be in feet and inches, and is the same antenna then", () => {
     const m = design(of("yagi"), ["20m"]), f = inFeet(m), at = (p: Project, id: string) => p.blocks.find((b) => b.id === id)!;
     expect(at(f, "driven").length).toMatch(/^\d+' [\d.]+"$/); expect(at(f, "mast").height).toBe("39 ft"); expect(at(f, "coax").length).toBe("80 ft"); expect(at(f, "driven").mount!.at).toContain("'");
-    for (const s of DESIGNS) for (const id of ["160m", "20m", "2m", "70cm"]) {
+    for (const s of DESIGNS) for (const { id } of BANDS) {
       const p = design(s, [id]), q = inFeet(p), a = look(p), b = look(q), c = { a: 0, b: 0 };
-      expect(serializeProject(q), `${s.id}, ${id}`).not.toMatch(/: -?[\d.]+ (m|cm|mm)$/m); expect(b.issues.filter((i) => i.level !== "info"), `${s.id}, ${id}`).toEqual([]);
+      expect(serializeProject(q), `${s.id}, ${id}`).not.toMatch(/: -?[\d.]+ (m|cm|mm)( - .*)?$/m); expect(b.issues.filter((i) => i.level !== "info"), `${s.id}, ${id}`).toEqual([]);
       a.strands.forEach((x, i) => { const long = (y: typeof x) => y.pieces.reduce((n, z) => n + Math.hypot(...z.a.map((v, k) => v - z.b[k])), 0); c.a = long(x); c.b = long(b.strands[i]); expect(Math.abs(c.b / c.a - 1), `${s.id}, ${id}, ${x.block}`).toBeLessThan(0.004); });
     }
+  });
+  it("keeps the shape of a loop that is much smaller than its height", () => {
+    for (const id of ["10m", "2m", "70cm", "23cm", "3cm", "1mm"]) {
+      const p = design(of("delta"), [id]), { strands, issues } = look(p), wave = 299.792 / designMHz(p), long = strands.find((x) => x.block === "loop")!.pieces.reduce((n, z) => n + Math.hypot(...z.a.map((v, k) => v - z.b[k])), 0);
+      expect(issues, id).toEqual([]); expect(long / wave, id).toBeGreaterThan(1.02); expect(long / wave, id).toBeLessThan(1.07);
+    }
+    expect(design(of("delta"), ["3cm"]).blocks.find((b) => b.id === "south")!.height).toMatch(/^15 m - [\d.]+ mm$/);
   });
   it("starts from the version closest to the band", () => {
     expect(DESIGNS.map((d) => d.id)).not.toContain("yagi-2m");

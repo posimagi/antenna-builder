@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Loss, Side as SideReading } from "@app/analysis";
-import { areasOf, cableAt, canConnect, connect, endIds, format, isPost, isWired, mateOf, type Project, references, removeBlock, SPECS, terminalsAt, toInput, updateBlock } from "@app/core";
-import { addPart, duplicatePart, mountOn, type PartId, partOf } from "@app/parts";
+import { areasOf, cableAt, canConnect, connect, endIds, format, isPost, isWired, mateOf, type Project, references, SPECS, terminalsAt, toInput, updateBlock } from "@app/core";
+import { addPart, duplicatePart, mountOn, type PartId, partOf, removePart } from "@app/parts";
 import { beginGesture, edit, endGesture, MOST_ZOOM, select, selectLine, units, useApp } from "../store.ts";
 import { BOX, curve, type End, layout, PAIR, type Pin, type Plug, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
 
@@ -331,8 +331,8 @@ const canSlide = (p: Project, id: string) => { const m = p.blocks.find((x) => x.
 const setAt = (p: Project, id: string, at: string) => { const b = p.blocks.find((x) => x.id === id); return b?.mount && b.mount.at !== at ? updateBlock(p, id, { mount: { ...b.mount, at } }) : p; };
 
 export function deleteSelection() {
-  const { selected, line, project } = useApp.getState();
-  if (selected) edit((p) => removeBlock(p, selected), { selected: null });
+  const { selected, line, project, settings } = useApp.getState();
+  if (selected) edit((p) => removePart(p, selected, settings.units), { selected: null });
   else if (line !== null && project.wires[line]) { const both = cableAt(project, line); edit((p) => ({ ...p, wires: p.wires.filter((_, i) => !both.includes(i)) }), { line: null }); }
 }
 
@@ -340,12 +340,14 @@ export function deleteSelection() {
 export function duplicateSelection() {
   const { selected, project } = useApp.getState();
   const b = project.blocks.find((x) => x.id === selected);
-  if (!b || b.type === "radio") return; // one at a time, so far
+  if (!b || b.type === "radio") return; // there can only be one
   const r = duplicatePart(project, selected!, units());
   edit(() => r.project, { selected: r.id });
 }
 
 export function insertPart(part: PartId, target?: PartDrop | null) {
+  const radio = part === "radio" && useApp.getState().project.blocks.find((b) => b.type === "radio");
+  if (radio) { select(radio.id); useApp.setState({ dialog: null }); return; } // there can only be one
   const r = addPart(useApp.getState().project, part, { units: units(), ...(target ? { target } : {}) });
   edit(() => r.project, { selected: r.id, dialog: null });
 }

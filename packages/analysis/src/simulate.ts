@@ -46,7 +46,7 @@ export interface Answer {
 }
 export interface Update { issues: Issue[]; answer: Answer | null; done: boolean }
 
-const NO_ANSWER: Issue = { level: "error", code: "no-answer", message: "Unsolvable. Check for a short or an open circuit.", fixes: [] };
+const NO_ANSWER: Issue = { level: "error", code: "engine-no-answer", message: "Unsolvable. Check for a short or an open circuit.", fixes: [] };
 
 type Known = Map<number, FrequencyResult>;
 /** Never trades a better pattern for a worse one, or for none. */
@@ -106,9 +106,9 @@ export class Simulator {
    */
   private unfit(project: Project, band: string, c: Compiled, m: Mesh, units?: UnitSystem): Issue | null {
     const most = this.engine.capabilities.maxSegments, ground = groundOf(project), label = bandOf(band).label, n = (v: number) => v.toLocaleString("en-US"), short = (b: string) => LIGHT / bandOf(b).to;
-    const thick = c.strands.flatMap((s) => s.pieces.map((q) => ({ block: s.block, d: 2 * q.radius }))).reduce((a, b) => (b.d > a.d ? b : a), { block: "", d: 0 }), share = thick.d / short(band), part = c.names[thick.block] ?? thick.block;
+    const thick = c.strands.flatMap((s) => s.pieces.map((q) => ({ block: s.block, d: 2 * q.radius }))).reduce((a, b) => (b.d > a.d ? b : a), { block: "", d: 0 }), share = thick.d / short(band), is = (id: string) => `${c.names[id] ?? id} ${project.blocks.find((b) => b.id === id)?.type === "radials" ? "are" : "is"}`;
     if (m.segments <= most && share <= THICK.poor) return null;
-    const size = `${part} is ${units === "feet" || thick.d >= 0.1 ? format(thick.d, "length", units) : `${+(thick.d * 1000).toPrecision(2)} mm`} thick, and that is ${Math.round(share * 100)}% of a wavelength on ${label}`;
+    const size = `${is(thick.block)} ${units === "feet" || thick.d >= 0.1 ? format(thick.d, "length", units) : `${+(thick.d * 1000).toPrecision(2)} mm`} thick, and that is ${Math.round(share * 100)}% of a wavelength on ${label}`;
     if (m.segments <= most && share <= THICK.most) return { level: "warn", code: "engine-thick-here", message: `${size}. Results are less exact there.`, block: thick.block, fixes: [] };
     const fits = (p: Project, b: string) => { const q = p === project ? c : compile(p, { ground, designMHz: designMHz(p) }); return thick.d / short(b) <= THICK.most && mesh(q, ground, bandOf(b).to, "fine", withDetail(this.engine.rules, p.detail)).segments <= most; };
     const instead: Instead = { band, bands: project.bands.filter((b) => b !== band && fits(project, b)) }, now = project.detail?.segments ?? this.engine.rules.density;
@@ -120,7 +120,7 @@ export class Simulator {
     const long = new Map<string, number>();
     for (const s of c.strands) if (!s.copies) long.set(s.block, (long.get(s.block) ?? 0) + s.pieces.reduce((sum, q) => sum + dist(q.a, q.b), 0));
     const [block, metres] = [...long].sort((a, b) => b[1] - a[1])[0] ?? ["", 0], halves = (2 * metres) / short(band);
-    const why = halves >= 20 ? `${c.names[block] ?? block} is about ${n(+halves.toPrecision(2))} half waves long there. That takes ${n(m.segments)} segments` : `It takes ${n(m.segments)} segments`;
+    const why = halves >= 20 ? `${is(block)} about ${n(+halves.toPrecision(2))} half waves long there. That takes ${n(m.segments)} segments` : `It takes ${n(m.segments)} segments`;
     return { level: "error", code: "engine-too-big", message: `This antenna is too large to calculate on ${label}. ${why}, and the engine can handle ${n(most)}.${rest}`, instead, fixes: [] };
   }
 
@@ -146,7 +146,7 @@ export class Simulator {
     const t0 = performance.now();
     const say = (done: boolean) => {
       const answer = assemble(c, m, known, wanted, focus, q, done ? (performance.now() - t0) / 1000 : 0);
-      emit({ issues: done && !answer.points.length ? [NO_ANSWER, ...issues] : issues, answer, done });
+      emit({ issues: done && !answer.focus ? [NO_ANSWER, ...issues] : issues, answer, done });
     };
     if (wanted.every(have)) { say(true); return; }
     if (known.size) say(false);

@@ -43,6 +43,14 @@ describe("asking the solver", async () => {
     edit((p) => updateBlock(p, "near", { height: "9 m" })); finish(last("main"));
     expect(solves("back")).toHaveLength(3); // a change is a reason to try again
   });
+  it("says why a band has no results, until something changes", () => {
+    const unfit = () => useApp.getState().unfit;
+    finish(last("main")); say({ t: "failed", ch: "back", id: last("back").id, message: "It stopped.", raw: "" });
+    expect(unfit()).toEqual({ "20m": { word: "failed", why: "It stopped." } });
+    say({ t: "update", ch: "back", id: last("back").id, issues: [{ level: "error", code: "engine-no-answer", message: "Unsolvable." }], answer: { ...(answer("10m") as object), focus: null } as never, done: true });
+    expect(unfit()["10m"]).toEqual({ word: "unsolvable", why: "Unsolvable." });
+    edit((p) => updateBlock(p, "near", { height: "9 m" })); expect(unfit()).toEqual({});
+  });
   it("ignores answers to questions that have been replaced", () => {
     const old = last("main");
     edit((p) => updateBlock(p, "near", { height: "9 m" }));
@@ -96,6 +104,14 @@ describe("asking the solver", async () => {
     const n = sent.length;
     edit((p) => updateBlock(p, "near", { height: "9 m" })); expect(sent).toHaveLength(n); expect(useApp.getState()).toMatchObject({ fresh: false, busy: false, answers: {} }); // no old numbers beside a changed antenna
     say(there("x")); expect(last("main").q.project).toBe(useApp.getState().project);
+  });
+  it("takes old results away when the new version can't be solved, and says why", () => {
+    for (let i = 0; i < 3; i++) finish(i ? last("back") : last("main"));
+    edit((p) => updateBlock(p, "near", { height: "9 m" }));
+    const why = { level: "error" as const, code: "engine-no-answer", message: "Unsolvable. Check for a short or an open circuit." };
+    say({ t: "update", ch: "main", id: last("main").id, issues: [why], answer: { ...(answer("40m") as object), focus: null } as never, done: true });
+    expect(useApp.getState()).toMatchObject({ busy: false, fresh: false, engineIssues: [why] }); expect(useApp.getState().answers["40m"]).toBeUndefined();
+    expect(last("back").q.band).toBe("20m"); // the other bands may be fine
   });
   it("keeps answers when switching bands", () => {
     finish(last("main")); finish(last("back"));

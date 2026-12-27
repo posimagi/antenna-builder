@@ -52,6 +52,8 @@ export function summarize(points: { f: number; swr: number }[], limit = 2): SwrS
 
 /** Three decimals, or four when they are needed: 14.250, 5.3685. More on the lowest bands, and only as many as needed on the highest: 0.1368, 10250. */
 export const mhz = (f: number) => (f >= 1000 ? String(+f.toFixed(2)) : f < 1 ? f.toFixed(5).replace(/0$/, "") : f.toFixed(4).replace(/0$/, ""));
+/** The same for where the SWR crosses 2:1. That lies between two calculated points, so 1 kHz is as fine as it gets, or 1 MHz on microwaves. */
+export const edgeOf = (f: number) => mhz(f < 1 ? f : f >= 1000 ? Math.round(f) : Math.round(f * 1000) / 1000);
 /** Decimals for the ends of an axis that spans this many MHz. */
 export const axisDigits = (span: number) => (span < 0.005 ? 5 : span < 0.02 ? 4 : span < 2 ? 3 : span < 50 ? 1 : 0);
 

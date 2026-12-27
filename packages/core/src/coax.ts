@@ -12,12 +12,13 @@ const USUAL: { upTo: number; cable: string; beyond?: number; least?: number; sho
   { upTo: 35, cable: "RG-213", beyond: 10, least: 20 }, { upTo: 800, cable: "LMR-400", beyond: 5, least: 10 }, { upTo: 2000, cable: "LMR-600", beyond: 5, least: 10 },
   { upTo: 8000, cable: "LMR-400", short: 1 }, { upTo: 20000, cable: "LMR-240", short: 0.3 }, { upTo: Infinity, cable: "LMR-240", short: 0.1 },
 ];
-/** The highest band of a project, in MHz. The names of bands are wavelengths. */
-const highest = (p: Project) => Math.max(0, ...p.bands.map((b) => { try { return LIGHT / evaluate(b, "length"); } catch { return 0; } }));
+/** The bands of a project in MHz. Their names are wavelengths. */
+const inMHz = (p: Project) => p.bands.flatMap((b) => { try { return [LIGHT / evaluate(b, "length")]; } catch { return []; } });
+export const highest = (p: Project) => Math.max(0, ...inMHz(p));
 
 /** `height` is that of the feedpoint. The length is in meters. */
 export function usualCoax(p: Project, height = 10): { cable: string; length: number; hf: boolean } {
-  const f = highest(p), u = USUAL.find((x) => f < x.upTo)!;
+  const f = Math.min(...inMHz(p)) < 2000 ? Math.min(highest(p), 1999) : highest(p), u = USUAL.find((x) => f < x.upTo)!; // an antenna for lower bands too isn't right at the radio
   return { cable: u.cable, length: u.short ?? Math.max(u.least!, Math.round(height + u.beyond!)), hf: u === USUAL[0] };
 }
 

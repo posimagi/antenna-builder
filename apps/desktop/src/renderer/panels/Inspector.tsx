@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  bareUnit, type Block, blockNames, cableAt, canConnect, canMatch, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, format, isDriven, isLoop, isPost, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
-  propText, setByOf, shownTerminals, SPECS, swapSides, type Terminal, terminalsOf, tiesOf, toInput, turnsFor, updateBlock, wireInputs, wireSetBy,
+  type Block, blockNames, cableAt, canConnect, canMatch, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, format, isDriven, isLoop, isPost, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
+  propText, setByOf, shownTerminals, SPECS, swapSides, type Terminal, terminalsOf, tiesOf, toInput, turnsFor, updateBlock, wireInputs, wireSetBy, withUnit,
 } from "@app/core";
-import { bandOf, CABLES, cableOf, designMHz, frequencyIn, groundOf, middleOf, sectionsOf } from "@app/parts";
+import { bandOf, CABLES, cableOf, designMHz, freeEnd, frequencyIn, groundOf, middleOf, sectionsOf } from "@app/parts";
 import { mhz } from "../charts/scale.ts";
 import { shown } from "../commands.ts";
 import { deleteSelection, duplicateSelection, niceStep, swrText } from "../diagram/Diagram.tsx";
@@ -16,9 +16,6 @@ function complaint(p: Project, block: string, ...props: string[]): string | null
   const i = c.issues.find((x) => x.code === "bad-value" && x.block === block && props.includes(x.prop ?? ""));
   return i ? i.message.slice(i.message.indexOf(": ") + 2) : null;
 }
-
-/** A plain number gets the unit people see in the field, so that a file never depends on a setting. */
-const withUnit = (text: string, kind: Kind) => (/^\s*-?(\d+\.?\d*|\.\d+)\s*$/.test(text) ? text.trim() + bareUnit(kind, units()).suffix : text.trim());
 
 /** Goes from the settings of a part back to the part in the drawing. */
 function leave(e: React.KeyboardEvent, id: string) {
@@ -41,7 +38,7 @@ function Field({ label, value, kind, help, computed, step, put, check, places, e
   const real: Kind = kind === "place" ? "length" : kind === "text" ? "number" : kind;
   const apply = (t: string) => {
     clearTimeout(timer.current);
-    const full = kind === "text" ? t : withUnit(plainUnits(kind === "place" ? placeFrom(t) : t), real);
+    const full = kind === "text" ? t : withUnit(plainUnits(kind === "place" ? placeFrom(t) : t), real, units());
     if (full === value) { setError(null); return true; }
     const next = put(useApp.getState().project, full), bad = check(next);
     setError(bad);
@@ -157,27 +154,28 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
   const m = mountAt(b, which), spec = SPECS[b.type], hosts = project.blocks.filter((x) => x.id !== b.id && spec.mountsOn.includes(x.type));
   const host = project.blocks.find((x) => x.id === m?.on), ground = m?.on === "ground", loop = which === "to" && isLoop(b), wire = b.type === "wire";
   const pick = (on: string) => edit((p) => {
-    if (!on) return putMount(p, b.id, which, undefined, wire && which === "to" ? { setBy: undefined } : {});
+    if (!on) return wire && which === "to" ? freeEnd(p, b.id, units()) : putMount(p, b.id, which, undefined);
     const to = p.blocks.find((x) => x.id === on), at = !to ? undefined : on === b.id ? "near" : isPost(to.type) ? "top" : to.type === "feedline" ? "0.3 m" : to.type === "boom" ? "center" : endIds(to)[0];
     // A wire tied to a conductor, or radials on a metal mast, are usually meant to be connected to it. A loop is fed at its start or closed there.
     const bonded = on === b.id ? b.fed === true : !!to && conducts(to) && (wire || b.type === "radials" || b.type === "counterpoise") && to.type !== "boom";
     return putMount(p, b.id, which, { on, ...(at ? { at } : {}), ...(bonded ? { bonded } : {}) }, wire && which === "to" ? { setBy: "supports" } : {});
   });
   const change = (patch: Partial<Mount>) => (p: Project) => { const q = p.blocks.find((x) => x.id === b.id)!; return putMount(p, b.id, which, JSON.parse(JSON.stringify({ ...mountAt(q, which), ...patch })) as Mount); };
-  const offset = (i: number, t: string) => { const o = [...(m?.offset ?? ["0 m", "0 m", "0 m"])] as [string, string, string]; o[i] = t || "0 m"; return change({ offset: o }); };
+  const zero = toInput(0, "length", units()), offset = (i: number, t: string) => { const o = [...(m?.offset ?? [zero, zero, zero])] as [string, string, string]; o[i] = t || zero; return change({ offset: o }); };
   const bad = (p: Project) => complaint(p, b.id, which, "turn");
   const turns = which === "mount" && b.type === "element" && !!host && !isUpright(b), canBond = !!host && !loop && conducts(host) && conducts(b);
+  const standing = ground && spec.mountsOn.length === 1; // a mast can't be anywhere else
   const options: [string, string][] = [["", which === "to" ? "Nothing (free end)" : which.startsWith("via") ? "Remove this bend" : "Nothing yet"], ...(spec.mountsOn.includes("ground") ? [["ground", "The ground"] as [string, string]] : []),
     ...(which === "to" && ((b.via?.length ?? 0) > 1 || loop) ? [[b.id, "Its start (loop)"] as [string, string]] : []), ...hosts.map((h): [string, string] => [h.id, names[h.id] ?? h.id])];
   return (
     <>
-      <Choice label={label} value={m?.on ?? ""} onPick={pick} options={options} />
+      {!standing && <Choice label={label} value={m?.on ?? ""} onPick={pick} options={options} />}
       {host && !loop && <Field label={host.type === "feedline" ? "From antenna end" : "Position on it"} help={host.type === "feedline" ? "Distance along the coax from its antenna end." : "A place such as its center, a distance along it, or a percentage."} kind="place" value={m?.at ?? ""} computed={which === "mount" ? along : undefined} places={placesOn(host)} put={(p, t) => change({ at: t || undefined })(p)} check={bad} />}
       {canBond && <Choice label="Electrically" value={String(m?.bonded === true)} options={[["true", "Connected to it"], ["false", "Insulated from it"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
       {loop && <Choice label="At the start" value={String(m?.bonded === true)} options={[["false", "Open (feedpoint)"], ["true", "Joined"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
       {turns && <Field label={host!.type === "boom" ? "Rolled by" : "Broadside toward"} kind="angle" value={m?.turn ?? "0 deg"} put={(p, t) => change({ turn: t || undefined })(p)} check={bad} help={host!.type === "boom" ? "Turns it about the boom. 90° makes it vertical." : "Compass bearing: 0° is north, 90° is east."} />}
       {ground && (b.type === "element" ? ["North", "West", "Height of base"] : wire ? ["North", "West", "Height"] : ["North", "West"]).map((l, i) => (
-        <Field key={l} label={l} kind="length" value={m?.offset?.[i] ?? "0 m"} put={(p, t) => offset(i, t)(p)} check={bad} />))}
+        <Field key={l} label={l} kind="length" value={m?.offset?.[i] ?? zero} put={(p, t) => offset(i, t)(p)} check={bad} />))}
       {which === "mount" && host && place && <Computed label="Height" value={format(place[2], "length", units())} from="Above the ground, computed from what it is mounted on" />}
     </>
   );

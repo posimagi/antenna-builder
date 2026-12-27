@@ -48,20 +48,25 @@ function coax(p: Project): Project {
 const designOf = (p: Project) => middle(byFrequency(p.bands)[0]);
 const list = (x: string[]) => (x.length < 3 ? x.join(" and ") : `${x.slice(0, -1).join(", ")}, and ${x.at(-1)}`);
 
-const FIXED = new Set(["depth", "height"]); // `raise` takes care of heights
-function resize(p: Project, from: number, to: number): Project { return { ...p, blocks: p.blocks.map((b) => resizeBlock(b, from, to)) }; }
-function resizeBlock(b: Block, from: number, to: number): Block {
+const FIXED = new Set(["height"]); // `raise` takes care of it
+function resize(p: Project, from: number, to: number): Project {
+  const tower = p.blocks.find((b) => b.type === "mast" && b.metal === true), wide = tower ? (evaluate(String(tower.diameter), "length") * from) / to : Infinity;
+  return { ...p, blocks: p.blocks.map((b) => resizeBlock(b, from, to, wide / 10)) };
+}
+/** `most` is how thick wire can be on the highest bands. */
+function resizeBlock(b: Block, from: number, to: number, most = Infinity): Block {
   const k = from / to;
   if (k === 1 || (b.type === "feedline" && isCoax(b))) return b; // coax is as long as the way to the shack
   if (b.type === "tuner") return b;
   const out: Block = { ...b }, length = (v: unknown) => evaluate(String(v), "length");
-  const gauge = isGauge(b.diameter), old = b.diameter === undefined ? 0 : length(b.diameter), thick = !gauge ? Math.min(old * k, Math.max(old * 2, WIDE)) : Math.min(old, LIGHT / to < 1 ? LIGHT / to / 150 : Infinity);
+  const gauge = isGauge(b.diameter), old = b.diameter === undefined ? 0 : length(b.diameter), thick = !gauge ? Math.min(old * k, Math.max(old * 2, WIDE)) : Math.min(old, LIGHT / to < 1 ? Math.min(LIGHT / to / 150, most) : Infinity);
   // What is thicker for its wavelength is resonant when it is a little shorter.
   const cut = old && Math.abs(thick / old / k - 1) > 1e-6 && (b.type === "element" || b.type === "wire" || b.type === "radials") ? resonantLength(LIGHT / to, thick) / LIGHT * to / (resonantLength(LIGHT / from, old) / LIGHT * from) : 1;
   for (const s of SPECS[b.type].props) {
     const v = b[s.key];
     if (v === undefined || v === "" || FIXED.has(s.key)) continue;
     if (s.key === "diameter" || s.key === "foldDiameter") out[s.key] = gauge && thick === old ? v : neat(s.key === "diameter" ? thick : length(v) * k);
+    else if (s.key === "depth") out[s.key] = LIGHT / to < 2 ? neat(Math.min(length(v), LIGHT / to / 40)) : v; // no deeper than a radial is long
     else if (s.key === "foldSpacing") out[s.key] = neat(Math.max(length(v) * k, thick * 4));
     else if (s.kind === "length") out[s.key] = neat(length(v) * k * (s.key === "length" ? cut : 1));
     else if ((s.kind === "inductance" || s.kind === "capacitance")) out[s.key] = toInput(+(evaluate(String(v), s.kind) * k).toPrecision(3), s.kind);
@@ -96,9 +101,10 @@ function raise(old: Project, p: Project, k: number): Project {
   // Where a vertical or a tower stands on the ground, everything above it belongs to the antenna.
   const grounded = (upright && !up) || held.some((b) => b.metal === true), tops = up ? [evaluate(up, "length")] : held.map(high), top = Math.max(...tops), low = Math.min(...tops);
   const now = k < 1 ? top : Math.max(Math.min(top * k, Math.max(top, TALL)), (top - low) * k + low);
-  const to = (h: number) => (grounded ? h * k : now - (top - h) * k);
-  const rough = (h: number) => toInput(grounded ? +h.toPrecision(3) : Math.round(h * 10) / 10, "length");
-  const q: Project = { ...p, blocks: p.blocks.map((b) => (held.includes(b) ? { ...b, height: rough(to(high(b))) } : b.type === "feedline" && isCoax(b) && !grounded && now > top ? { ...b, length: rough(evaluate(String(b.length), "length") + now - top) } // it still has to reach
+  const tenth = (h: number) => Math.round(h * 10) / 10, rough = (h: number) => toInput(grounded ? +h.toPrecision(3) : tenth(h), "length");
+  /** The highest support gets a round height. What the others are below it belongs to the antenna, and on the highest bands that is less than what a height is rounded to. */
+  const to = (h: number) => { const below = (top - h) * k; return grounded ? rough(h * k) : below > 2 || below < 1e-9 ? rough(now - below) : below > 0.2 ? toInput(tenth(now) - below, "length") : `${rough(now)} - ${neat(below)}`; };
+  const q: Project = { ...p, blocks: p.blocks.map((b) => (held.includes(b) ? { ...b, height: to(high(b)) } : b.type === "feedline" && isCoax(b) && !grounded && now > top ? { ...b, length: rough(evaluate(String(b.length), "length") + now - top) } // it still has to reach
     : b === upright && up ? { ...b, mount: { ...b.mount!, offset: [b.mount!.offset![0], b.mount!.offset![1], rough(now)] } } : b)) };
   const lowest = (x: Project) => { const c = compile(x, { ground: groundOf(x), designMHz: designMHz(x) }); return (id: string) => c.strands.filter((s) => s.block === id).reduce((m, s) => s.pieces.reduce((n, y) => Math.min(n, y.a[2], y.b[2]), m), Infinity); };
   const before = lowest(old), after = lowest(q), c = compile(q, { ground: groundOf(q), designMHz: designMHz(q) });
@@ -116,8 +122,8 @@ function raise(old: Project, p: Project, k: number): Project {
  * cut for, or one that radiates itself.
  */
 export function inFeet(p: Project): Project {
-  const metric = /^-?[\d.]+ ?(m|cm|mm)$/, wires = p.blocks.some((b) => b.type === "wire");
-  const plain = <T,>(v: T): T | string => (typeof v === "string" && metric.test(v) ? toInput(evaluate(v, "length"), "length", "feet") : v);
+  const metric = /^-?[\d.]+ ?(m|cm|mm)( - [\d.]+ ?(m|cm|mm))?$/, wires = p.blocks.some((b) => b.type === "wire");
+  const plain = <T,>(v: T): T | string => (typeof v === "string" && metric.test(v) ? v.split(" - ").map((x) => toInput(evaluate(x, "length"), "length", "feet")).join(" - ") : v);
   const whole = (v: unknown) => { const n = evaluate(String(v), "length") / FEET; return `${n > 40 ? Math.round(n / 5) * 5 : Math.round(n)} ft`; };
   const at = (m: Mount): Mount => ({ ...m, ...(m.at ? { at: plain(m.at) } : {}), ...(m.offset ? { offset: m.offset.map(plain) as Mount["offset"] } : {}) });
   return { ...p, blocks: p.blocks.map((b) => {

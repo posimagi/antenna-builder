@@ -1,8 +1,8 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { azimuthCut, elevationCut, gainAt, REACH, reach } from "@app/analysis/pattern";
 import { format } from "@app/core";
 import { middleOf, bandOf } from "@app/parts";
-import { mhz, powerTable, summarize, swrAt } from "../charts/scale.ts";
+import { edgeOf, mhz, powerTable, summarize, swrAt } from "../charts/scale.ts";
 import { PolarChart } from "../charts/PolarChart.tsx";
 import { Swr } from "../charts/SwrChart.tsx";
 import { swrText } from "../diagram/Diagram.tsx";
@@ -12,9 +12,13 @@ import { openDialog, setBand, setFocus, useApp } from "../store.ts";
 
 /** The steps of a pattern can be as fine as a quarter of a degree. */
 const angle = (n: number) => String(+n.toFixed(1));
-const db = (n: number) => `${n < -0.05 ? "−" : ""}${Math.abs(n).toFixed(1)}`;
+/** A gain, or "none" where next to nothing goes. */
+const db = (n: number, unit = "") => (n <= -60 ? "none" : `${n < -0.05 ? "−" : ""}${Math.abs(n).toFixed(1)}${unit}`);
 type Tab = "swr" | "pattern" | "power" | "bands";
-const Tile = ({ label, value, note, about, good }: { label: string; value: ReactNode; note?: string; about: string; good?: boolean }) => <div className="tile" title={about} role="group" tabIndex={0} aria-label={`${label}: ${typeof value === "string" ? value : ""}${note ? `, ${note}` : ""}`}><span>{label}</span><b className={good ? "good" : undefined}>{value}</b>{note && <small>{note}</small>}</div>;
+const Tile = ({ label, value, note, about, good }: { label: string; value: string; note?: string; about: string; good?: boolean }) => {
+  const [, number, unit] = /^(.*?)( dBi| dB| up)?$/.exec(value)!;
+  return <div className="tile" title={about} role="group" tabIndex={0} aria-label={`${label}: ${value}${note ? `, ${note}` : ""}`}><span>{label}</span><b className={good ? "good" : undefined}>{number}{unit && <i>{unit}</i>}</b>{note && <small>{note}</small>}</div>;
+};
 
 /** An SWR below this and a radiated share above this, as they are shown, are green. */
 const GOOD = { swr: 1.5, radiated: 60 };
@@ -37,15 +41,15 @@ const ABOUT = {
 
 /** One line for each band, so that a compromise on one of them doesn't stay hidden. */
 function AllBands() {
-  const bands = useApp((s) => s.project.bands), answers = useApp((s) => s.answers), now = useApp((s) => s.band);
+  const bands = useApp((s) => s.project.bands), answers = useApp((s) => s.answers), unfit = useApp((s) => s.unfit), now = useApp((s) => s.band);
   return (
     <table className="all-bands"><caption>Frequencies in MHz. Gain, angle, and power are for the middle of each band</caption>
       <thead><tr><th>Band</th><th>Lowest SWR</th><th>Gain</th><th>Angle</th><th>Radiated</th></tr></thead>
       <tbody>{bands.map((id) => {
         const a = answers[id], sum = a && summarize(a.points), g = a?.focus?.figures;
         return <tr key={id} className={id === now ? "on" : ""}><td><button className="link" onClick={() => setBand(id)}>{bandOf(id).label}</button></td>
-          {sum && g ? <><td>{swrText(sum.best.swr)} at {sum.best.f.toFixed(2)}<small>{sum.usable ? `2 or less: ${sum.usable[0].toFixed(2)} to ${sum.usable[1].toFixed(2)}` : "never 2 or less"}</small></td><td>{db(g.gain)} dBi</td><td>{angle(g.elevation)}°<small title={ABOUT[reach(g)]}>{REACH[reach(g)].label} {db(g[reach(g)])}</small></td><td>{Math.round(g.radiated * 100)}%</td></>
-            : <td colSpan={4} className="muted">Calculating…</td>}</tr>;
+          {sum && g ? <><td>{swrText(sum.best.swr)} at {mhz(sum.best.f)}<small>{sum.usable ? `2 or less: ${edgeOf(sum.usable[0])} to ${edgeOf(sum.usable[1])}` : "never 2 or less"}</small></td><td>{db(g.gain, " dBi")}</td><td>{angle(g.elevation)}°<small title={ABOUT[reach(g)]}>{REACH[reach(g)].label} {db(g[reach(g)])}</small></td><td>{Math.round(g.radiated * 100)}%</td></>
+            : unfit[id] ? <td colSpan={4} className="muted" title={unfit[id].why}>{unfit[id].word[0].toUpperCase() + unfit[id].word.slice(1)}</td> : <td colSpan={4} className="muted">Calculating…</td>}</tr>;
       })}</tbody></table>
   );
 }
@@ -56,14 +60,18 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
   const s = useApp(), tab = picked === "bands" && s.project.bands.length < 2 ? "swr" : picked, answer = s.answers[s.band], focus = answer?.focus;
   const errors = s.compiled.issues.some((i) => i.level === "error");
   const lost = s.engine !== undefined && !s.engine?.ok, any = s.settings.engines.length > 0;
+  // What the engine said about the last version stays while the next one is calculated, but not for long.
+  const [late, setLate] = useState(false);
+  useEffect(() => { setLate(false); const wait = s.busy && setTimeout(() => setLate(true), 500); return () => { if (wait) clearTimeout(wait); }; }, [s.busy, s.project]);
   if (!answer || !focus) {
-    const why = lost ? `Nothing can be calculated, because ${any ? "no engine is connected" : "there is no engine yet"}. ${s.engine?.problem ?? ""}` : s.failure ? s.failure.message
+    const failure = late || errors ? null : s.failure;
+    const why = lost ? `Nothing can be calculated, because ${any ? "no engine is connected" : "there is no engine yet"}. ${s.engine?.problem ?? ""}`
       : s.project.blocks.length === 0 ? "Add an antenna and a radio to see results." : errors ? "Fix the problems below the block diagram to see results."
-        : s.engine === undefined ? "Connecting to the engine…" : s.engineIssues.some((i) => i.level === "error") ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is below the block diagram.` : "Calculating…";
+        : s.compiled.issues.some((i) => i.code === "empty") ? "Add an antenna to see results." : s.engine === undefined ? "Connecting to the engine…" : failure ? failure.message : !late && s.engineIssues.some((i) => i.level === "error" && i.code.startsWith("engine-")) ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is below the block diagram.` : "Calculating…";
     return (
       <section className="results" role={role} aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
         <div className="empty"><p>{why}</p>
-          {!lost && s.failure?.raw && <details><summary>What the engine said</summary><pre>{s.failure.raw}</pre></details>}
+          {!lost && failure?.raw && <details><summary>What the engine said</summary><pre>{failure.raw}</pre></details>}
           {lost && <button onClick={showEngines}>{any ? "Show engines" : "Add an engine"}</button>}
         </div>
       </section>
@@ -91,12 +99,12 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
             <button className="link" title="Show a dipole as high as the top of this antenna, fed without loss" disabled={!s.fresh} onClick={() => void compareWithDipole()}>Compare with a dipole</button></>}
         <button className="link" title="How finely conductors are divided for the calculation" onClick={() => openDialog("detail")}>{s.project.detail ? "Calculation detail (changed)" : "Calculation detail"}</button>
       </div>
-      <p className="sr" role="status">{s.fresh && !s.busy ? `Results at ${mhz(focus.f)} megahertz: SWR ${swrText(focus.swr)}, gain ${db(f.gain)} dBi.` : ""}</p>
+      <p className="sr" role="status">{s.fresh && !s.busy ? `Results at ${mhz(focus.f)} megahertz: SWR ${swrText(focus.swr)}, gain ${db(f.gain, " dBi")}.` : ""}</p>
       <div className="tiles">
         <Tile label="SWR" value={focus.swr < 100 ? swrText(focus.swr) : ">100"} good={+focus.swr.toFixed(2) < GOOD.swr} about={`At the radio, for ${format(answer.z0, "resistance")}.`} note={pin ? `${word} ${swrText(swrAt(pin.points, focus.f))}` : undefined} />
-        <Tile label="Gain" value={`${db(f.gain)} dBi`} note={old ? `${word} ${db(old.figures.gain)}` : undefined} about={ABOUT.gain} />
-        <Tile label="Best angle" value={`${angle(f.elevation)}° up`} note={old ? `${word} ${angle(old.figures.elevation)}°` : all ? "all around" : `toward ${f.bearing}°`} about={ABOUT.angle} />
-        <Tile label={REACH[far].label} value={`${db(f[far])} dBi`} note={old ? `${word} ${db(old.figures[far])}` : undefined} about={ABOUT[far]} />
+        <Tile label="Gain" value={db(f.gain, " dBi")} note={old ? `${word} ${db(old.figures.gain)}` : undefined} about={ABOUT.gain} />
+        <Tile label="Best angle" value={f.gain <= -60 ? "none" : `${angle(f.elevation)}° up`} note={old ? `${word} ${angle(old.figures.elevation)}°` : f.gain <= -60 ? undefined : all ? "all around" : `toward ${f.bearing}°`} about={ABOUT.angle} />
+        <Tile label={REACH[far].label} value={db(f[far], " dBi")} note={old ? `${word} ${db(old.figures[far])}` : undefined} about={ABOUT[far]} />
         <Tile label="Front-to-back" value={high || f.frontToBack < 0.05 ? "none" : `${f.frontToBack.toFixed(1)} dB`} note={old ? `${word} ${old.figures.frontToBack < 0.05 ? "none" : old.figures.frontToBack.toFixed(1)}` : undefined} about={ABOUT.back} />
         <Tile label="Radiated" value={`${Math.round(f.radiated * 100)}%`} note={old ? `${word} ${Math.round(old.figures.radiated * 100)}%` : undefined} good={Math.round(f.radiated * 100) > GOOD.radiated} about={ABOUT.radiated} />
       </div>
