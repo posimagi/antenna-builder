@@ -48,6 +48,9 @@ export interface FrequencyResult {
   currents?: Float32Array;
 }
 
+/** What flows at one frequency: both ends of each segment in meters (x, y, z, x, y, z), its current in amps, and the part that it belongs to. */
+export interface Currents { ends: Float32Array; amps: Float32Array; blocks: string[] }
+
 export interface RunStats { runs: number; seconds: number }
 
 export interface Engine {
@@ -58,6 +61,8 @@ export interface Engine {
   detect(): Promise<EngineInfo>;
   /** What this engine cannot do with this model. */
   review(c: Compiled, m: Mesh, ground: Ground, mhz: number, units?: UnitSystem): Issue[];
+  /** What only shows once it has calculated. */
+  doubts?(c: Compiled, currents: Currents, ground: Ground, mhz: number): Issue[];
   run(job: Job, onResult: (r: FrequencyResult) => void, signal: AbortSignal): Promise<RunStats>;
   /** The input of the run, for people who want to see it. */
   describe(job: Job): string;

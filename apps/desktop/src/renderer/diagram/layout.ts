@@ -252,7 +252,8 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       for (const q of spots) g.widths[q.col] = Math.max(g.widths[q.col] ?? BOX.w, BOX.w + BOX.mark * sidesOf(q.b).filter((x) => !edge(g, q, x).way).length);
       const around = (side: (typeof SIDES)[number], col: number) => spots.filter((q) => q.col === col && plugOf(q.b, p, side) && edge(g, q, side).around).length, room = (n: number, free: number) => (n ? AROUND.off + AROUND.step * n + free : 0);
       const named = (side: (typeof SIDES)[number], col: number) => (spots.some((q) => q.col === col && plugOf(q.b, p, side) && !edge(g, q, side).way) ? NAMES : 0);
-      g.left = Math.max(named("antenna", 0), room(around("antenna", 0), 46)); g.right = Math.max(named("radio", g.widths.length - 1), room(around("radio", g.widths.length - 1), 8)); // on the left is the name of the area
+      const first = spots.some((q) => q.col === 0 && hang.get(q.b.id)?.some((h) => h.side === "antenna")) ? (BOX.apart + BOX.w) / 2 : 0; // a stub on the left
+      g.left = Math.max(named("antenna", 0), room(around("antenna", 0), 46), first); g.right = Math.max(named("radio", g.widths.length - 1), room(around("radio", g.widths.length - 1), 8)); // on the left is the name of the area
       const last = Math.max(0, ...spots.filter((q) => q.col === g.widths.length - 1).flatMap((q) => hang.get(q.b.id) ?? []).map((q) => (q.side === "below" ? besides(g.widths.at(-1)!) + BOX.w - g.widths.at(-1)! : (BOX.apart + BOX.w) / 2)));
       g.wide = g.left + g.widths.reduce((n, w) => n + w + BOX.apart, -BOX.apart) + Math.max(g.right, last);
       groups.push(g);
@@ -673,7 +674,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   }
 
   // ---------- things on a conductor or at a feedpoint ----------
-  const chip = (q: Block, x: number, at: number, w = 76, h = BOX.chip) => boxes.push({ block: q.id, kind: "elec", x, y: at, w, h, title: "", sub: name(q), readings: results(q), top: 0, chip: true });
+  const chip = (q: Block, x: number, at: number, w = 76, h = BOX.chip) => boxes.push({ block: q.id, kind: "elec", x: Math.max(4, x), y: at, w, h, title: "", sub: name(q), readings: results(q), top: 0, chip: true });
   for (const b of p.blocks) {
     if (areas.get(b.id) !== "antenna" || SPECS[b.type].family !== "feed" || isLoose(b)) continue;
     if (b.type === "load") {
@@ -869,8 +870,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const meets = (a: Room, b: Room) => a.left < b.left + b.w && b.left < a.left + a.w && a.top < b.top + b.h && b.top < a.top + a.h;
   const frame = (q: { x: number; y: number; w: number; h: number }): Room => ({ left: q.x, top: q.y, w: q.w, h: q.h }), written = (x: number, y: number, w: number, anchor: Bar["anchor"]): Room => ({ left: anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2, top: y - 9, w, h: 12 });
   const firm = [...boxes.map(frame), ...plugs.map((q) => ({ left: q.left, top: q.top, w: q.w, h: q.h })), ...pins.flatMap(({ tag }) => (tag ? [written(tag.x, tag.y, tag.text.length * 5.6, tag.anchor)] : []))];
-  const passes = (t: Room, q: Pt[]) => q.slice(1).some((z, i) => Array.from({ length: 41 }, (_, k) => k / 40).some((f) => { const x = q[i].x + (z.x - q[i].x) * f, py = q[i].y + (z.y - q[i].y) * f; return x > t.left && x < t.left + t.w && py > t.top && py < t.top + t.h; }));
-  const inWay = (t: Room, b: Bar) => covered(t) || firm.some((z) => meets(t, z)) || bars.some((z) => z !== b && ((z.title && meets(t, textOf(z))) || (z.kind === "metal" && passes(t, z.drawn ?? z.pts))));
+  /** Whether a line runs through it, or closer to it than `off`. */
+  const passes = (t: Room, q: Pt[], off = 0) => q.slice(1).some((z, i) => Array.from({ length: 41 }, (_, k) => k / 40).some((f) => { const x = q[i].x + (z.x - q[i].x) * f, py = q[i].y + (z.y - q[i].y) * f; return x > t.left - off && x < t.left + t.w + off && py > t.top - off && py < t.top + t.h + off; }));
+  const inWay = (t: Room, b: Bar) => covered(t) || firm.some((z) => meets(t, z)) || bars.some((z) => z !== b && ((z.title && meets(t, textOf(z))) || (z.kind === "metal" && passes(t, z.drawn ?? z.pts, z.width / 2 + 2))));
   for (const b of bars) if (isPost(byId.get(b.block)?.type ?? "") && inWay(textOf(b), b)) {
     const x = b.pts[0].x, off = Math.abs(b.label.x - x), first = b.anchor === "end" ? -1 : 1;
     const found = [0, -30, -60].flatMap((up) => [0, 30, 60, 90, 120].flatMap((more) => [first, -first].map((s) => ({ label: { x: x + s * (off + more), y: b.label.y + up }, anchor: s < 0 ? "end" as const : "start" as const }))))
@@ -882,7 +884,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   for (const f of fans) { // the name of radials goes to their other side, or farther away, if a connector or a line is in its way
     const busy = (q: Pick<Fan, "label" | "anchor">) => { const t = nameOf(f, q.label, q.anchor); return t.left < 4 ? 9 : firm.filter((z) => meets(t, z)).length + fans.filter((z) => z !== f && meets(t, nameOf(z))).length + (covered(t) ? 1 : 0) + bars.filter((z) => (z.title && meets(t, textOf(z))) || passes(t, z.drawn ?? z.pts)).length; };
     const first = f.anchor === "end" ? -1 : 1, off = Math.abs(f.label.x - f.at.x), places = [0, 60, 120, 180].flatMap((more) => [first, -first].map((s) => ({ label: { x: f.at.x + s * (off + more), y: f.label.y }, anchor: s < 0 ? "end" as const : "start" as const })));
-    Object.assign(f, places.find((q) => !busy(q)) ?? {});
+    Object.assign(f, places.reduce((a, q) => { const n = a.n && busy(q); return n < a.n ? { q, n } : a; }, { q: places[0], n: Infinity }).q); // the first free one, or the one with least in the way
   }
   const solid = [...firm, ...fans.map((f) => nameOf(f)),
     ...boxes.filter((q) => q.aside).map((q) => ({ left: q.x + q.w + 6, top: q.y + 6, w: 96, h: 14 }))]; // what a coil reads

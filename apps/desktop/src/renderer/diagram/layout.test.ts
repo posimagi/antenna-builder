@@ -17,6 +17,7 @@ function sound(p: Project, s: Scene) {
   }
   expect(s.way.y).toBeLessThan(s.ground); expect(s.way.x).toBeLessThanOrEqual(s.width - 13); expect(s.way.x).toBeGreaterThan(60);
   for (const { tag } of s.pins) if (tag) { const w = 5.6 * tag.text.length, l = tag.anchor === "end" ? tag.x - w : tag.x; expect(l, tag.text).toBeGreaterThan(0); expect(l + w, tag.text).toBeLessThan(s.width); }
+  for (const f of s.fans) { const w = 5.8 * f.sub.length; expect(f.anchor === "end" ? f.label.x - w : f.label.x, f.sub).toBeGreaterThan(0); }
   expect(s.lines.reduce((n, l) => n + (l.look === "wire" ? 1 : 2), 0)).toBe(p.wires.length); // a cable stands for two lines
   expect(new Set(s.pins.map((q) => q.ref)).size).toBe(s.pins.length);
   // Everything sits in its own area, so that only lines cross from one to another.
@@ -486,6 +487,19 @@ ${lines.map((l) => `  - ${l}`).join("\n")}
       }
     }
   });
+  it("keeps small boxes and the names of radials inside, also at the left edge", () => {
+    const beam = updateBlock(design(DESIGNS.find((d) => d.id === "gamma-yagi")!, ["2m"]), "driven", { mount: { on: "boom", at: "0 m" } });
+    for (const part of ["resistor", "coil", "trap"] as const) for (const at of ["end1", "10%"]) for (const w of [360, 660]) { const { project, id } = addPart(beam, part, { target: { on: "driven", at } }), s = scene(project, { w, h: 660 }); sound(project, s); expect(s.boxes.some((b) => b.block === id), part).toBe(true); }
+    // Two stubs at the radials leave no free place for their name.
+    let p = updateBlock(design(DESIGNS.find((d) => d.id === "vertical")!, ["2m"]), "radials", { count: "116" });
+    for (const part of ["hairpin", "stub"] as const) p = addPart(p, part).project;
+    p = addPart(connect(p, "radio.antenna.pin", "stub2.across.shield"), "stub").project;
+    for (const w of [480, 680, 760]) sound(p, scene(p, { w, h: 500 }));
+    // A stub hangs to the left of the first box.
+    let q = addPart(design(DESIGNS.find((d) => d.id === "remote-tuner")!, ["20m"]), "transformer").project; for (const [a, b] of [["wire.near", "radio.antenna.shield"], ["coax.radio.pin", "wire.far"]]) q = connect(q, a, b);
+    q = connect(addPart(q, "stub").project, "stub.across.pin", "tuner.antenna.pin"); for (const w of [480, 680]) sound(q, scene(q, { w, h: 500 }));
+  });
+
   it("writes what a coil reads where no name of a terminal is", () => {
     const p = parseProject(`
 format: 2

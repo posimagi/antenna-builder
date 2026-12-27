@@ -113,6 +113,20 @@ describe("NEC-2", () => {
     for (const to of ["tower at 9 m, bonded", "tower at top, bonded"]) expect(says(tower(to))).toContain("as at Wire and Tower. SWR and gain can both be far off.");
   });
 
+  it("says so where a metal mast carries current into the soil, and only there", async () => {
+    // For these end-fed wires, NEC-2 is 0.13 to 0.26 away from NEC-5 in reflection with a metal mast on soil. Lifted by 5 cm, on salt water, or under a balanced antenna, both agree.
+    const says = async (id: string, block: string, set: Record<string, unknown>, soil = "average") => {
+      const p = design(DESIGNS.find((d) => d.id === id)!, ["20m"]), sim = new Simulator(engine); let last: Update | undefined;
+      await sim.solve({ project: { ...updateBlock(p, block, set), site: { ...p.site, soil } }, band: "20m", quality: "fine" }, (u) => { last = u; }, never);
+      return last!.issues.filter((i) => i.code === "engine-soil-current").map((i) => i.message);
+    };
+    const warning = ["NEC-2 isn't exact where current flows from a metal mast into the soil. With Near support, SWR and gain can both be far off."];
+    expect(await says("efhw", "near", { metal: true, height: "5 m" })).toEqual(warning); expect(await says("efhw", "near", { metal: true, height: "5 m" }, "very-poor")).toEqual(warning);
+    expect(await says("efhw", "near", { height: "5 m" })).toEqual([]); expect(await says("efhw", "near", { metal: true, height: "5 m" }, "salt-water")).toEqual([]);
+    expect(await says("efhw", "near", { metal: true, height: "4.95 m", mount: { on: "ground", offset: ["0 m", "0 m", "5 cm"] } })).toEqual([]);
+    for (const [id, mast] of [["dipole", "mast"], ["yagi", "mast"], ["doublet", "mast"], ["delta", "apex"]]) expect(await says(id, mast, { metal: true, height: "5 m" }), id).toEqual([]);
+  });
+
   it("calculates right after a job was canceled, even if its answer was already on the way", async () => {
     const { m } = prepare(starter("dipole"), "20m"), all = Array.from({ length: 21 }, (_, i) => 14 + i * 0.0175);
     for (let k = 0; k < 20; k++) {

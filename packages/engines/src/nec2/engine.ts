@@ -5,8 +5,8 @@ import { readFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Worker } from "node:worker_threads";
-import { type Compiled, dist, type Ground, type Issue, liftFor, LIGHT, type Mesh, type MeshRules, type Piece, type Strand, type UnitSystem, type Vec3 } from "@app/core";
-import { Cancelled, type Engine, EngineError, type EngineInfo, EngineLost, type FrequencyResult, type Job, type RunStats } from "../types.ts";
+import { type Compiled, dist, type Ground, type Issue, liftFor, LIGHT, type Mesh, type MeshRules, type Piece, soilWavelength, type Strand, type UnitSystem, type Vec3 } from "@app/core";
+import { Cancelled, type Currents, type Engine, EngineError, type EngineInfo, EngineLost, type FrequencyResult, type Job, type RunStats } from "../types.ts";
 import { type Nec2Point, plan, writeNec2 } from "./deck.ts";
 import { NEC2_FILES, NEC2_VERSION } from "./files.ts";
 import { parseNec2 } from "./parse.ts";
@@ -90,6 +90,21 @@ export class Nec2Engine implements Engine {
     else if (worst?.ratio >= 1.2) say("info", "tapered", `NEC-2 isn't exact for tubing of several diameters, as in ${name(worst.a)}. The resonant frequency may be slightly off.`, worst.a);
     if (m.segments > 1200) say("info", "slow", `This is a big model (${m.segments.toLocaleString("en-US")} segments), so results take longer.`);
     return out;
+  }
+
+  /**
+   * NEC-2 leaves something out where current flows from a conductor into real soil, and the lower the soil's refractive index, the more that matters. In 112 cases
+   * with a metal mast, it was up to 0.26 away from NEC-5 in reflection and 2.7 dB in gain where the share divided by the index was 0.033 or more, and close to it at 0.019 or less.
+   */
+  doubts(c: Compiled, { ends, amps, blocks }: Currents, ground: Ground, mhz: number): Issue[] {
+    if (ground.kind !== "real") return [];
+    let most = 0, foot = 0, block = "";
+    for (let k = 0; k < amps.length; k++) {
+      most = Math.max(most, amps[k]);
+      if (Math.min(ends[k * 6 + 2], ends[k * 6 + 5]) < 1e-6 && amps[k] > foot) { foot = amps[k]; block = blocks[k]; }
+    }
+    if (!(foot / most > 0.025 * (LIGHT / mhz / soilWavelength(ground, mhz)))) return [];
+    return [{ level: "warn", code: "engine-soil-current", message: `NEC-2 isn't exact where current flows from a metal mast into the soil. With ${c.names[block] ?? block}, SWR and gain can both be far off.`, block, fixes: [] }];
   }
 
   describe(job: Job) { return writeNec2(job.mesh, plan(job.mesh), job.frequencies.map((f) => ({ f, pattern: job.patterns.includes(f) ? "full" as const : false as const }))); }

@@ -173,7 +173,7 @@ export abstract class ProgramEngine implements Engine {
       if (signal.aborted) { reject(new Cancelled()); return; }
       const child = spawn(this.path, [...this.first, "in.nec", "out.txt"], { cwd, stdio: [this.typed === null ? "ignore" : "pipe", "pipe", "pipe"], windowsHide: true });
       let said = "", why: Error | null = null;
-      const stop = (e: Error) => { why ??= e; child.kill(); };
+      const stop = (e: Error) => { why ??= e; child.kill("SIGKILL"); }; // a script that starts the engine could ignore anything else
       const cancel = () => stop(new Cancelled());
       const timer = setTimeout(() => stop(new EngineBusy(`The engine was still busy after ${Math.round(timeout / 1000)} seconds, so it was stopped.`)), timeout);
       signal.addEventListener("abort", cancel, { once: true });
@@ -183,6 +183,7 @@ export abstract class ProgramEngine implements Engine {
       child.stdout!.on("data", (d: Buffer) => { if (said.length < 1e5) said += d.toString("latin1"); });
       child.stderr!.on("data", (d: Buffer) => { if (said.length < 1e5) said += d.toString("latin1"); });
       child.on("error", (e) => { done(); reject(why ?? new EngineLost("The engine couldn't be started.", e.message)); });
+      child.on("exit", () => { if (why) { done(); reject(why); } }); // what a script started can keep the output open long after that
       child.on("close", () => { done(); if (why) reject(why); else resolve(said); }); // NEC-5's exit code is always 0, and nothing is known about others
     });
   }

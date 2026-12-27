@@ -1,7 +1,7 @@
 // Project in, answers out. Keeps what the engine already worked out, so that only changes to conductors cost a run.
 
 import { compile, type Compiled, dist, format, type Instead, type Issue, mesh, type Mesh, type Project, type Quality, toInput, type UnitSystem, updateBlock, type Vec3, withDetail } from "@app/core";
-import { Cancelled, type Engine, type FrequencyResult, ohmsPerMeter } from "@app/engines";
+import { Cancelled, type Currents, type Engine, type FrequencyResult, ohmsPerMeter } from "@app/engines";
 import { bandOf, designMHz, groundOf, middleOf, sweepOf } from "@app/parts";
 import { type FeedSolution, type PartReading, reflection, solveFeed } from "./circuit.ts";
 import type { Cx } from "./complex.ts";
@@ -32,7 +32,7 @@ export interface Focus {
   power: number;
   parts: Record<string, PartReading>;
   /** Straight bits of conductor with the current in each: six coordinates, and amps RMS. */
-  currents: { ends: Float32Array; amps: Float32Array; blocks: string[] } | null;
+  currents: Currents | null;
 }
 export interface Answer {
   band: string;
@@ -149,7 +149,9 @@ export class Simulator {
     const t0 = performance.now();
     const say = (done: boolean) => {
       const answer = assemble(c, m, known, wanted, focus, q, done ? (performance.now() - t0) / 1000 : 0);
-      emit({ issues: done && !answer.focus ? [NO_ANSWER, ...issues] : done && starved(answer.focus!) ? [NO_POWER, ...issues] : issues, answer, done });
+      const first = !done ? [] : !answer.focus ? [NO_ANSWER] : starved(answer.focus) ? [NO_POWER] : [];
+      const doubts = (done && answer.focus?.currents && this.engine.doubts?.(c, answer.focus.currents, m.ground, focus)) || [];
+      emit({ issues: [...first, ...issues, ...doubts], answer, done });
     };
     if (wanted.every(have)) { say(true); return; }
     if (known.size) say(false); else emit({ issues, answer: null, done: false }); // what there is to say about the antenna doesn't wait for the engine
