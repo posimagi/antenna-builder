@@ -196,6 +196,14 @@ describe("NEC-2", () => {
     for (const p of [dipole, metal, addPart(dipole, "resistor").project]) expect(await rate(p, "20m")).toMatchObject({ stable: true });
   });
 
+  it("doesn't blame the feed system when NEC-2 has power coming out of the antenna", async () => {
+    // A rod that nearly touches a thick boom. The coax then gets power from both ends, and half the detail can't be solved at all.
+    const all: Update[] = [], sim = new Simulator(engine), yagi = design(DESIGNS.find((d) => d.id === "gamma-yagi")!, ["70cm"]), p = { ...yagi, blocks: yagi.blocks.map((b) => (b.type === "boom" ? { ...b, diameter: "45 mm" } : b)) };
+    await sim.solve({ project: p, band: "70cm", quality: "fine" }, (u) => all.push(u), never);
+    expect(all.at(-1)!.answer!.focus).not.toBeNull(); expect(all.at(-1)!.issues.map((i) => i.code)).toEqual(["engine-rod"]);
+    expect(await sim.stability(p, "70cm", undefined, never)).toMatchObject({ stable: false, reason: expect.stringContaining("which is impossible") });
+  });
+
   it("says so when the engine can't solve a model", async () => {
     const { m } = prepare(starter("dipole"), "20m"), bad = { ...m, wires: m.wires.map((w) => ({ ...w, radius: 0 })) };
     await expect(engine.run({ mesh: bad, frequencies: [14.1], patterns: [] }, () => {}, never)).rejects.toBeInstanceOf(EngineError);

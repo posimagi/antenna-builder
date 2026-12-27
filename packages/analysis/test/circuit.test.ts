@@ -83,6 +83,10 @@ describe("stability", () => {
   it("doesn't believe in free power", () => {
     expect(judge(outcome(1.5, 0.2, 7, 1.2), outcome(1.5, 0.2, 7, 1.2))).toMatchObject({ stable: false, reason: expect.stringContaining("20% more power") });
   });
+  it("says so when power comes out of the antenna", () => {
+    const back = outcome(12, 0.85, 19, Infinity);
+    expect(judge(back, back)).toMatchObject({ stable: false, reason: expect.stringContaining("which is impossible") });
+  });
   it("says how far off the gain is if the power doesn't add up without soil", () => {
     const same = outcome(1.5, 0.2, 7), said = (sum: number) => judge(same, same, false, sum);
     expect(said(1.15)).toEqual({ stable: false, reason: "The calculation shows 15% more power leaving the antenna than reaching it, so the gain is about 0.6 dB too high." });

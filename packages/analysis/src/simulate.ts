@@ -49,7 +49,8 @@ export interface Update { issues: Issue[]; answer: Answer | null; done: boolean 
 const NO_ANSWER: Issue = { level: "error", code: "engine-no-answer", message: "Unsolvable. Check for a short or an open circuit.", fixes: [] };
 /** Lines that lead nowhere, far too much cable, or an antenna far too short. Without this, the only sign would be a radiated share of 0%. */
 const NO_POWER: Issue = { level: "warn", code: "engine-no-power", message: "Almost no power reaches the antenna. It is lost in the feed system.", fixes: [] };
-const starved = (f: NonNullable<Answer["focus"]>) => f.losses.reduce((sum, l) => sum + (l.kind === "part" ? l.watts : 0), 0) > 0.999 * f.power;
+/** More lost there than the radio gives means that power comes out of the antenna. The stability check says so. */
+const starved = (f: NonNullable<Answer["focus"]>) => { const lost = f.losses.reduce((sum, l) => sum + (l.kind === "part" ? l.watts : 0), 0) / f.power; return lost > 0.999 && lost < 1.001; };
 
 type Known = Map<number, FrequencyResult>;
 /** Never trades a better pattern for a worse one, or for none. */
@@ -75,6 +76,7 @@ export function judge(fine: Outcome, half: Outcome, own = false, sum = 1): Stabi
   // Half the detail changes the reflection by about 2.4 times the real error of the answer shown (1.5 to 9.7 times).
   const off = 10 * Math.log10(Math.max(sum, 1e-3)), adds = Math.abs(off) < 0.4, stable = match < 0.1 && gain < 0.4 && fine.surplus < 1.03 && adds;
   const show = (s: number) => (s < 10 ? s.toFixed(2) : "over 10");
+  if (fine.surplus === Infinity) return { stable, reason: "The calculation shows power coming out of the antenna into the feed system, which is impossible. Check for parts that are very close together or very thick." };
   if (fine.surplus >= 1.03) return { stable, reason: `The calculation shows ${Math.round((fine.surplus - 1) * 100)}% more power leaving the antenna than reaching it. Check for parts that are very close together or very thick${own ? ", or that have too few segments" : ""}.` };
   if (!adds) return { stable, reason: off > 0 ? `The calculation shows ${Math.round((sum - 1) * 100)}% more power leaving the antenna than reaching it, so the gain is about ${off.toFixed(1)} dB too high.` : `The calculation loses ${Math.round((1 - sum) * 100)}% of the power that reaches the antenna, so the gain is about ${(-off).toFixed(1)} dB too low.` };
   const same = match < 0.02 && show(fine.swr) === show(half.swr) && gain < 0.05;
@@ -261,7 +263,8 @@ export class Simulator {
       return { swr: s.swr, gamma: reflection(s.z, z0), figures: fig, surplus: balance(c, s, fig) };
     };
     const fine = await at(project, "fine"), half = fine && await at(usual, "coarse");
-    return fine && half ? judge(fine, half, own, this.engine.leaks ? await this.sum(project, band, focusPoint(band, focus), signal) : 1) : null;
+    if (fine && !half && fine.surplus < 1.03) return { stable: false, reason: `Calculating with half the ${own ? "usual " : ""}detail gives no result.` };
+    return fine ? judge(fine, half ?? fine, own, this.engine.leaks ? await this.sum(project, band, focusPoint(band, focus), signal) : 1) : null;
   }
 
   /** What comes out of the antenna for each watt that goes in, with the same segments but without soil, or over perfect ground if something stands on it. */
@@ -322,9 +325,10 @@ function powerOf(c: Compiled, s: FeedSolution, f: PatternFigures, wire: number |
   return { figures: { ...f, radiated: sky / s.powerIn }, losses: [...losses.filter((l) => l.watts > s.powerIn * 5e-4), { kind: "radiated", block: null, label: "Radiated", watts: sky }] };
 }
 
-/** Power that leaves the antenna, or is lost in its coils and in its wire, for each watt that reaches it. */
+/** Power that leaves the antenna, or is lost in its coils and in its wire, for each watt that reaches it. Infinite if it gives off power without getting any. */
 export function balance(c: Compiled, s: FeedSolution, f: PatternFigures, wire = 0): number {
   const loads = Object.entries(s.parts).reduce((t, [block, r]) => t + (c.outward.includes(block) ? 0 : r.lost), 0), into = s.powerAntenna + loads;
+  if (into < -1e-3 * s.powerIn) return Infinity;
   return into > 1e-6 * s.powerIn ? (f.radiated * s.powerIn + wire + loads) / into : 1;
 }
 
