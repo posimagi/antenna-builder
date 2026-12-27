@@ -48,9 +48,9 @@ function AllBands() {
     <><p className="about" id="bands-about">Frequencies in MHz. Gain, angle, and radiated power are for the middle of each band.</p><table className="all-bands" aria-label="All bands" aria-describedby="bands-about">
       <thead><tr><th>Band</th><th>Lowest SWR</th><th>Gain</th><th>Angle</th><th>Radiated</th></tr></thead>
       <tbody>{bands.map((id) => {
-        const a = answers[id], sum = a && summarize(a.points), g = a?.focus?.figures;
+        const a = answers[id], sum = a?.whole ? summarize(a.points) : null, g = a?.focus?.figures;
         return <tr key={id} className={id === now ? "on" : ""}><td><button className="link" onClick={() => setBand(id)}>{bandOf(id).label}</button></td>
-          {sum && g ? <><td>{swrText(sum.best.swr)} at {mhz(sum.best.f)}<small>{sum.usable ? `under 2:1 from ${rangeOf(a.points, sum.best.f, sum.usable)}` : "never under 2:1"}</small></td><td>{db(g.gain, " dBi")}<small title={ABOUT[reach(g)]}>{REACH[reach(g)].label} {db(g[reach(g)])}</small></td><td>{angle(g.elevation)}°</td><td>{Math.round(g.radiated * 100)}%</td></>
+          {a && g ? <><td>{!sum ? <span className="muted">Calculating…</span> : <>{swrText(sum.best.swr)} at {mhz(sum.best.f)}<small>{sum.usable ? `under 2:1 from ${rangeOf(a.points, sum.best.f, sum.usable)}` : "never under 2:1"}</small></>}</td><td>{db(g.gain, " dBi")}<small title={ABOUT[reach(g)]}>{REACH[reach(g)].label} {db(g[reach(g)])}</small></td><td>{angle(g.elevation)}°</td><td>{Math.round(g.radiated * 100)}%</td></>
             : unfit[id] ? <td colSpan={4} className="muted" title={unfit[id].why}>{unfit[id].word[0].toUpperCase() + unfit[id].word.slice(1)}</td> : <td colSpan={4} className="muted">Calculating…</td>}</tr>;
       })}</tbody></table></>
   );

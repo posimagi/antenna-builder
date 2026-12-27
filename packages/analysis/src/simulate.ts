@@ -39,6 +39,8 @@ export interface Answer {
   quality: Quality;
   points: SweepPoint[];
   expected: number;
+  /** Every frequency has been calculated. Until then, nobody knows the lowest SWR of the band, or where it is under 2:1. */
+  whole: boolean;
   z0: number;
   focus: Focus | null;
   segments: number;
@@ -152,7 +154,7 @@ export class Simulator {
     const have = (f: number) => (f === focus ? enough(known.get(f)) : known.has(f));
     const t0 = performance.now();
     const say = (done: boolean) => {
-      const answer = assemble(c, m, known, wanted, focus, q, done ? (performance.now() - t0) / 1000 : 0);
+      const answer = assemble(c, m, known, wanted, focus, q, done, done ? (performance.now() - t0) / 1000 : 0);
       const first = !done ? [] : !answer.focus ? [NO_ANSWER] : starved(answer.focus) ? [NO_POWER] : [];
       const doubts = (done && answer.focus?.currents && this.engine.doubts?.(c, answer.focus.currents, m.ground, focus)) || [];
       emit({ issues: [...first, ...issues, ...doubts], answer, done });
@@ -288,7 +290,7 @@ export class Simulator {
 
 export { Cancelled };
 
-function assemble(c: Compiled, m: Mesh, known: Known, wanted: number[], focus: number, q: SolveRequest, engineSeconds: number): Answer {
+function assemble(c: Compiled, m: Mesh, known: Known, wanted: number[], focus: number, q: SolveRequest, whole: boolean, engineSeconds: number): Answer {
   const points: SweepPoint[] = [], source = c.parts.find((p) => p.kind === "source");
   let at: { s: FeedSolution; r: FrequencyResult } | null = null;
   for (const f of wanted) {
@@ -299,7 +301,7 @@ function assemble(c: Compiled, m: Mesh, known: Known, wanted: number[], focus: n
   }
   const pattern = at && combine(at.r, at.s.ports, at.s.powerIn), currents = at && currentsOf(m, at.r, at.s.ports, focus);
   return {
-    band: q.band, quality: q.quality, points, expected: wanted.length, z0: source?.z0 ?? 50, segments: m.segments, engineSeconds,
+    band: q.band, quality: q.quality, points, expected: wanted.length, whole, z0: source?.z0 ?? 50, segments: m.segments, engineSeconds,
     focus: at && pattern ? {
       f: focus, z: at.s.z, swr: at.s.swr, pattern, parts: at.s.parts, power: at.s.powerIn,
       ...powerOf(c, at.s, figures(pattern), currents?.lost ?? null, m.ground.kind === "real"),

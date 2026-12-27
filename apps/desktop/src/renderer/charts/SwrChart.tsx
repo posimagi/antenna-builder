@@ -3,6 +3,7 @@ import type { Answer, SweepPoint } from "@app/analysis";
 import { bandOf, mhz } from "@app/parts";
 import { swrText } from "../diagram/Diagram.tsx";
 import { bandTicks, rangeOf, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
+import { useWhole } from "./useWhole.ts";
 
 const W = 420, TALL = 218, L = 34, R = 12, T = 14, B = 30;
 
@@ -12,14 +13,14 @@ const closestTo = (points: SweepPoint[], f: number) => points.reduce((b, p) => (
 
 /** The SWR across a band as a chart, or as a table in its place. */
 export function Swr({ table, onTable, ...shown }: Shown & { table: boolean; onTable: (on: boolean) => void }) {
-  const { answer } = shown, band = bandOf(answer.band), s = summarize(answer.points), all = !!s?.usable && s.usable[0] <= band.from + 1e-6 && s.usable[1] >= band.to - 1e-6;
+  const { answer } = shown, band = bandOf(answer.band), { whole } = useWhole(answer), s = whole && summarize(whole.points), all = !!s?.usable && s.usable[0] <= band.from + 1e-6 && s.usable[1] >= band.to - 1e-6;
   /** With a tuner, every frequency has the same SWR, and none of them is the lowest. */
-  const same = all && answer.points.every((p) => swrText(p.swr) === swrText(s.best.swr));
+  const same = all && whole!.points.every((p) => swrText(p.swr) === swrText(s.best.swr));
   return (
     <figure className="chart">
       <figcaption><span>
-        {s && answer.points.length > 1 && (same ? <>SWR {swrText(s.best.swr)} across the whole band.</> : s.usable
-          ? <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz. Under 2:1 from {rangeOf(answer.points, s.best.f, s.usable)}{all ? ", the whole band." : "."}</>
+        {s && (same ? <>SWR {swrText(s.best.swr)} across the whole band.</> : s.usable
+          ? <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz. Under 2:1 from {rangeOf(whole!.points, s.best.f, s.usable)}{all ? ", the whole band." : "."}</>
           : <>Lowest {swrText(s.best.swr)} at {mhz(s.best.f)} MHz, so nowhere under 2:1 in this band.</>)}{!table && untunedOf(answer).length > 0 && " The dashed line is the SWR on the antenna side of the tuner."}
       </span><button className="swap" onClick={() => onTable(!table)}>{table ? "SWR chart" : "SWR table"}</button></figcaption>
       {table ? <SwrTable {...shown} /> : <SwrChart {...shown} />}

@@ -184,8 +184,11 @@ describe("feedpoints", () => {
     let p = starter("dipole");
     p = { ...p, blocks: [...p.blocks, { id: "t", type: "load", kind: "trap", mount: { on: "driven", at: "2 m" } }, { id: "c", type: "choke", mount: { on: "coax", at: "1 m" } }] };
     expect(run(p).ports).toHaveLength(2);
-    expect(codes(run(p))).toContain("idle-choke");
+    const idle = (q: Project) => run(q).issues.find((i) => i.code === "idle-choke")!.fixes.map((f) => f.label);
+    expect(idle(p)).toEqual(["Include the outside of the coax"]);
+    const low = starter("vertical"); expect(idle({ ...low, blocks: [...low.blocks, { id: "c", type: "choke", mount: { on: "coax", at: "1 m" } }] })).toEqual([]); // from the ground, there is no way down for the coax
     p = updateBlock(p, "coax", { outside: "include" });
+    expect(codes(run(updateBlock(starter("dipole"), "coax", { outside: "include", length: "0 m" })))).toEqual([]); // too short to hang down, though the feedpoint is high up
     const c = run(p);
     expect(c.strands.filter((s) => s.block === "coax")).toHaveLength(2);
     expect(c.ports).toHaveLength(4); // feedpoint, isolated shield, trap, choke
@@ -415,6 +418,12 @@ describe("continuing a conductor", () => {
     const i = c.issues.find((x) => x.code === "not-joined")!;
     expect(i.block).toBe(id); expect(c.ports).toHaveLength(2); // kept apart by an open port
     expect(run(i.fixes[0].apply(cut)).ports).toHaveLength(1);
+  });
+  it("doesn't offer to connect the two sides of a feedpoint", () => {
+    const p = starter("inverted-l"), at = p.blocks.find((b) => b.id === "top")!.from!, low = updateBlock(p, "top", { from: { ...at, at: "base" } }), c = run(low); // the top wire starts at the base now, beside the hub of the radials
+    expect(codes(c)).not.toContain("not-joined"); expect(c.ports).not.toHaveLength(0);
+    const apart = run(updateBlock(p, "top", { from: { on: at.on, at: "base" } })).issues.filter((i) => i.code === "not-joined"); // not connected to the vertical either, which is worth saying
+    expect(apart).toHaveLength(1); expect(apart[0].message).toBe("Top wire is tied to Vertical, but the two aren't connected.");
   });
   it("goes by the highest band for what is too close, whatever the order of the bands", () => {
     const p = (bands: string[]) => parseProject(`format: 2

@@ -980,7 +980,8 @@ class Compiler {
     if (at) this.places[b.id] = at;
     const chokes = this.p.blocks.filter((x) => x.type === "choke" && x.mount?.on === b.id);
     for (const c of chokes) this.along[c.id] = this.placeOn(c.mount!.at ?? "0.3 m", rail([[0, 0, 0], [this.val(b, "length"), 0, 0]], UP), c, "mount");
-    const [pin, shield] = this.side(b, "antenna");
+    const [pin, shield] = this.side(b, "antenna"), floor = this.o.ground.kind === "free" ? -Infinity : COAX.shield + COAX.jacket; // its jacket keeps it off the soil
+    const length = this.val(b, "length"), drop = at ? Math.min(length, at[2] - floor) : 0, hangs = drop >= 0.1;
     if (propText(b, "outside") !== "include" || isBalanced(b)) {
       // Something between the coax and the antenna feeds a conductor with one side, and its return is on this shield, where nothing else is.
       const node = this.find(shield), returns = this.p.blocks.some((x) => {
@@ -993,15 +994,13 @@ class Compiler {
       }
       for (const c of chokes) {
         this.issue("info", "idle-choke", isBalanced(b) ? `${this.name(c.id)} does nothing on ${this.name(b.id)}. It works on the outside of a coax.` : `${this.name(c.id)} has no effect while the outside of the coax is ignored.`,
-          { block: c.id, fixes: isBalanced(b) ? [] : [includeShieldFix(b.id)] });
+          { block: c.id, fixes: isBalanced(b) || !hangs ? [] : [includeShieldFix(b.id)] });
       }
       return;
     }
     if (!at) return;
-    const floor = this.o.ground.kind === "free" ? -Infinity : COAX.shield + COAX.jacket; // its jacket keeps it off the soil
-    const length = this.val(b, "length"), drop = Math.min(length, at[2] - floor);
-    if (drop < 0.1) {
-      this.issue("info", "no-drop", `The outside of ${this.name(b.id)} isn't included, because the feedpoint is at ground level.`, { block: b.id });
+    if (!hangs) {
+      if (at[2] - floor < 0.1) this.issue("info", "no-drop", `The outside of ${this.name(b.id)} isn't included, because the feedpoint is at ground level.`, { block: b.id });
       return;
     }
     if (length > drop + 0.5) this.issue("info", "coax-rest", `${this.name(b.id)} drops ${this.show(drop)} straight down. The other ${this.show(length - drop)} counts for loss, but not as a wire.`, { block: b.id });
@@ -1089,7 +1088,7 @@ class Compiler {
       const unused = (n: string) => ["radials", "counterpoise"].includes(type(n)!) && !this.hasLine(n); // these say themselves that nothing is connected to them
       const loose = here.filter((x) => isEnd(x.node) && !this.terminal(x.node)!.spec.required && !this.hasLine(x.node) && !unused(x.node)), free = loose.find((x) => type(x.node) === "wire") ?? loose[0];
       const met = (x: (typeof here)[number]) => here.some((y) => y !== free && y.root === free?.root && y.node.split(".")[0] === x.node.split(".")[0]); // connected at the other end of a loop, say
-      const other = free && here.find((x) => x.root !== free.root && !met(x) && !unused(x.node) && (/\.joint\d+$/.test(x.node) || isEnd(x.node)));
+      const other = free && here.find((x) => x.root !== free.root && !met(x) && !unused(x.node) && !this.across(free.root, x.root) && (/\.joint\d+$/.test(x.node) || isEnd(x.node)));
       if (free && other) {
         const [mine, its] = [free, other].map((x) => x.node.split(".")[0]);
         const tie = [...this.ties.values()].find((t) => dist(t.at, e.at) < 3 * this.slot && ((t.block === mine && t.on === its) || (t.block === its && t.on === mine)));
@@ -1224,6 +1223,11 @@ class Compiler {
       const both = plugOf(b, this.p, id);
       return both ? [{ b, both, at: TWO_SIDED.includes(b.type) ? ` at its ${label.toLowerCase()}` : "" }] : [];
     })));
+  }
+
+  /** Whether two nodes are the two sides of one feedpoint or connector. Joining them would short it. */
+  private across(a: string, b: string): boolean {
+    return this.connectors().some(({ both }) => { const [x, y] = both.map((t) => this.find(t)); return (x === a && y === b) || (x === b && y === a); });
   }
 
   /** Connections that short something, go past a part, or go through it the wrong way. All of them can be calculated, but nobody wants them. */

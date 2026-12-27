@@ -11,7 +11,7 @@ const port = { postMessage: (m: ToSolver) => { sent.push(m); }, onmessage: null 
 const say = (m: FromSolver) => port.onmessage!({ data: m });
 const solves = (ch: "main" | "back") => sent.filter((m): m is Solve => m.t === "solve" && m.ch === ch);
 const last = (ch: "main" | "back") => solves(ch)[solves(ch).length - 1];
-const answer = (band: string) => ({ band, quality: "fine", points: [], expected: 21, z0: 50, focus: { f: 7.15, figures: { bearing: 0 } }, segments: 1, engineSeconds: 0 }) as never;
+const answer = (band: string) => ({ band, quality: "fine", points: [], expected: 21, whole: true, z0: 50, focus: { f: 7.15, figures: { bearing: 0 } }, segments: 1, engineSeconds: 0 }) as never;
 const there = (path: string, ok = true): FromSolver => ({ t: "engine", path, info: { id: "nec5", name: "NEC-5", path, version: "x13", ok, rules, notes: [] } });
 const finish = (m: Solve) => say({ t: "update", ch: m.ch, id: m.id, issues: [], answer: answer(m.q.band), done: true });
 

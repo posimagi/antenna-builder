@@ -1,10 +1,12 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
+import type { Answer } from "@app/analysis";
 import { type Project, SOIL_LIMITS, UNTITLED } from "@app/core";
 import { bandMenu, bandOf, groundOf, mhz, SOILS } from "@app/parts";
 import { beginGesture, edit, endGesture, isUnsaved, setBand, useApp } from "../store.ts";
 import { swrText } from "../diagram/Diagram.tsx";
 import { APP_NAME } from "../../shared/name.ts";
 import { percent, summarize } from "../charts/scale.ts";
+import { useWhole } from "../charts/useWhole.ts";
 import { shown } from "../commands.ts";
 import { Engines } from "./Engines.tsx";
 import { MenuBar } from "./MenuBar.tsx";
@@ -36,11 +38,10 @@ function ListButton({ id, name, about, choose, children, list: items }: { id: st
   </>;
 }
 
-/** Shows only what takes longer than a moment. */
-function Late({ children }: { children: ReactNode }) {
-  const [late, setLate] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setLate(true), 1000); return () => clearTimeout(t); }, []);
-  return late && children;
+/** The lowest SWR of a band, once all of it is calculated. */
+function Lowest({ answer, solving }: { answer: Answer | undefined; solving: boolean }) {
+  const { whole, late } = useWhole(answer, solving), best = whole && summarize(whole.points);
+  return best ? <small>lowest SWR {swrText(best.best.swr)}</small> : late && <small>calculating…</small>;
 }
 
 function Bands() {
@@ -53,8 +54,7 @@ function Bands() {
     })}>Bands</ListButton>
     <div className="bands" role="group" aria-label="Bands">
       {bands.map((id) => {
-        const best = answers[id] && summarize(answers[id].points);
-        return <span key={id} className={`band ${id === band ? "on" : ""}`}><button aria-pressed={id === band} title={unfit[id]?.why} onClick={() => setBand(id)}>{bandOf(id).label}{unfit[id] ? <small>{unfit[id].word}</small> : best ? <small>lowest SWR {swrText(best.best.swr)}</small> : solving && <Late><small>calculating…</small></Late>}</button>
+        return <span key={id} className={`band ${id === band ? "on" : ""}`}><button aria-pressed={id === band} title={unfit[id]?.why} onClick={() => setBand(id)}>{bandOf(id).label}{unfit[id] ? <small>{unfit[id].word}</small> : <Lowest answer={answers[id]} solving={solving} />}</button>
           {bands.length > 1 && <button className="x" aria-label={`Remove ${bandOf(id).label}`} title="Remove band" onClick={() => drop(id)}>×</button>}</span>;
       })}
     </div>
