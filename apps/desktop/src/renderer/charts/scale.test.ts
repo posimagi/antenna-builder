@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { edgeOf, logRadius, mhz, powerTable, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
+import { BANDS } from "@app/parts";
+import { bandTicks, edgeOf, logRadius, mhz, powerTable, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
 
 describe("the power table", () => {
   const lost = (watts: number[], sky: number) => [...watts.map((w, i) => ({ kind: "part" as const, block: `p${i}`, label: `Part ${i}`, watts: w })), { kind: "radiated" as const, block: null, label: "Radiated", watts: sky }];
@@ -49,6 +50,15 @@ describe("chart arithmetic", () => {
 });
 
 describe("frequencies", () => {
+  it("are round numbers along every band, and they fit beside each other", () => {
+    const texts = (id: string) => { const b = BANDS.find((x) => x.id === id)!; return bandTicks(b.from, b.to).map((t) => t.text).join(" "); };
+    expect(texts("20m")).toBe("14.0 14.1 14.2 14.3"); expect(texts("40m")).toBe("7.00 7.05 7.10 7.15 7.20 7.25 7.30"); expect(texts("30m")).toBe("10.10 10.11 10.12 10.13 10.14 10.15");
+    expect(texts("2200m")).toBe("0.1360 0.1365 0.1370 0.1375"); expect(texts("2m")).toBe("144 145 146 147 148"); expect(texts("23cm")).toBe("1240 1250 1260 1270 1280 1290 1300");
+    for (const b of BANDS) {
+      const all = bandTicks(b.from, b.to); expect(all.length, b.id).toBeGreaterThanOrEqual(4); expect(all.length, b.id).toBeLessThanOrEqual(7);
+      for (const t of all) { expect(t.f).toBeGreaterThanOrEqual(b.from - 1e-9); expect(t.f).toBeLessThanOrEqual(b.to + 1e-9); expect(Number(t.text), b.id).toBeCloseTo(t.f, 9); }
+    }
+  });
   it("doesn't pretend to know the edges of a range too exactly", () => { expect([14.17283, 0.136789, 146.31149, 10457.283].map(edgeOf)).toEqual(["14.173", "0.13679", "146.311", "10457"]); });
   it("shows as many decimals as are needed", () => { expect([14.25, 5.3685, 144, 14.0751].map(mhz)).toEqual(["14.250", "5.3685", "144.000", "14.0751"]); });
   it("reads the SWR between points, and never beyond them", () => {

@@ -65,7 +65,7 @@ function DetailSettings() {
       <NumberInput label="Segments per half wavelength" value={detail?.segments ?? rules.density} min={10} max={200} put={(n) => put({ segments: Math.round(n) === rules.density ? undefined : Math.round(n) })} />
       {lengths("tips", "Segments at open ends")}{lengths("feeds", "Segments beside feedpoints")}
     </div>
-    <p className="help">The usual number is {rules.density}. Adding segments has diminishing returns.</p>
+    <p className="help">The usual number is {rules.density}{rules.loads && `, and up to ${rules.loads.density} for a conductor with a coil or a trap in it`}. Adding segments has diminishing returns.</p>
     <p className="help">{own ? `Parts with their own number of segments: ${own}.` : "A single part can have its own number of segments. Select it, and look for Segments among its settings."}</p>
     <div className="actions"><button className="primary" onClick={() => openDialog(null)}>Done</button><button disabled={!detail} onClick={() => put({ segments: undefined, tips: undefined, feeds: undefined })}>Use the usual settings</button></div>
   </Shell>;

@@ -32,7 +32,7 @@ const SMALL = 150; // segments
  * high, as on an end-fed wire, and do no harm elsewhere. With both, 30 per half wave is better than 80 equal ones
  * (research/scripts/rules_density.ts).
  */
-export const NEC5_RULES: MeshRules = { density: 30, tips: 1 / 32, feeds: 1 / 8, ends: 1 / 8, shortest: 1, reach: 1.5, joins: 1e-4 };
+export const NEC5_RULES: MeshRules = { density: 30, tips: 1 / 32, feeds: 1 / 8, ends: 1 / 8, loads: null, shortest: 1, reach: 1.5, joins: 1e-4 };
 
 export class Nec5Engine implements Engine {
   readonly id = "nec5";

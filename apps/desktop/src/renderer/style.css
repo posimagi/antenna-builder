@@ -244,3 +244,8 @@ input.soil{width:72px}
   .left{grid-template-rows:auto auto;align-content:start}.divider{display:none}
 }
 @media (max-width:620px){.app:not([class*=big-]){grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "blocks" "left" "view" "res" "checks"}}
+/* A contrast theme of Windows takes the colors out of backgrounds. What is selected, and what a color stands for, has to stay visible. */
+@media (forced-colors:active){
+  button[aria-pressed=true],.band.on,.band.on button,.hits [aria-selected=true] button,tr.on{forced-color-adjust:none;background:Highlight;border-color:Highlight;color:HighlightText}
+  .engine::before,.key i,.legend i,.amps i,.losses i{forced-color-adjust:none}
+}

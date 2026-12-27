@@ -9,7 +9,7 @@ const len = (b: Block) => evaluate(String(b.length), "length");
 
 describe("segments", () => {
   it("cover every conductor of every starter without gaps, whatever the rules", () => {
-    const base = { density: 30, tips: 1 / 32, feeds: 1 / 8, ends: 1 / 8, shortest: 1, reach: 1.5, joins: 1e-4 };
+    const base = { density: 30, tips: 1 / 32, feeds: 1 / 8, ends: 1 / 8, loads: null, shortest: 1, reach: 1.5, joins: 1e-4 };
     for (const s of STARTERS) for (const soil of ["average", "free-space", "perfect", "salt-water"]) for (const own of [undefined, "1", "7"]) for (const rules of [base, { ...base, tips: 1, feeds: 1, ends: 1, shortest: 8 }, { ...base, density: 200 }, { ...base, density: 10 }]) {
       const p = own ? s.project.blocks.reduce((q, b) => (["element", "wire", "radials"].includes(b.type) ? updateBlock(q, b.id, { segments: own }) : q), { ...s.project, site: { soil } }) : { ...s.project, site: { soil } };
       const c = look(p), ground = groundOf(p), where = `${s.id}, ${soil}, ${own}, ${JSON.stringify(rules)}`;

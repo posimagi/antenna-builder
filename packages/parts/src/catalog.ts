@@ -119,6 +119,12 @@ export const SWEEP_POINTS = 21;
 export const sweepOf = (b: Band) =>
   Array.from({ length: SWEEP_POINTS }, (_, i) => +(b.from + ((b.to - b.from) * i) / (SWEEP_POINTS - 1)).toPrecision(9));
 
+/** The band that is meant: 20 m, 20M, 20 meters, and a plain 20 are all 20m. */
+export function bandId(text: string): string | undefined {
+  const t = text.toLowerCase().replace(/\s+/g, "").replace(/met(?:er|re)s?$/, "m");
+  return [text, t, `${t}m`].find((x) => BANDS.some((b) => b.id === x));
+}
+
 /**
  * A file can name a cable, soil, or band that isn't in these lists, because it is newer or was edited by hand. Using something
  * else without a word would give a believable wrong answer, so each replacement comes with a note.
@@ -147,8 +153,6 @@ export function settle(p: Project): { project: Project; notes: string[] } {
     if (!soil) notes.push(`This file uses a soil called “${p.site.soil.replaceAll("-", " ")}”, which isn't known here. Average soil is used instead.`);
     next = { ...next, site: { soil: soil ?? "average" } };
   }
-  // 20 m, 20M, 20 meters, and a plain 20 are all the band 20m.
-  const bandId = (text: string) => { const t = text.toLowerCase().replace(/\s+/g, "").replace(/met(?:er|re)s?$/, "m"); return [text, t, `${t}m`].find((x) => BANDS.some((b) => b.id === x)); };
   const bands = [...new Set(p.bands.flatMap((x) => bandId(x) ?? []))];
   if (bands.some((x, i) => x !== p.bands[i])) next = { ...next, bands };
   if (!bands.length || p.bands.some((x) => !bandId(x))) {

@@ -650,7 +650,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     } else if (b.type === "gamma") {
       const host = b.mount && bar.get(b.mount.on), at = b.mount && spot(b.mount.on, c.along[b.id] ?? 0);
       if (!host || !at) continue;
-      const step = pointOf(host, (c.along[b.id] ?? 0) + host.length * 0.02), n = Math.hypot(step.x - at.x, step.y - at.y) || 1, u = { x: (step.x - at.x) / n, y: (step.y - at.y) / n };
+      const d = clamp(c.along[b.id] ?? 0, 0, host.length), last = d > host.length * 0.98, step = pointOf(host, d + host.length * (last ? -0.02 : 0.02)), n = (last ? -1 : 1) * (Math.hypot(step.x - at.x, step.y - at.y) || 1), u = { x: (step.x - at.x) / n, y: (step.y - at.y) / n };
       const beside = Math.sign(-u.y) || 1, off = host.near ? { x: -u.y * 26 * beside, y: u.x * 26 * beside } : Math.abs(u.y) > 0.5 ? { x: PAIR.gap - 4, y: 0 } : { x: 0, y: 18 }, total = host.pts.slice(1).reduce((s, q, i) => s + Math.hypot(q.x - host.pts[i].x, q.y - host.pts[i].y), 0);
       const long = clamp((v(b, "length") / (host.length || 1)) * total, host.near ? 34 : 60, total * 0.45), to = (k: number, side = 1): Pt => ({ x: at.x + u.x * k + off.x * side, y: at.y + u.y * k + off.y * side }), tee = kindOf(b) === "tee";
       // On an element at a slant, both terminals go to the right of its near half, side by side.

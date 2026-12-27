@@ -54,8 +54,13 @@ export function summarize(points: { f: number; swr: number }[], limit = 2): SwrS
 export const mhz = (f: number) => (f >= 1000 ? String(+f.toFixed(2)) : f < 1 ? f.toFixed(5).replace(/0$/, "") : f.toFixed(4).replace(/0$/, ""));
 /** The same for where the SWR crosses 2:1. That lies between two calculated points, so 1 kHz is as fine as it gets, or 1 MHz on microwaves. */
 export const edgeOf = (f: number) => mhz(f < 1 ? f : f >= 1000 ? Math.round(f) : Math.round(f * 1000) / 1000);
-/** Decimals for the ends of an axis that spans this many MHz. */
-export const axisDigits = (span: number) => (span < 0.005 ? 5 : span < 0.02 ? 4 : span < 2 ? 3 : span < 50 ? 1 : 0);
+/** Round frequencies along a band, as many as there is room for, with the decimals that their distance needs. */
+export function bandTicks(from: number, to: number, most = 7): { f: number; text: string }[] {
+  for (let e = Math.floor(Math.log10((to - from) / most)); ; e++) for (const k of [1, 2, 5]) {
+    const step = k * 10 ** e, first = Math.ceil(from / step - 1e-6), last = Math.floor(to / step + 1e-6);
+    if (last - first < most) return Array.from({ length: last - first + 1 }, (_, i) => ({ f: (first + i) * step, text: ((first + i) * step).toFixed(Math.max(0, -e)) }));
+  }
+}
 
 /** SWR at any frequency, from the points on either side of it. */
 export function swrAt(points: { f: number; swr: number }[], f: number): number {

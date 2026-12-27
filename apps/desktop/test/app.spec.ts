@@ -1094,6 +1094,9 @@ test("bands are ticked in a list, which has those of other countries with the gl
   await pick(page, "Config", "US");
   await expect(page.locator(".band.on")).toContainText("4 m"); // one that is in use stays
   await button.click(); await expect(box("4 m")).toBeChecked(); await page.keyboard.press("Escape");
+  // A contrast theme of Windows replaces all colors, and the band that is shown still looks different from the other one.
+  const fill = (name: string) => page.locator(".band", { hasText: name }).evaluate((e) => getComputedStyle(e).backgroundColor);
+  await page.emulateMedia({ forcedColors: "active" }); expect(await fill("4 m")).not.toBe(await fill("20 m")); await page.emulateMedia({ forcedColors: null });
   await page.locator(".band", { hasText: "20 m" }).getByRole("button").first().click();
   await pick(page, "Config", "Global");
   await page.locator('.bar[aria-label^="Dipole"] .grip').click();

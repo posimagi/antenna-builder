@@ -44,6 +44,8 @@ export interface Strand {
   insulation: string;
   /** How many segments the whole part gets, if the user has decided that. */
   segments?: number;
+  /** The part has a coil, a trap, or the like in it. */
+  loaded?: boolean;
   /** A ring of identical copies about a vertical axis (radials). */
   copies?: { count: number; center: Vec3 };
 }
@@ -209,7 +211,8 @@ class Compiler {
     this.liftSurfaceHubs();
     this.liftLooseEnds();
     this.settleEnds();
-    for (const s of this.strands) { const b = this.byId.get(s.block)!; if (propText(b, "segments")) s.segments = this.val(b, "segments"); }
+    const loaded = new Set(this.p.blocks.map((b) => (b.type === "load" && b.kind !== "linear" && this.places[b.id] ? b.mount?.on : undefined)));
+    for (const s of this.strands) { const b = this.byId.get(s.block)!; if (propText(b, "segments")) s.segments = this.val(b, "segments"); if (loaded.has(s.block)) s.loaded = true; }
     const ports = this.ports();
     const parts = this.circuit();
     this.checkTerminals(ports, parts);
@@ -714,8 +717,10 @@ class Compiler {
       if (c.d > length - this.slot && c.left !== c.right) { this.join(c.right, last); put(from, length, [start, c.left]); from = length; continue; }
       const joints = c.left === c.right || before?.left === before?.right;
       if (before && c.d - from < (joints ? radius : this.slot)) {
-        this.issue("error", "crowded", joints ? `Two things meet ${this.name(b.id)} closer together than it is thick. Put them at the same place, or further apart.`
-          : `Two things sit at the same place on ${this.name(b.id)}. Move them at least ${this.show(this.slot)} apart.`, { block: b.id });
+        const [one, two] = [before, c].flatMap((x) => { const id = x.left.split(".")[0]; return id === b.id ? [] : [id]; }), room = this.show(this.slot); // none for the feedpoint
+        if (joints) this.issue("error", "crowded", `Two things meet ${this.name(b.id)} closer together than it is thick. Put them at the same place, or further apart.`, { block: b.id });
+        else this.issue("error", "crowded", two ? `${this.name(one)} and ${this.name(two)} are at the same place on ${this.name(b.id)}. Move them at least ${room} apart.`
+          : `${this.name(one)} is at the feedpoint of ${this.name(b.id)}. Move it at least ${room} away.`, { block: two ?? one });
       }
       put(from, c.d, [start, c.left]);
       start = c.right; from = c.d; before = c;
@@ -1012,9 +1017,10 @@ class Compiler {
     cuts.sort((x, y) => x.d - y.d);
     const whole = path.slice(1).map((q, i) => ({ a: path[i], b: q, radius: COAX.shield }));
     let start = shield, from = 0;
-    for (const c of cuts) {
+    for (const [i, c] of cuts.entries()) {
       if (c.d < 0.02) { this.join(start, c.left); start = c.right; continue; }
-      if (c.d - from < 0.02) this.issue("error", "crowded", `Two chokes sit at the same place on ${this.name(b.id)}.`, { block: b.id });
+      const [one, two] = [cuts[i - 1], c].map((x) => x?.left.split(".")[0]);
+      if (c.d - from < 0.02) this.issue("error", "crowded", `${this.name(one)} and ${this.name(two)} are at the same place on ${this.name(b.id)}. Move them at least ${this.show(0.02)} apart.`, { block: two });
       this.strand(b, slice(whole, from, c.d), [start, c.left], "copper", "none");
       start = c.right; from = c.d;
     }

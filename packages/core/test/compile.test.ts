@@ -173,6 +173,13 @@ describe("feedpoints", () => {
     expect(codes(c)).toEqual(["not-joined"]); // a note, in case it was meant to be connected
     expect(c.ports).toHaveLength(2);
   });
+  it("names the parts that are at the same place", () => {
+    const p = updateBlock(starter("dipole"), "coax", { outside: "include" }), at = (...parts: Block[]) => { const c = run({ ...p, blocks: [...p.blocks, ...parts] }), i = c.issues.filter((x) => x.code === "crowded"); expect(i).toHaveLength(1); return [i[0].message, i[0].block]; };
+    const coil = (id: string, where: string): Block => ({ id, type: "load", kind: "coil", mount: { on: "driven", at: where } }), choke = (id: string, where: string): Block => ({ id, type: "choke", mount: { on: "coax", at: where } });
+    expect(at(coil("c1", "50%"))).toEqual(["Coil is at the feedpoint of Dipole. Move it at least 2 cm away.", "c1"]);
+    expect(at(coil("c1", "2 m"), coil("c2", "2.01 m"))).toEqual(["Coil 1 and Coil 2 are at the same place on Dipole. Move them at least 2 cm apart.", "c2"]);
+    expect(at(choke("k1", "1 m"), choke("k2", "1 m"))).toEqual(["Choke 1 and Choke 2 are at the same place on Coax. Move them at least 2 cm apart.", "k2"]);
+  });
   it("splits a conductor at a trap, and coax at a choke", () => {
     let p = starter("dipole");
     p = { ...p, blocks: [...p.blocks, { id: "t", type: "load", kind: "trap", mount: { on: "driven", at: "2 m" } }, { id: "c", type: "choke", mount: { on: "coax", at: "1 m" } }] };

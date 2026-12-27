@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type Block, compile, dist, type Ground, mesh, type MeshRules, type Project, runs, withDetail } from "../src/index.ts";
 
-const RULES: MeshRules = { density: 40, tips: 1 / 8, feeds: 1, ends: 1, shortest: 2, reach: 1.5, joins: 1e-4 };
+const RULES: MeshRules = { density: 40, tips: 1 / 8, feeds: 1, ends: 1, loads: null, shortest: 2, reach: 1.5, joins: 1e-4 };
 const make = (blocks: Block[], wires: [string, string][] = []): Project => ({ name: "t", blocks, wires, site: { soil: "free-space" }, bands: ["20m"] });
 const look = (p: Project, rules = RULES, ground: Ground = { kind: "free" }) => { const c = compile(p, { ground, designMHz: 14.175 }); return { c, m: mesh(c, ground, 14.35, "fine", rules) }; };
 const mast: Block = { id: "m", type: "mast", height: "10 m", mount: { on: "ground" } }, radio: Block = { id: "radio", type: "radio" };
@@ -39,6 +39,22 @@ describe("segments", () => {
     expect(Math.min(...at(10, 8))).toBeLessThan(0.05); // the far end is open
     const thick = sizes(look(make([mast, rod("d", { diameter: "120 mm" })])).m, "d");
     expect(Math.min(...thick)).toBeGreaterThanOrEqual(0.12 - 1e-9); // two radii
+  });
+  it("are short and even all along a conductor with a coil in it, if the engine asks for that", () => {
+    const equal: MeshRules = { ...RULES, tips: 1 }, rules: MeshRules = { ...equal, loads: { density: 320, shortest: 3 } }, load = (at: string, more: object = {}): Block => ({ id: "x", type: "load", kind: "coil", inductance: "5 uH", mount: { on: "d", at }, ...more });
+    const each = (d: Block, x: Block, r = rules, quality: "fine" | "coarse" = "fine") => { const p = make([mast, d, x]), c = compile(p, { ground: { kind: "free" }, designMHz: 14.175 }); return sizes(mesh(c, { kind: "free" }, 14.35, quality, r), "d"); };
+    const even = (s: number[], size: number) => { for (const x of s) expect(Math.abs(x / size - 1)).toBeLessThan(0.06); };
+    const half = 299.792458 / 14.35 / 2;
+    even(each(rod("d", { length: "3 m" }), load("25%")), half / 320);
+    even(each(rod("d", { length: "3 m" }), load("25%"), rules, "coarse"), half / 160);
+    even(each(rod("d"), load("25%")), 10 / 300); // no more than 300 in all
+    even(each(rod("d", { length: "3 m", diameter: "30 mm" }), load("25%")), 3 * 0.015); // never shorter than three radii
+    even(each(rod("d"), load("25%"), equal), half / 40); even(each(rod("d"), load("25%", { kind: "linear", length: "1 m", spacing: "100 mm" })), half / 40);
+    expect(each(rod("d", { segments: "40" }), load("25%"))).toHaveLength(40); // what someone set stays
+    // A wire that is joined to such a conductor has short ones toward it, and the usual ones at its other end.
+    const far: Block = { id: "far", type: "mast", height: "10 m", mount: { on: "ground", offset: ["8 m", "0 m", "0 m"] } }, wire = make([mast, far, rod("d", { orientation: "upright", mount: { on: "ground" } }), load("50%"), { id: "w", type: "wire", from: { on: "d", at: "top", bonded: true }, to: { on: "far", at: "top" }, diameter: "2 mm" }]);
+    const { m } = look(wire, rules), w = m.wires.filter((q) => q.block === "w"), size = (q: (typeof w)[number]) => dist(q.a, q.b) / q.segments;
+    expect(size(w[0])).toBeLessThan(0.05); expect(size(w.at(-1)!)).toBeGreaterThan(0.2);
   });
   it("can be set for a part, and for a whole project", () => {
     expect(sizes(look(make([mast, rod("d", { segments: "21" })])).m, "d")).toHaveLength(21);

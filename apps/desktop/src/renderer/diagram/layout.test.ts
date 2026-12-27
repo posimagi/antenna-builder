@@ -48,6 +48,13 @@ describe("the shape of wires", () => {
   it("shows a small loop high up as a loop, not as a line", () => {
     for (const band of ["40m", "2m", "70cm", "3cm", "1mm"]) { const p = made("delta", band), s = scene(p); sound(p, s); expect(tall(wire(s, "loop").pts), band).toBeGreaterThan(60); }
   });
+  it("keeps both terminals of a gamma match apart, also at the end of its element and past it", () => {
+    for (const [id, band] of [["gamma-yagi", "20m"], ["shunt-tower", "160m"], ["dipole", "20m"]]) for (const kind of ["gamma", "tee"]) for (const at of ["0 m", "-1 m", "50%", "100%", "300 m"]) {
+      const start = made(id, band), p = id === "dipole" ? addPart(start, "gamma").project : start, rod = p.blocks.find((b) => b.type === "gamma")!, there = updateBlock(p, rod.id, { mount: { on: rod.mount!.on, at }, ...(kind === "tee" ? { kind } : {}) }), s = scene(there);
+      sound(there, s);
+      for (const q of s.pins.filter((z) => z.block === rod.id)) expect(q.hit ?? 1, `${id}, ${kind} at ${at}`).toBeGreaterThan(5);
+    }
+  });
   it("puts a corner that lost its support where it was, on its side of the mast", () => {
     for (const gone of ["south", "north"]) {
       const p = made("delta", "40m"), before = scene(p), after = scene(removePart(p, gone)), x = (s: Scene, i: number) => wire(s, "loop").pts[i].x - s.bars.find((b) => b.block === "apex")!.pts[0].x;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Answer, SweepPoint } from "@app/analysis";
 import { bandOf } from "@app/parts";
 import { swrText } from "../diagram/Diagram.tsx";
-import { axisDigits, edgeOf, mhz, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
+import { bandTicks, edgeOf, mhz, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
 
 const W = 420, TALL = 218, L = 34, R = 12, T = 14, B = 30;
 
@@ -51,7 +51,7 @@ function SwrChart({ answer, pinned, focus, onFocus }: Shown) {
     return closest(band.from + ((p.x - L) / (W - L - R)) * (band.to - band.from)).f;
   };
   const shown = closest(hover ?? focus), other = pinned && swrAt(pinned.points, shown.f);
-  const span = band.to - band.from, digits = axisDigits(span), untuned = untunedOf(answer);
+  const untuned = untunedOf(answer);
   const step = (d: 1 | -1) => { const i = answer.points.indexOf(closest(focus)); const p = answer.points[i + d]; if (p) onFocus(p.f); };
   const tipLeft = x(shown.f) > W - 150;
   /** Where "2:1" is clear of the curves: at one of the ends of its line, or on the way between them, above or below it. */
@@ -62,7 +62,7 @@ function SwrChart({ answer, pinned, focus, onFocus }: Shown) {
       onPointerMove={(e) => setHover(at(e))} onPointerLeave={() => setHover(null)} onPointerDown={(e) => onFocus(at(e))}
       onKeyDown={(e) => { if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); } if (e.key === "ArrowRight") { step(1); e.preventDefault(); } }}>
       {swrTicks(top).map((t) => <g key={t}><line className="grid" x1={L} x2={W - R} y1={y(t)} y2={y(t)} /><text className="tick" x={L - 7} y={y(t) + 4} textAnchor="end">{t}{over && t === top ? "+" : ""}</text></g>)}
-      {[0, 0.25, 0.5, 0.75, 1].map((k) => <text key={k} className="tick" x={L + k * (W - L - R)} y={H - 11} textAnchor={k === 0 ? "start" : k === 1 ? "end" : "middle"}>{(band.from + k * span).toFixed(digits)}</text>)}
+      {bandTicks(band.from, band.to).map(({ f, text }) => <g key={text}><line className="grid" x1={x(f)} x2={x(f)} y1={H - B} y2={H - B + 5} /><text className="tick" x={Math.min(x(f), W - 3.2 * text.length)} y={H - 11} textAnchor="middle">{text}</text></g>)}
       <line className="limit" x1={L} x2={W - R} y1={y(2)} y2={y(2)} /><text className="tick" x={limit.right} y={limit.base} textAnchor="end">2:1</text>
       {pinned && <path className="series pinned" d={path(pinned.points)} />}
       {untuned.length > 0 && <path className="series untuned" d={path(untuned)} />}

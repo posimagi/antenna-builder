@@ -47,6 +47,11 @@ export interface MeshRules {
   feeds: number;
   /** The same for a long wire that is fed at its very end, where the current changes fastest. */
   ends: number;
+  /**
+   * The same for a conductor with a coil or a trap in it, along all of its length, but none shorter than this many conductor radii.
+   * Null where short segments beside the feedpoints (`feeds`) are enough.
+   */
+  loads: { density: number; shortest: number } | null;
   /** Halving stops at this many conductor radii. */
   shortest: number;
   /** How much of a buried radial gets short segments, in wavelengths in the soil. */
@@ -62,6 +67,8 @@ export interface MeshRules {
 export interface Detail { segments?: number; tips?: boolean; feeds?: boolean }
 /** How short, for an engine that doesn't shorten them by itself. */
 const SHORT = { tips: 1 / 32, feeds: 1 / 8 };
+/** As many segments as `loads` may take for all conductors with a coil or a trap in them. Beyond that, they get longer, up to the usual length. */
+const MANY = 300;
 export function withDetail(rules: MeshRules, d: Detail = {}): MeshRules {
   const pick = (k: "tips" | "feeds") => (d[k] === undefined ? rules[k] : !d[k] ? 1 : rules[k] < 1 ? rules[k] : SHORT[k]);
   return { ...rules, density: d.segments ?? rules.density, tips: pick("tips"), feeds: pick("feeds"), ends: d.feeds === undefined ? rules.ends : pick("feeds") };
@@ -134,16 +141,22 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
     const cos = (x: typeof met[number], y: typeof met[number]) => dot(x.way, y.way) / (norm(x.way) * norm(y.way));
     return met.length === 2 ? cos(met[0], met[1]) > -0.99 : !met.every((x) => met.some((y) => cos(x, y) < 0 && Math.abs(Math.log(x.long / y.long)) < 0.1));
   };
+  const whole = new Map<string, number>(); // length of each part
+  for (const s of c.strands) whole.set(s.block, (whole.get(s.block) ?? 0) + s.pieces.reduce((t, q) => t + dist(q.a, q.b), 0));
+  /** Length of the segments of a conductor with a coil or a trap in it, if the engine wants short ones there. */
+  const loaded = c.strands.filter((s) => s.loaded && !s.segments), many = loaded.reduce((t, s) => t + s.pieces.reduce((u, q) => u + dist(q.a, q.b), 0), 0);
+  const fine = new Map(loaded.flatMap((s) => (rules.loads ? [[s.block, Math.min(air, less * Math.max(LIGHT / topMHz / 2 / rules.loads.density, many / MANY, rules.loads.shortest * Math.max(...s.pieces.map((q) => q.radius))))] as const] : [])));
   const share = (i: number, end: 0 | 1) => {
     const s = c.strands[i], at = tip(s, end);
+    if (fine.has(s.block)) return 1;
+    const beside = ends.filter((e) => fine.has(c.strands[e.i].block) && dist(e.at, at) < c.same).map((e) => fine.get(c.strands[e.i].block)! / air);
+    if (beside.length) return Math.min(...beside);
     if (fed.some((v) => dist(v, at) < c.same)) return endFed(at) ? rules.ends : rules.feeds;
     const hub = s.copies && s.copies.count > 1 && dist(at, s.copies.center) < c.same;
     const joined = hub || ends.some((e) => (e.i !== i || e.end !== end) && dist(e.at, at) < c.same) || (ground.kind !== "free" && at[2] < c.touch);
     return joined ? 1 : rules.tips;
   };
   const halvings = (segment: number, radius: number, to: number) => Math.max(0, Math.min(Math.round(-Math.log2(to)), Math.floor(Math.log2(segment / radius / rules.shortest))));
-  const whole = new Map<string, number>(); // length of each part, for those with a segment count of their own
-  for (const s of c.strands) whole.set(s.block, (whole.get(s.block) ?? 0) + s.pieces.reduce((t, q) => t + dist(q.a, q.b), 0));
 
   const wires: MeshWire[] = [], edges = new Map<number, [number, number]>();
   const put = (s: Strand, strand: number, turn = 0, center: Vec3 = [0, 0, 0]) => {
@@ -157,10 +170,10 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
     wet.forEach(({ piece: q, far }, j) => {
       const length = dist(q.a, q.b), buried = real && Math.min(q.a[2], q.b[2]) < -1e-6;
       const low = Math.min(...[q.a[2], q.b[2]].filter((z) => ground.kind !== "free" && z > 0)); // infinite when neither end is just above the soil
-      const want = Math.ceil(length / (buried ? (far ? Math.min(air * 2, soil * 8) : soil) : Math.min(air, (0.8 * low) / rules.joins)) - 1e-6);
+      const want = Math.ceil(length / (buried ? (far ? Math.min(air * 2, soil * 8) : soil) : Math.min(fine.get(s.block) ?? air, (0.8 * low) / rules.joins)) - 1e-6);
       // Shorter than a radius gains nothing. NEC-5 stays accurate down to there (`short_pieces` in research/scripts/experiments.py).
       const most = Math.max(1, Math.floor(length / q.radius));
-      const least = s.pieces.length === 1 ? Math.min(4, most) : 1;
+      const least = s.pieces.length === 1 ? Math.min((fine.has(s.block) ? 2 : 4) / less, most) : 1;
       const own = s.segments ? Math.max(1, Math.round((s.segments * length) / whole.get(s.block)! / less)) : 0;
       const n = own || Math.max(least, Math.min(want, most)), halve = (end: 0 | 1) => (own || buried ? 0 : halvings(length / n, q.radius, share(strand, end)));
       for (const { from, to, segments } of runs(length, n, j ? 0 : halve(0), j < wet.length - 1 ? 0 : halve(1))) {

@@ -16,7 +16,7 @@ import { parseNec2 } from "./parse.ts";
  * Only a long wire that is fed at its end needs it: see research/scripts/nec2_app.ts.
  * A wire near the soil needs short ones, or NEC-2 connects it to the soil. See docs/research/nec2-trial.md.
  */
-export const NEC2_RULES: MeshRules = { density: 40, tips: 1, feeds: 1, ends: 1 / 8, shortest: 8, reach: 1.5, joins: 1e-3 };
+export const NEC2_RULES: MeshRules = { density: 40, tips: 1, feeds: 1, ends: 1 / 8, loads: { density: 320, shortest: 3 }, shortest: 8, reach: 1.5, joins: 1e-3 };
 const BIG = 300; // segments, where a full pattern takes long enough to show a rough one first
 /** How long one frequency may take, in milliseconds. 2,900 segments took 20 s on the development PC with nothing else going on. */
 const patience = (segments: number) => 30_000 + 270_000 * Math.min(1, segments / 3000) ** 3;
