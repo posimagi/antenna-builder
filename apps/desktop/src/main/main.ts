@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, shell, utilityProcess, type UtilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, net, shell, utilityProcess, type UtilityProcess } from "electron";
+import { installNec2 } from "@app/engines";
 import { APP_FOLDER, APP_NAME } from "../shared/name.ts";
 import type { KnownEngine, Settings, UpdateCheck } from "../shared/protocol.ts";
 
@@ -118,6 +119,13 @@ ipcMain.handle("export-text", async (_e, text: string, name: string, extension: 
 });
 ipcMain.on("title", (_e, title: string, dirty: boolean) => { unsaved = dirty; win?.setTitle(`${dirty ? "• " : ""}${title}`); });
 ipcMain.on("connect-solver", connectSolver);
+let installing: Promise<{ path: string } | { problem: string }> | null = null;
+ipcMain.handle("install-nec2", () => {
+  // Nothing about the user, the computer, or this app goes along with the request.
+  const get = (url: string) => net.fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, credentials: "omit", signal: AbortSignal.timeout(60_000) });
+  installing ??= installNec2(join(app.getPath("userData"), "engines"), get).then((path) => ({ path }), (e: Error) => ({ problem: e.message })).finally(() => { installing = null; });
+  return installing;
+});
 process.on("message", (m) => { if (m === "close") { if (win) win.close(); else app.quit(); } }); // Ctrl+C in tools/start.mjs
 ipcMain.on("exit", () => win?.close()); // as with its close button, so unsaved changes come up first
 ipcMain.on("close-now", () => { closing = true; win?.close(); });

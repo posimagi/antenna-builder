@@ -11,6 +11,19 @@ export const setPropsFix = (label: string, id: string, patch: Record<string, unk
 export const setPropFix = (label: string, id: string, key: string, value: string | boolean | { value: number; kind: Kind }, units?: UnitSystem): Fix =>
   setPropsFix(label, id, { [key]: typeof value === "object" ? toInput(value.value, value.kind, units) : value });
 
+/** For an engine that can't handle radials in or on the ground: lifts them, and what stands on them, a little. */
+export const liftRadialsFix = (id: string, units?: UnitSystem): Fix => ({
+  label: units === "feet" ? "Raise them by 4 in" : "Raise them by 10 cm",
+  apply: (p) => {
+    let base = p.blocks.find((b) => b.id === id);
+    const on = base?.mount?.on;
+    for (let i = 0; base?.mount && base.mount.on !== "ground" && i < 20; i++) base = p.blocks.find((b) => b.id === base!.mount!.on);
+    if (!base || base.id === id) return p;
+    const lifted = updateBlock(p, base.id, { mount: { ...(base.mount ?? { on: "ground" }), offset: [base.mount?.offset?.[0] ?? "0 m", base.mount?.offset?.[1] ?? "0 m", units === "feet" ? "4 in" : "10 cm"] } });
+    return p.blocks.filter((b) => b.type === "radials" && b.mount?.on === on).reduce((q, b) => updateBlock(q, b.id, { placement: "raised" }), lifted);
+  },
+});
+
 export const includeShieldFix = (id: string): Fix => setPropFix("Include the outside of the coax", id, "outside", "include");
 
 /** Connect a part to what it is tied to, there and then. */

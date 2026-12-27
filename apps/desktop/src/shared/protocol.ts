@@ -42,6 +42,8 @@ export interface Bridge {
   settings(): Promise<Settings>;
   saveSettings(patch: Partial<Settings>): Promise<void>;
   browseEngine(): Promise<string | null>;
+  /** Fetches NEC-2 from the internet, unless it is already there, and says where it is. */
+  installNec2(): Promise<{ path: string } | { problem: string }>;
   checkUpdates(): Promise<UpdateCheck>;
   openFile(): Promise<{ path: string; text: string } | null>;
   /** Saves to `path` when it is a file the user already chose, and asks otherwise. */

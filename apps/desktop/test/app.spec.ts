@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { findNec5 } from "../../../packages/engines/src/index.ts";
@@ -348,7 +348,7 @@ test("a coax plugs into a radio as a whole, or splits to the two sides of an ant
 test("a gamma match is found by itself, and tuners do their work", async ({ page }) => {
   await open(page, "Gamma-matched Yagi");
   await settled(page);
-  await page.locator('[data-block="gamma"]').click();
+  await page.locator('[data-block="gamma"] text').click();
   await page.locator(".inspector").getByLabel("Rod length").fill("70 cm"); await page.locator(".inspector").getByLabel("Rod length").press("Enter");
   await settled(page);
   const before = await number(page, "SWR");
@@ -532,6 +532,50 @@ test.describe("on the first launch", () => {
     await open(next, "Dipole");
     await settled(next);
     await again.close();
+  });
+
+  test("NEC-2 can be fetched and installed, and then calculates", async ({ app, page, folder }) => {
+    test.skip(!(await fetch("https://registry.npmjs.org/nec2c-wasm", { method: "HEAD" }).then((r) => r.ok, () => false)), "This needs the internet.");
+    const sent = await app.evaluate(({ session }) => {
+      const seen: { url: string; headers: Record<string, string> }[] = []; (globalThis as never as { seen: unknown }).seen = seen;
+      session.defaultSession.webRequest.onSendHeaders({ urls: ["https://*/*"] }, (d) => { seen.push({ url: d.url, headers: d.requestHeaders }); });
+      return seen.length;
+    });
+    expect(sent).toBe(0);
+    await expect(page.locator(".add-engine")).toContainText(/Add NEC-5 x\d+/); // it is on this computer, so it comes first
+    await page.getByRole("button", { name: "Get NEC-2, it's free" }).click();
+    await expect(page.locator("dialog")).toContainText("Welcome", { timeout: 30_000 });
+    await expect(selector(page)).toHaveClass(/ok/); await expect(selector(page)).toContainText("NEC-2");
+    const seen = await app.evaluate(() => (globalThis as never as { seen: { url: string; headers: Record<string, string> }[] }).seen);
+    expect(seen.map((x) => x.url)).toEqual(["https://registry.npmjs.org/nec2c-wasm/-/nec2c-wasm-0.1.4.tgz"]); // one request, with nothing about anyone in it
+    expect(JSON.stringify(seen[0].headers)).not.toMatch(/K9EO|antenna|cookie/i);
+    expect((await readdir(join(folder, "data", "engines", "nec2c-wasm-0.1.4"))).sort()).toEqual(["LICENSE", "README.md", "THIRD-PARTY-NOTICES.md", "nec2c-wasm-0.1.4.tgz", "nec2c.mjs", "nec2c.wasm"]);
+    await open(page, "Yagi");
+    await settled(page);
+    await expect(page.locator(".results .tiles")).toContainText("11.3");
+    await shot(page, "nec2-yagi");
+    await selector(page).click(); await expect(menu(page)).toContainText("Free, and good for most antennas above the ground."); await shot(page, "nec2-engine"); await page.keyboard.press("Escape");
+
+    await open(page, "Vertical");
+    await expect(page.locator(".checks")).toContainText("can't be calculated by NEC-2, because it can't handle wires in the soil");
+    await expect(page.locator(".results")).toContainText("NEC-2 can't calculate this antenna.");
+    await shot(page, "nec2-buried");
+    await page.locator(".checks").getByRole("button", { name: /^Raise them by/ }).click();
+    await settled(page);
+    await expect(page.locator(".results .tiles")).toBeVisible();
+  });
+
+  test("a failed download says what is wrong, and leaves nothing behind", async ({ app, page, folder }) => {
+    await app.evaluate(({ net }) => { net.fetch = (async () => { throw new Error("net::ERR_INTERNET_DISCONNECTED"); }) as never; });
+    await selector(page).click(); await shot(page, "engine-offer");
+    await menu(page).getByRole("button", { name: "Fetch and install NEC-2" }).click();
+    await expect(menu(page)).toContainText("NEC-2 couldn't be fetched. Check the internet connection, and try again.");
+    await app.evaluate(({ net }) => { net.fetch = (async () => new Response("something else")) as never; });
+    await menu(page).getByRole("button", { name: "Fetch and install NEC-2" }).click();
+    await expect(menu(page)).toContainText("so it wasn't installed");
+    await shot(page, "nec2-refused");
+    expect(await readdir(join(folder, "data", "engines")).catch(() => [])).toEqual([]);
+    await expect(selector(page)).toContainText("No engine");
   });
 
   test("the app can be looked at without an engine", async ({ page }) => {

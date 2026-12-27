@@ -31,7 +31,7 @@ const SMALL = 150; // segments
  * high, as on an end-fed wire, and do no harm elsewhere. With both, 30 per half wave is better than 80 equal ones
  * (research/scripts/rules_density.ts).
  */
-export const NEC5_RULES: MeshRules = { density: 30, tips: 1 / 32, feeds: 1 / 8, shortest: 1, reach: 1.5 };
+export const NEC5_RULES: MeshRules = { density: 30, tips: 1 / 32, feeds: 1 / 8, ends: 1 / 8, shortest: 1, reach: 1.5, joins: 1e-4 };
 
 export class Nec5Engine implements Engine {
   readonly id = "nec5";
@@ -76,9 +76,9 @@ export class Nec5Engine implements Engine {
   review(_c: Compiled, m: Mesh, _g: Ground): Issue[] {
     const out: Issue[] = [];
     if (m.segments > this.capabilities.maxSegments) {
-      out.push({ level: "error", code: "too-big", message: `This model needs ${m.segments} segments, which is more than NEC-5 can solve in reasonable time.`, fixes: [] });
+      out.push({ level: "error", code: "engine-too-big", message: `This model needs ${m.segments} segments, which is more than NEC-5 can solve in reasonable time.`, fixes: [] });
     } else if (m.segments > 2500) {
-      out.push({ level: "info", code: "slow", message: `This is a big model (${m.segments} segments), so results take longer.`, fixes: [] });
+      out.push({ level: "info", code: "engine-slow", message: `This is a big model (${m.segments} segments), so results take longer.`, fixes: [] });
     }
     return out;
   }

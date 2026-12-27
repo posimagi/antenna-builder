@@ -1,11 +1,13 @@
 // Runs an antenna file or a starter without the interface:  npm run cli -- antenna.yaml [--band 20m] [--json] [--deck] [--yaml]
+// --engine takes the path of a NEC-5 program, or nec2. Without it, NEC-5 is used where it is found, and NEC-2 otherwise.
 // --match <part> finds the values of a gamma match, hairpin, stub, or L network for the lowest SWR, and shows what to change.
 
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { Simulator, type Update } from "@app/analysis";
 import { format, parseProject, ProjectFileError, serializeProject } from "@app/core";
-import { EngineError, findNec5, Nec5Engine } from "@app/engines";
+import { EngineError, findNec5, isNec2, openEngine } from "@app/engines";
 import { bandOf, BANDS, settle, STARTERS } from "@app/parts";
 
 const { values: o, positionals } = parseArgs({
@@ -19,8 +21,10 @@ try {
   const starter = STARTERS.find((s) => s.id === file)?.project, { project, notes } = starter ? { project: starter, notes: [] } : settle(parseProject(readFileSync(file, "utf8")));
   for (const n of notes) console.error(n);
   if (o.yaml) { console.log(serializeProject(project)); process.exit(0); }
-  const path = (await findNec5([o.engine])) ?? fail("NEC-5 wasn't found. Give its location with --engine or NEC5_EXE.");
-  const engine = new Nec5Engine({ path }), sim = new Simulator(engine), band = o.band ?? project.bands[0];
+  const nec2 = join(import.meta.dirname, "..", "..", "..", "node_modules", "nec2c-wasm", "prebuilts", "nec2c.wasm");
+  const path = o.engine === "nec2" ? nec2 : o.engine && isNec2(o.engine) ? o.engine : (await findNec5([o.engine])) ?? nec2;
+  if (path === nec2 && o.engine !== "nec2") console.error("NEC-5 wasn't found, so NEC-2 does the calculation. To use NEC-5, give its location with --engine or NEC5_EXE.");
+  const engine = openEngine(path), sim = new Simulator(engine), band = o.band ?? project.bands[0];
   if (!BANDS.some((b) => b.id === band)) fail(`There is no band called “${band}”. Known bands: ${BANDS.map((b) => b.id).join(", ")}`);
   const focus = o.focus ? Number(o.focus) : undefined;
   if (focus !== undefined && !(focus > 0)) fail("--focus takes a frequency in MHz.");

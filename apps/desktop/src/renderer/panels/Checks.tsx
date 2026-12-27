@@ -1,12 +1,15 @@
 import { edit, select, useApp } from "../store.ts";
-import type { Issue } from "@app/core";
+import { type Issue, liftRadialsFix } from "@app/core";
 
 const WORD = { error: "Problem", warn: "Check", info: "Note" };
 
 export function Checks() {
-  const own = useApp((s) => s.compiled.issues), engine = useApp((s) => s.engineIssues), engineInfo = useApp((s) => s.engine), message = useApp((s) => s.message), empty = useApp((s) => s.project.blocks.length === 0);
+  const own = useApp((s) => s.compiled.issues), engine = useApp((s) => s.engineIssues), engineInfo = useApp((s) => s.engine), message = useApp((s) => s.message), blocks = useApp((s) => s.project.blocks), units = useApp((s) => s.settings.units), empty = !blocks.length;
   // The solver repeats our own checks. Only what the engine adds is new.
-  const extra: Issue[] = engine.filter((i) => i.code === "too-big" || i.code === "slow").map((i) => ({ ...i, fixes: [] }));
+  const extra: Issue[] = engine.filter((i) => i.code.startsWith("engine-")).map((i) => {
+    const wet = (i.code === "engine-buried" || i.code === "engine-lying") && blocks.find((b) => b.id === i.block)?.type === "radials";
+    return { ...i, fixes: wet ? [liftRadialsFix(i.block!, units)] : [] };
+  });
   const issues = empty ? [] : [...own, ...extra];
   const old = engineInfo?.ok ? engineInfo.problem : undefined;
   return (

@@ -4,7 +4,7 @@
 import { type Compiled, type Ground, type Piece, type Strand } from "./compile.ts";
 import { CONDUCTIVITY, INSULATION } from "./materials.ts";
 import { LIGHT } from "./units.ts";
-import { dist, lerp, type Vec3 } from "./vec.ts";
+import { dist, dot, lerp, norm, sub, type Vec3 } from "./vec.ts";
 
 export interface MeshWire {
   /** Strand it came from. Results are mapped back through this. */
@@ -45,10 +45,14 @@ export interface MeshRules {
   tips: number;
   /** The same toward a feedpoint at the end of a conductor. */
   feeds: number;
+  /** The same for a long wire that is fed at its very end, where the current changes fastest. */
+  ends: number;
   /** Halving stops at this many conductor radii. */
   shortest: number;
   /** How much of a buried radial gets short segments, in wavelengths in the soil. */
   reach: number;
+  /** An end lower than this share of its segment is joined to the soil by the engine, without a word. Segments are kept short enough to prevent it. */
+  joins: number;
 }
 
 /** What a project can ask for instead of the engine's own rules: more or fewer segments, and short ones where they help or not. */
@@ -57,7 +61,7 @@ export interface Detail { segments?: number; tips?: boolean; feeds?: boolean }
 const SHORT = { tips: 1 / 32, feeds: 1 / 8 };
 export function withDetail(rules: MeshRules, d: Detail = {}): MeshRules {
   const pick = (k: "tips" | "feeds") => (d[k] === undefined ? rules[k] : !d[k] ? 1 : rules[k] < 1 ? rules[k] : SHORT[k]);
-  return { ...rules, density: d.segments ?? rules.density, tips: pick("tips"), feeds: pick("feeds") };
+  return { ...rules, density: d.segments ?? rules.density, tips: pick("tips"), feeds: pick("feeds"), ends: d.feeds === undefined ? rules.ends : pick("feeds") };
 }
 
 /** Wavelength inside soil is much shorter, so buried wires need shorter segments. */
@@ -107,9 +111,19 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
   // An end is open when no other conductor, port, or ground is there. The current has to stop at it, which takes short segments to follow.
   const tip = (s: Strand, end: 0 | 1): Vec3 => (end ? s.pieces[s.pieces.length - 1].b : s.pieces[0].a);
   const ends = c.strands.flatMap((s, i) => ([0, 1] as const).map((end) => ({ i, end, at: tip(s, end) }))), fed = c.ports.map((p) => tip(c.strands[p.strand], p.end));
+  /**
+   * Whether this feedpoint is at the end of a long wire: two conductors meet there, one of them is nearly half a wavelength or longer, and they
+   * aren't in a straight line. Both of them count then, since an engine wants segments of the same length on either side.
+   */
+  const endFed = (at: Vec3) => {
+    const met = ends.filter((e) => dist(e.at, at) < c.same).map(({ i, end }) => { const p = c.strands[i].pieces, q = end ? p[p.length - 1] : p[0]; return { s: c.strands[i], way: end ? sub(q.a, q.b) : sub(q.b, q.a) }; });
+    if (met.length !== 2 || met.some((x) => x.s.copies)) return false;
+    const [u, v] = met.map((x) => x.way);
+    return dot(u, v) > -0.99 * norm(u) * norm(v) && met.some(({ s }) => s.pieces.reduce((t, q) => t + dist(q.a, q.b), 0) > (0.4 * LIGHT) / topMHz);
+  };
   const share = (i: number, end: 0 | 1) => {
     const s = c.strands[i], at = tip(s, end);
-    if (fed.some((v) => dist(v, at) < c.same)) return rules.feeds;
+    if (fed.some((v) => dist(v, at) < c.same)) return endFed(at) ? rules.ends : rules.feeds;
     const hub = s.copies && s.copies.count > 1 && dist(at, s.copies.center) < c.same;
     const joined = hub || ends.some((e) => (e.i !== i || e.end !== end) && dist(e.at, at) < c.same) || (ground.kind !== "free" && at[2] < c.touch);
     return joined ? 1 : rules.tips;
@@ -129,7 +143,8 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
     const wet = s.copies && real ? s.pieces.flatMap((q) => (Math.max(q.a[2], q.b[2]) < -1e-6 ? graded(q, wave, rules.reach) : [{ piece: q, far: false }])) : s.pieces.map((piece) => ({ piece, far: false }));
     wet.forEach(({ piece: q, far }, j) => {
       const length = dist(q.a, q.b), buried = real && Math.min(q.a[2], q.b[2]) < -1e-6;
-      const want = Math.ceil(length / (buried ? (far ? Math.min(air * 2, soil * 8) : soil) : air) - 1e-6);
+      const low = Math.min(...[q.a[2], q.b[2]].filter((z) => ground.kind !== "free" && z > 0)); // infinite when neither end is just above the soil
+      const want = Math.ceil(length / (buried ? (far ? Math.min(air * 2, soil * 8) : soil) : Math.min(air, (0.8 * low) / rules.joins)) - 1e-6);
       // Shorter than a radius gains nothing. NEC-5 stays accurate down to there (`short_pieces` in research/scripts/experiments.py).
       const most = Math.max(1, Math.floor(length / q.radius));
       const least = s.pieces.length === 1 ? Math.min(4, most) : 1;

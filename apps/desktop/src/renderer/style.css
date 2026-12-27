@@ -68,7 +68,7 @@ header label select{color:var(--ink)}
 .pick{flex:1;min-width:0;text-align:left;padding:7px 10px}.pick[aria-pressed=true]{background:var(--hover);color:var(--ink);border-color:var(--ink)}.found{display:grid;gap:6px;justify-items:start}
 .add-engine{position:absolute;z-index:8;top:100%;right:0;width:100%}
 .add-engine svg{display:block;width:48px;height:66px;margin:6px auto 0;fill:none;stroke:var(--alarm);stroke-width:7;stroke-linecap:round;stroke-linejoin:round;animation:point 1s ease-in-out infinite;pointer-events:none}.add-engine path:first-child{stroke:var(--panel);stroke-width:12}
-.add-engine>div{position:absolute;right:0;top:86px;width:236px;padding:9px 12px;border:2px solid var(--alarm);border-radius:9px;background:var(--panel);box-shadow:0 6px 20px rgb(0 0 0/.2);font-size:13px}.add-engine b{font-size:16px}.add-engine .link{font-size:inherit;padding:0}
+.add-engine>div{position:absolute;right:0;top:86px;width:236px;padding:9px 12px;border:2px solid var(--alarm);border-radius:9px;background:var(--panel);box-shadow:0 6px 20px rgb(0 0 0/.2);font-size:13px}.add-engine b{font-size:16px}.add-engine .actions{margin:9px 0}.add-engine .link{font-size:inherit;padding:0}
 @keyframes point{50%{transform:translateY(12px)}}
 @media (prefers-reduced-motion:reduce){.add-engine svg{animation:none}}
 .bands{display:flex;gap:6px;flex-wrap:wrap}

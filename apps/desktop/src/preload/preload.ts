@@ -13,6 +13,7 @@ const bridge: Bridge = {
   onClosing: (run) => { ipcRenderer.on("closing", () => run()); },
   onSolverGone: (run) => { ipcRenderer.on("solver-gone", () => run()); },
   closeNow: () => ipcRenderer.send("close-now"),
+  installNec2: () => ipcRenderer.invoke("install-nec2"),
   exit: () => ipcRenderer.send("exit"),
   connectSolver: () => ipcRenderer.send("connect-solver"),
 };

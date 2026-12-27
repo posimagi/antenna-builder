@@ -2,7 +2,8 @@
 
 import type { Mesh } from "@app/core";
 import { EngineError, type FrequencyResult } from "../types.ts";
-import { type DeckPoint, gridFor, sourceAt } from "./deck.ts";
+import { gridFor } from "../cards.ts";
+import { type DeckPoint, sourceAt } from "./deck.ts";
 
 const NUMBER = /[-+]?\d*\.\d+(?:[EeDd]?[-+]\d+)?/g; // columns can touch, so never split on spaces
 

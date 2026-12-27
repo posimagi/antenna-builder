@@ -37,7 +37,7 @@ export function Results({ tools }: { tools: ReactNode }) {
   if (!answer || !focus) {
     const why = lost ? `Nothing can be calculated, because ${any ? "no engine is connected" : "there is no engine yet"}. ${s.engine?.problem ?? ""}` : s.failure ? s.failure.message
       : s.project.blocks.length === 0 ? "Results appear here as soon as there is an antenna with a radio." : errors ? "Results appear once the problems listed under Checks are solved."
-        : s.engine === undefined ? "Connecting to the engine…" : "Calculating…";
+        : s.engine === undefined ? "Connecting to the engine…" : s.engineIssues.some((i) => i.level === "error") ? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is listed under Checks.` : "Calculating…";
     return (
       <section className="results" aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
         <div className="empty"><p>{why}</p>

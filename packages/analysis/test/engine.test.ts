@@ -17,7 +17,7 @@ const radio: Block = { id: "radio", type: "radio" };
 const never = new AbortController().signal;
 
 /** Equal segments everywhere, as in the runs that the reference values come from. The app's own rules are tested against much finer ones. */
-const EQUAL = { ...NEC5_RULES, density: 40, tips: 1, feeds: 1 };
+const EQUAL = { ...NEC5_RULES, density: 40, tips: 1, feeds: 1, ends: 1 };
 /** Impedance at the radio, at any frequency, with a mesh made for that frequency. */
 async function solve(p: Project, f: number, pattern = false, quality: "fine" | "coarse" = "fine", rules = EQUAL, site = p.site) {
   p = { ...p, site };

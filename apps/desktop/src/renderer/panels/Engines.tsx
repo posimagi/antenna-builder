@@ -64,6 +64,14 @@ export function Engines() {
     setTrying(null);
     if (info?.ok) add(info); else setProblem(`${file} wasn't added. ${info?.problem ?? ""}`);
   };
+  const getNec2 = async () => {
+    menu.current?.showPopover();
+    setTrying("NEC-2"); setProblem("");
+    const got = await window.app.installNec2().catch((e: Error) => ({ problem: e.message }));
+    const info = "path" in got ? await lookForEngine(got.path).catch((e: Error) => ({ ok: false as const, problem: e.message })) : null;
+    setTrying(null);
+    if (info?.ok) add(info); else setProblem("problem" in got ? got.problem : `NEC-2 was fetched, but doesn't work here. ${info?.problem ?? ""}`);
+  };
   const text = engine === undefined ? (known ? `Connecting to ${label(known)}…` : "Connecting…") : engine?.ok ? label(engine) : known ? `${label(known)} isn't connected` : none ? "No engine" : "Choose an engine";
   const state = (e: KnownEngine) => (e !== known ? "" : engine === undefined ? "connecting…" : engine?.ok ? "in use" : "not connected");
 
@@ -73,7 +81,8 @@ export function Engines() {
 
       {none && !later && !open && !busy && <div className="add-engine">
         <svg viewBox="0 0 48 66" aria-hidden="true"><path d="M24 61V9M8 26 24 8l16 18" /><path d="M24 61V9M8 26 24 8l16 18" /></svg>
-        <div role="status"><b>Add an engine</b><p>It does the calculation, so there are no results without one. You can also <button className="link" onClick={() => { setLater(true); openDialog("welcome"); }}>look around first</button>.</p></div>
+        <div role="status"><b>Add an engine</b><p>It does the calculation, so there are no results without one.</p>
+          <div className="actions">{found && <button className="primary" onClick={() => add(found)}>Add {label(found)}</button>}<button className={found ? "" : "primary"} onClick={() => void getNec2()}>Get NEC-2, it's free</button></div><p>You can also <button className="link" onClick={() => { setLater(true); openDialog("welcome"); }}>look around first</button>.</p></div>
       </div>}
 
       <div id="engines" popover="auto" ref={menu} className="menu" role="group" aria-label="Engines" onToggle={(e) => { setOpen(e.newState === "open"); if (e.newState === "open") setProblem(""); }}>
@@ -87,9 +96,13 @@ export function Engines() {
         {known && engine?.ok && engine.notes.map((n) => <p key={n}>{n}</p>)}
 
         {none && (found ? <div className="found"><p><b>{label(found)}</b> is on this computer.</p><p className="path">{found.path}</p><button className="primary" onClick={() => add(found)}>Add it</button></div>
-          : <p>{found === undefined ? "Looking on this computer…" : "NEC-5 isn't in the usual places on this computer. If you have it, choose the program file. Its name is usually NEC5CL_x13.exe."}</p>)}
-        {none && <p className="help">NEC-5 does the calculation. It is licensed separately by Lawrence Livermore National Laboratory, so this app can't include it.</p>}
-        <div className="actions"><button disabled={trying !== null} onClick={() => void browse()}>{engines.length ? "Add another engine" : "Choose the program file"}</button><span role="status" className={problem ? "wrong" : ""}>{trying ? `Trying ${trying}…` : problem}</span></div>
+          : found === undefined && <p>Looking on this computer…</p>)}
+        {none && <div className="found"><p><b>NEC-2</b> is free, and suits most antennas above the ground. The app can fetch it from npm, a public software library, and install it for you. That is 0.6 MB.</p>
+          <button className={found ? "" : "primary"} disabled={trying !== null} onClick={() => void getNec2()}>Fetch and install NEC-2</button></div>}
+        {none && <p className="help"><b>NEC-5</b> is more exact, and can calculate buried radials. It is licensed separately by Lawrence Livermore National Laboratory, so this app can't include it.{found ? "" : " If you have it, choose the program file. Its name is usually NEC5CL_x13.exe."}</p>}
+        <div className="actions"><button disabled={trying !== null} onClick={() => void browse()}>{engines.length ? "Add another engine" : "Choose the program file"}</button>
+          {engines.length > 0 && !engines.some((e) => /nec2c\.wasm$/i.test(e.path)) && <button disabled={trying !== null} onClick={() => void getNec2()}>Get NEC-2, it's free</button>}
+          <span role="status" className={problem ? "wrong" : ""}>{trying === "NEC-2" ? "Fetching NEC-2…" : trying ? `Trying ${trying}…` : problem}</span></div>
       </div>
     </div>
   );

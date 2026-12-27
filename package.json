@@ -12,7 +12,6 @@
   },
   "scripts": {
     "start": "node tools/start.mjs",
-    "launch": "npm --workspace @app/desktop run launch",
     "dev": "npm --workspace @app/desktop run dev",
     "build": "npm --workspace @app/desktop run build",
     "test": "vitest run",
@@ -25,6 +24,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@vitejs/plugin-react": "^6.4.0",
+    "nec2c-wasm": "0.1.4",
     "oxlint": "^1.99.0",
     "rolldown": "~1.6.0",
     "typescript": "^7.1.2",

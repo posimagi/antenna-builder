@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type Block, compile, dist, type Ground, mesh, type MeshRules, type Project, runs, withDetail } from "../src/index.ts";
 
-const RULES: MeshRules = { density: 40, tips: 1 / 8, feeds: 1, shortest: 2, reach: 1.5 };
+const RULES: MeshRules = { density: 40, tips: 1 / 8, feeds: 1, ends: 1, shortest: 2, reach: 1.5, joins: 1e-4 };
 const make = (blocks: Block[], wires: [string, string][] = []): Project => ({ name: "t", blocks, wires, site: { soil: "free-space" }, bands: ["20m"] });
 const look = (p: Project, rules = RULES, ground: Ground = { kind: "free" }) => { const c = compile(p, { ground, designMHz: 14.175 }); return { c, m: mesh(c, ground, 14.35, "fine", rules) }; };
 const mast: Block = { id: "m", type: "mast", height: "10 m", mount: { on: "ground" } }, radio: Block = { id: "radio", type: "radio" };
@@ -45,7 +45,7 @@ describe("segments", () => {
     const fed = look(make([mast, rod("d", { fed: true, feed: "2 m", segments: "20" }), radio], [["radio.antenna.pin", "d.arm1"], ["radio.antenna.shield", "d.arm2"]])).m;
     expect(fed.wires.map((w) => w.segments)).toEqual([4, 16]);
     expect(withDetail(RULES)).toEqual(RULES); expect(withDetail(RULES, { segments: 60, tips: false })).toEqual({ ...RULES, density: 60, tips: 1 });
-    const equal = { ...RULES, tips: 1, feeds: 1 }; // an engine that shortens nothing by itself
+    const equal = { ...RULES, tips: 1, feeds: 1, ends: 1 }; // an engine that shortens nothing by itself
     expect(withDetail(equal, { tips: true, feeds: true })).toMatchObject({ tips: 1 / 32, feeds: 1 / 8 }); expect(withDetail(RULES, { tips: true })).toEqual(RULES);
     expect(new Set(sizes(look(make([mast, rod("d")]), withDetail(RULES, { tips: false })).m, "d").map((x) => x.toFixed(6))).size).toBe(1);
     expect(look(make([mast, rod("d", { segments: "many" })])).c.issues.map((i) => i.code)).toContain("bad-value");

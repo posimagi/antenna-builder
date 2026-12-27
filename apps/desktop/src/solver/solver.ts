@@ -2,11 +2,11 @@
 
 import type { MessagePortMain } from "electron";
 import { Cancelled, Simulator } from "@app/analysis";
-import { EngineError, type EngineInfo, EngineLost, findNec5, Nec5Engine } from "@app/engines";
+import { EngineError, type EngineInfo, EngineLost, findNec5, openEngine } from "@app/engines";
 import type { Channel, FromSolver, ToSolver } from "../shared/protocol.ts";
 
 const cacheDir = process.argv[2] || undefined;
-let engine: Nec5Engine | null = null, sim: Simulator | null = null, info: EngineInfo | null = null;
+let engine: ReturnType<typeof openEngine> | null = null, sim: Simulator | null = null, info: EngineInfo | null = null;
 let ready: Promise<void> = Promise.resolve();
 const current: Partial<Record<Channel, AbortController>> = {};
 /** The stability check is only worth finishing while nothing changes. */
@@ -14,7 +14,7 @@ let checking = new AbortController();
 
 /** Connects to the engine at this path, or to none. */
 async function useEngine(path?: string) {
-  const next = path ? new Nec5Engine({ path, cacheDir }) : null;
+  const next = path ? openEngine(path, cacheDir) : null;
   const seen = next ? await next.detect() : null;
   await engine?.dispose();
   engine = next;
@@ -22,11 +22,11 @@ async function useEngine(path?: string) {
   sim = next && seen?.ok ? new Simulator(next) : null;
 }
 
-/** What is at this path, or without one, the engine in the usual places. The one in use stays in use. */
+/** What is at this path, or without one, NEC-5 in the usual places. The one in use stays in use. */
 async function look(path?: string): Promise<EngineInfo | null> {
   const at = path ?? (await findNec5());
   if (!at) return null;
-  const other = new Nec5Engine({ path: at, cacheDir });
+  const other = openEngine(at, cacheDir);
   try { return await other.detect(); } finally { await other.dispose(); }
 }
 

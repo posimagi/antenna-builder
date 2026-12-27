@@ -1,0 +1,120 @@
+// Runs NEC-2 from the development package, so this works everywhere, on GitHub too. The numbers to compare with are NEC-5's, from
+// research/results/nec2-app-2026-12-26.txt.
+
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { compile, liftRadialsFix, mesh, type Project, withDetail } from "@app/core";
+import { Cancelled, EngineError, type FrequencyResult, gridFor, installNec2, isNec2, NEC2_FILES, NEC2_RULES, Nec2Engine, plan } from "@app/engines";
+import { bandOf, designMHz, groundOf, middleOf, STARTERS } from "@app/parts";
+import { combine, figures, Simulator, solveFeed, type Update } from "../src/index.ts";
+
+const files = join(dirname(fileURLToPath(import.meta.url)), "../../../node_modules/nec2c-wasm/prebuilts"), path = join(files, "nec2c.wasm");
+const never = new AbortController().signal, starter = (id: string) => structuredClone(STARTERS.find((s) => s.id === id)!.project);
+let engine: Nec2Engine, dir: string;
+beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), "n2t-")); engine = new Nec2Engine({ path }); });
+afterAll(async () => { await engine.dispose(); await rm(dir, { recursive: true, force: true }); });
+
+function prepare(p: Project, band: string) {
+  const ground = groundOf(p), c = compile(p, { ground, designMHz: designMHz(p) });
+  return { c, ground, m: mesh(c, ground, bandOf(band).to, "fine", withDetail(NEC2_RULES)) };
+}
+async function solve(p: Project, band = p.bands[0]) {
+  const { c, ground, m } = prepare(p, band), f = middleOf(bandOf(band));
+  let r: FrequencyResult | undefined;
+  await engine.run({ mesh: m, frequencies: [f], patterns: [f] }, (x) => { r = x; }, never);
+  const s = solveFeed(c.parts, c.ports, r!.y, f)!, d = r!.y[0] ** 2 + r!.y[1] ** 2;
+  return { c, m, r: r!, issues: engine.review(c, m, ground), z: { re: r!.y[0] / d, im: -r!.y[1] / d }, figures: figures(combine(r!, s.ports, s.powerIn)!) };
+}
+
+describe("NEC-2", () => {
+  it("is recognized, and refuses files that were changed or are missing", async () => {
+    expect(await engine.detect()).toMatchObject({ ok: true, id: "nec2", name: "NEC-2" });
+    const other = join(dir, "changed"); await mkdir(other);
+    for (const { name } of NEC2_FILES) await cp(join(files, name), join(other, name));
+    await writeFile(join(other, "nec2c.mjs"), `${await readFile(join(files, "nec2c.mjs"), "utf8")}\n`);
+    expect((await new Nec2Engine({ path: join(other, "nec2c.wasm") }).detect()).problem).toMatch(/isn't the one/);
+    expect((await new Nec2Engine({ path: join(dir, "nothing", "nec2c.wasm") }).detect()).problem).toMatch(/missing/);
+    expect([isNec2(path), isNec2("C:\\NEC5\\NEC5CL_x13.exe")]).toEqual([true, false]);
+  });
+
+  it.each([
+    ["dipole", "20m", 72, -14, 3], ["yagi", "20m", 50, 1, 3], ["hairpin-yagi", "20m", 26, -25, 3], ["moxon", "10m", 75, 16, 3], ["inverted-v", "40m", 59, 5, 3],
+    ["off-center", "40m", 123, 55, 6], ["delta", "40m", 125, -12, 8], ["folded", "40m", 361, 68, 20], ["efhw", "20m", 854, 365, 20], ["efhw", "10m", 505, 464, 15],
+  ])("comes close to NEC-5 for the starter %s on %s", async (id, band, re, im, tol) => {
+    const { z } = await solve(starter(id), band);
+    expect(Math.hypot(z.re - re, z.im - im), `${z.re.toFixed(1)} ${z.im.toFixed(1)}j`).toBeLessThan(tol);
+  });
+
+  it("gives the gain and the power balance that theory asks for", async () => {
+    const p = { ...starter("dipole"), site: { soil: "free-space" } };
+    const wire = p.blocks.find((b) => b.type === "element")!.id;
+    p.blocks = p.blocks.filter((b) => b.type !== "feedline").map((b) => (b.id === wire ? { ...b, material: "perfect" } : b));
+    p.wires = [["radio.antenna.pin", `${wire}.arm1`], ["radio.antenna.shield", `${wire}.arm2`]]; // no coax, so no loss
+    const s = await solve(p);
+    expect(s.figures.gain).toBeCloseTo(2.13, 1); expect(s.figures.radiated).toBeCloseTo(1, 2);
+  });
+
+  it("puts currents on the wires they belong to, also where a wire was laid across the feedpoint", async () => {
+    const { m, r } = await solve(starter("dipole")), p = plan(m);
+    expect(p.wires.length).toBe(m.wires.length + 1); expect(r.currents!.length).toBe(m.segments * 2);
+    const size = Array.from({ length: m.segments }, (_, i) => Math.hypot(r.currents![i * 2], r.currents![i * 2 + 1])), port = Math.hypot(r.y[0], r.y[1]);
+    expect(Math.max(...size)).toBeGreaterThan(port * 0.97); expect(Math.max(...size)).toBeLessThan(port * 1.03);
+    let at = 0;
+    for (const w of m.wires) { // strongest at the feedpoint, weakest at the open end
+      const own = size.slice(at, at += w.segments), q = m.ports[0], from = Math.hypot(...w.a.map((v, i) => v - (q.end ? m.wires[q.wire].b : m.wires[q.wire].a)[i])) < 1e-6;
+      expect(from ? own[0] : own.at(-1)!).toBe(Math.max(...own)); expect(from ? own.at(-1)! : own[0]).toBeLessThan(port * 0.15);
+    }
+  });
+
+  it("refuses buried radials, and the offered fix brings a result", async () => {
+    const p = starter("vertical"), a = prepare(p, "40m");
+    expect(engine.review(a.c, a.m, a.ground)).toContainEqual(expect.objectContaining({ level: "error", code: "engine-buried", block: "radials" }));
+    const lifted = liftRadialsFix("radials").apply(p), s = await solve(lifted);
+    expect(s.c.issues.filter((i) => i.level === "error")).toEqual([]); expect(s.issues.filter((i) => i.level === "error")).toEqual([]);
+    expect(lifted.blocks.find((b) => b.id === "radials")).toMatchObject({ placement: "raised" });
+    expect(s.z.re).toBeGreaterThan(25); expect(s.z.re).toBeLessThan(60);
+  });
+
+  it("warns about radials on the ground, and about thin wire on thick tubing", async () => {
+    const p = starter("vertical"), lying = { ...p, blocks: p.blocks.map((b) => (b.id === "radials" ? { ...b, placement: "surface" } : b)) };
+    const codes = (q: Project, band: string) => { const x = prepare(q, band); return engine.review(x.c, x.m, x.ground).filter((i) => i.level === "warn").map((i) => i.code); };
+    expect(codes(lying, "40m")).toContain("engine-lying"); expect(codes(starter("gamma-yagi"), "20m")).toEqual(["engine-thick"]); expect(codes(starter("yagi"), "20m")).toEqual([]);
+  });
+
+  it("answers a whole band through the simulator, and stops when it is told to", async () => {
+    const sim = new Simulator(engine), seen: Update[] = [];
+    await sim.solve({ project: starter("yagi"), band: "20m", quality: "fine" }, (u) => seen.push(u), never);
+    const { answer, done } = seen.at(-1)!;
+    expect(done).toBe(true); expect(answer!.focus!.figures.gain).toBeCloseTo(11.3, 0);
+    const stop = new AbortController(), m = prepare(starter("off-center"), "10m").m, t0 = performance.now(), run = engine.run({ mesh: m, frequencies: [28.1, 28.2, 28.3, 28.4, 28.5, 28.6, 28.7, 28.8, 28.9, 29], patterns: [28.1] }, () => {}, stop.signal);
+    setTimeout(() => stop.abort(), 30);
+    await expect(run).rejects.toBeInstanceOf(Cancelled); expect(performance.now() - t0).toBeLessThan(3000); // ten frequencies would take longer
+    expect((await solve(starter("dipole"))).z.re).toBeGreaterThan(60); // and it still works
+  });
+
+  it("says so when the engine can't solve a model", async () => {
+    const { m } = prepare(starter("dipole"), "20m"), bad = { ...m, wires: m.wires.map((w) => ({ ...w, radius: 0 })) };
+    await expect(engine.run({ mesh: bad, frequencies: [14.1], patterns: [] }, () => {}, never)).rejects.toBeInstanceOf(EngineError);
+  });
+
+  it("prints as many directions as the app expects", () => { for (const rough of [true, false]) { const g = gridFor({ kind: "free" } as never, rough); expect((g.thetas - 1) * g.dTheta).toBe(180); } });
+});
+
+describe("installing NEC-2", () => {
+  const answer = (body: BodyInit, status = 200) => async () => new Response(body, { status });
+  it("saves nothing unless exactly the right version arrives", async () => {
+    const inside = join(dir, "none");
+    await expect(installNec2(inside, answer("something else"))).rejects.toThrow(/isn't the version/);
+    await expect(installNec2(inside, answer("", 503))).rejects.toThrow(/Check the internet connection/);
+    await expect(installNec2(inside, async () => { throw new TypeError("offline"); })).rejects.toThrow(/Check the internet connection/);
+    await expect(readdir(inside)).rejects.toThrow();
+  });
+  it("doesn't fetch what is already there", async () => {
+    const inside = join(dir, "there"), folder = join(inside, "nec2c-wasm-0.1.4"); await mkdir(folder, { recursive: true });
+    for (const { name } of NEC2_FILES) await cp(join(files, name), join(folder, name));
+    expect(await installNec2(inside, () => { throw new Error("not needed"); })).toBe(join(folder, "nec2c.wasm"));
+  });
+});

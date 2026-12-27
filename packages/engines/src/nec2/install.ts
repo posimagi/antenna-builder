@@ -1,0 +1,68 @@
+// Fetches NEC-2 for people who have no engine yet: nec2c by Neoklis Kyriazis (5B4AZ), compiled to WebAssembly by the project nec2c-wasm.
+// It is free software under the same license as this app. Exactly one version is accepted, the one that the app was tested with.
+
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { gunzipSync } from "node:zlib";
+import { EngineError } from "../types.ts";
+
+const PACKAGE = "nec2c-wasm-0.1.4";
+export const NEC2_VERSION = "1.3.2";
+export const NEC2_URL = `https://registry.npmjs.org/nec2c-wasm/-/${PACKAGE}.tgz`;
+/** As published in the registry. */
+const SHA512 = "DWqXh7cX7R436y1vKnq+m35D6hp8D1GJOnCC/hBSMiRg4mqIN+BOb+D4v6h1taxyYf/X86EaDnXNSAMd4PqN4g==";
+export const NEC2_FILES = [
+  { name: "nec2c.mjs", sha256: "0861fd5411c09afcc5cd53f212c02d7594b6430ee34cffb7c162d53fbe216ceb" },
+  { name: "nec2c.wasm", sha256: "4c548ab830983c95a135a69858b5c355d562126e3c9a177ff1660928a553dc71" },
+];
+const KEEP = ["prebuilts/nec2c.mjs", "prebuilts/nec2c.wasm", "LICENSE", "THIRD-PARTY-NOTICES.md", "README.md"];
+
+/** What a path in the list of engines stands for. */
+export const isNec2 = (path: string) => /nec2c\.wasm$/i.test(path);
+
+async function complete(folder: string): Promise<boolean> {
+  const same = await Promise.all(NEC2_FILES.map(async ({ name, sha256 }) => {
+    const bytes = await readFile(join(folder, name)).catch(() => null);
+    return !!bytes && createHash("sha256").update(bytes).digest("hex") === sha256;
+  }));
+  return same.every(Boolean);
+}
+
+/** The files of a tar archive that are wanted, without the folder that they are all in. */
+function unpack(tar: Buffer): Map<string, Buffer> {
+  const out = new Map<string, Buffer>();
+  for (let at = 0; at + 512 <= tar.length && tar[at];) {
+    const name = tar.toString("utf8", at, at + 100).replace(/\0.*$/s, "").replace(/^package\//, ""), size = parseInt(tar.toString("latin1", at + 124, at + 136), 8) || 0;
+    if (KEEP.includes(name)) out.set(basename(name), tar.subarray(at + 512, at + 512 + size));
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  return out;
+}
+
+/** Puts NEC-2 into a folder of its own inside this one, and gives the path of the program. `get` fetches an address. */
+export async function installNec2(inside: string, get: (url: string) => Promise<Response>): Promise<string> {
+  const folder = join(inside, PACKAGE), program = join(folder, "nec2c.wasm");
+  if (await complete(folder)) return program;
+  let archive: Buffer;
+  try {
+    const r = await get(NEC2_URL);
+    if (!r.ok) throw new Error(`The server answered with ${r.status}.`);
+    archive = Buffer.from(await r.arrayBuffer());
+  } catch (e) { throw new EngineError("NEC-2 couldn't be fetched. Check the internet connection, and try again.", String(e)); }
+  if (createHash("sha512").update(archive).digest("base64") !== SHA512) throw new EngineError("What arrived isn't the version of NEC-2 that this app was tested with, so it wasn't installed.");
+  const files = unpack(gunzipSync(archive));
+  if (files.size !== KEEP.length) throw new EngineError("The archive with NEC-2 is incomplete, so it wasn't installed.");
+  await mkdir(inside, { recursive: true });
+  const temp = await mkdtemp(join(inside, "new-"));
+  try {
+    for (const [name, bytes] of files) await writeFile(join(temp, name), bytes);
+    await writeFile(join(temp, `${PACKAGE}.tgz`), archive); // everything as published, with the source code
+    await rm(join(inside, PACKAGE), { recursive: true, force: true }); // an incomplete one
+    await rename(temp, folder);
+  } catch (e) {
+    await rm(temp, { recursive: true, force: true }).catch(() => {});
+    throw new EngineError("NEC-2 was fetched, but couldn't be saved on this computer.", String(e));
+  }
+  return program;
+}

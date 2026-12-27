@@ -6,7 +6,7 @@ import { beginGesture, edit, endGesture, load, setBand, useApp } from "./store.t
 
 // The solver process is played by the test, which answers whatever it is sent.
 type Solve = Extract<ToSolver, { t: "solve" }>;
-const sent: ToSolver[] = [], rules = { density: 30, tips: 1 / 32, feeds: 1 / 8, shortest: 1, reach: 1.5 };
+const sent: ToSolver[] = [], rules = { density: 30, tips: 1 / 32, feeds: 1 / 8, ends: 1 / 8, shortest: 1, reach: 1.5, joins: 1e-4 };
 const port = { postMessage: (m: ToSolver) => { sent.push(m); }, onmessage: null as ((e: { data: FromSolver }) => void) | null };
 const say = (m: FromSolver) => port.onmessage!({ data: m });
 const solves = (ch: "main" | "back") => sent.filter((m): m is Solve => m.t === "solve" && m.ch === ch);

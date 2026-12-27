@@ -7,7 +7,6 @@
   "main": "dist/main.cjs",
   "scripts": {
     "build": "node build.mjs",
-    "launch": "electron .",
     "dev": "node build.mjs --dev",
     "test:app": "node build.mjs && playwright test"
   },

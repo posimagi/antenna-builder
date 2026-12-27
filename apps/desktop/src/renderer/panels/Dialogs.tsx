@@ -44,10 +44,10 @@ function QuickAdd() {
 }
 
 function Deck() {
-  const [text, setText] = useState("Preparing…"), name = useApp((s) => s.project.name);
+  const [text, setText] = useState("Preparing…"), name = useApp((s) => s.project.name), engine = useApp((s) => s.engine?.name ?? "the engine");
   useEffect(() => { deck().then(setText, (e: Error) => setText(e.message)); }, []);
   return <Shell title="Engine input" wide>
-    <p>This is what NEC-5 is given for the frequency being shown. Only conductors are in it: transformers, feedlines, coils, chokes, and tuners are worked out afterward by the app, so running this file on its own gives the bare antenna.</p>
+    <p>This is what {engine} is given for the frequency being shown. Only conductors are in it: transformers, feedlines, coils, chokes, and tuners are worked out afterward by the app, so running this file on its own gives the bare antenna.</p>
     <pre className="deck" tabIndex={0}>{text}</pre>
     <div className="actions"><button onClick={() => void navigator.clipboard.writeText(text)}>Copy</button><button onClick={() => void window.app.exportText(text, name, "nec")}>Save to a file</button></div>
   </Shell>;
