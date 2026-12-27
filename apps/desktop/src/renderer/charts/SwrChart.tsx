@@ -29,7 +29,7 @@ function SwrTable({ answer, pinned, focus, onFocus }: Shown) {
   const tuned = untunedOf(answer).length > 0, now = closestTo(answer.points, focus);
   return (
     <div className="room scroll" tabIndex={0} role="group" aria-label="SWR table"><table aria-label="SWR across the band"><thead><tr><th scope="col">MHz</th><th scope="col">SWR</th>{tuned && <th scope="col">Before the tuner</th>}<th scope="col">R (Ω)</th><th scope="col">X (Ω)</th>{pinned && <th scope="col">Pinned SWR</th>}</tr></thead>
-      <tbody>{answer.points.map((p) => <tr key={p.f} className={p === now ? "on" : ""} onClick={() => onFocus(p.f)}><td>{mhz(p.f)}</td><td>{swrText(p.swr)}</td>{tuned && <td>{swrText(p.untuned ?? NaN)}</td>}<td>{signed(p.z.re)}</td><td>{signed(p.z.im)}</td>{pinned && <td>{swrText(swrAt(pinned.points, p.f))}</td>}</tr>)}</tbody></table></div>
+      <tbody>{answer.points.map((p) => <tr key={p.f} className={p === now ? "on" : ""} onClick={() => onFocus(p.f)}><td><button className="plain" aria-pressed={p === now}>{mhz(p.f)}</button></td><td>{swrText(p.swr)}</td>{tuned && <td>{swrText(p.untuned ?? NaN)}</td>}<td>{signed(p.z.re)}</td><td>{signed(p.z.im)}</td>{pinned && <td>{swrText(swrAt(pinned.points, p.f))}</td>}</tr>)}</tbody></table></div>
   );
 }
 const signed = (n: number) => n.toFixed(1).replace("-", "−");

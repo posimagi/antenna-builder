@@ -249,7 +249,7 @@ class Compiler {
       this.railOf(b.id);
       return this.values[id];
     }
-    if (this.busy.has(id)) throw new FormulaError("These formulas refer to each other in a circle.");
+    if (this.busy.has(id)) throw new FormulaError("Circular reference.");
     if (key === "inductance" && coilBySize(b)) return (this.values[id] = this.wound(b));
     this.busy.add(id);
     let v: number;
@@ -845,7 +845,7 @@ class Compiler {
       });
     }
     if (ground === "perfect") {
-      this.issue("info", "perfect-radials", `Perfect ground does the job of ${this.name(b.id)}, so they aren't simulated.`, { block: b.id });
+      this.issue("info", "perfect-radials", `Simulating ${this.name(b.id)} is unnecessary over perfect ground.`, { block: b.id });
       this.grounds.push({ node, at: hub });
       return;
     }
@@ -917,7 +917,7 @@ class Compiler {
         this.issue("error", "shield-ignored", `The shield of ${this.name(b.id)} is used as a return path, but its outside is set to be ignored.`, { block: b.id, prop: "outside", fixes: isBalanced(b) ? [] : [includeShieldFix(b.id)] });
       }
       for (const c of chokes) {
-        this.issue("info", "idle-choke", isBalanced(b) ? `${this.name(c.id)} does nothing on ${this.name(b.id)}. It works on the outside of a coax.` : `${this.name(c.id)} has nothing to do while the outside of the coax is ignored.`,
+        this.issue("info", "idle-choke", isBalanced(b) ? `${this.name(c.id)} does nothing on ${this.name(b.id)}. It works on the outside of a coax.` : `${this.name(c.id)} has no effect while the outside of the coax is ignored.`,
           { block: c.id, fixes: isBalanced(b) ? [] : [includeShieldFix(b.id)] });
       }
       return;
@@ -926,7 +926,7 @@ class Compiler {
     const floor = this.o.ground.kind === "free" ? -Infinity : COAX.shield + COAX.jacket; // its jacket keeps it off the soil
     const length = this.val(b, "length"), drop = Math.min(length, at[2] - floor);
     if (drop < 0.1) {
-      this.issue("info", "no-drop", `The feedpoint is at ground level, so the outside of ${this.name(b.id)} has no height to run down and isn't included.`, { block: b.id });
+      this.issue("info", "no-drop", `The outside of ${this.name(b.id)} isn't included, because the feedpoint is at ground level.`, { block: b.id });
       return;
     }
     if (length > drop + 0.5) this.issue("info", "coax-rest", `${this.name(b.id)} drops ${this.show(drop)} straight down. The other ${this.show(length - drop)} counts for loss, but not as a wire.`, { block: b.id });
@@ -1124,8 +1124,8 @@ class Compiler {
           this.issue("warn", "open-terminal", `${this.name(b.id)} ${b.type === "radials" ? "aren't" : "isn't"} connected to anything.`, { ...more, fixes: this.returnFixesFor(first.ref) });
         } else if (!whole && TWO_SIDED.includes(b.type) && first.ref === this.side(b, "antenna")[1]) {
           if (b.type !== "transformer" && this.reachesConductor(first.ref)) continue; // the coax shield does it, or something else on the common side
-          this.issue("error", "open-terminal", b.type === "feedline" ? `The ${first.spec.short} of ${this.name(b.id)} is open at the antenna. The return current needs somewhere to flow.`
-            : `The return terminal of ${this.name(b.id)} is open. An end-fed wire needs somewhere for the return current to flow.`, { ...more, fixes: this.returnFixes(this.side(b, "antenna")[0], first.ref, b) });
+          this.issue("error", "open-terminal", b.type === "feedline" ? `The ${first.spec.short} of ${this.name(b.id)} is open at the antenna. The return current has no path.`
+            : `The return terminal of ${this.name(b.id)} is open. The return current has no path.`, { ...more, fixes: this.returnFixes(this.side(b, "antenna")[0], first.ref, b) });
         } else {
           this.issue("error", "open-terminal", whole ? `${this.name(b.id)}: nothing is connected to the ${t.spec.plug!.label.toLowerCase()}.` : `${this.name(b.id)}: “${first.spec.label.toLowerCase()}” isn't connected.`,
             { ...more, fixes: SPECS[b.type].family === "conductor" || b.type === "gamma" ? this.feedFixes() : [] });
@@ -1269,7 +1269,7 @@ class Compiler {
       const zs = s.pieces.flatMap((q) => [q.a[2], q.b[2]]), low = Math.min(...zs);
       if (low < -1e-6) this.issue("error", "below-ground", `${this.name(s.block)} goes ${this.show(-low)} below ground. Raise it or make it shorter.`, { block: s.block });
       else if (s.pieces.some((q) => Math.max(q.a[2], q.b[2]) < this.touch)) {
-        this.issue("error", "at-surface", `${this.name(s.block)} lies exactly at ground level, where results mean nothing. Raise it a little.`, { block: s.block });
+        this.issue("error", "at-surface", `${this.name(s.block)} lies exactly at ground level, which can't be calculated. Raise it.`, { block: s.block });
       }
     }
     const close = Math.min(0.1, LIGHT / this.o.designMHz / 120), all = this.strands.flatMap((s, i) => s.copies ? [] : s.pieces.map((q) => ({ ...q, i, block: s.block })));

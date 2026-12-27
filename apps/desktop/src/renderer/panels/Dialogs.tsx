@@ -40,7 +40,7 @@ function Deck() {
   const [text, setText] = useState("Preparing…"), name = useApp((s) => s.project.name), engine = useApp((s) => s.engine?.name ?? "the engine");
   useEffect(() => { deck().then(setText, (e: Error) => setText(e.message)); }, []);
   return <Shell title="Engine input" wide>
-    <p>This is what {engine} is given for the frequency being shown. Only conductors are in it: transformers, feedlines, coils, chokes, and tuners are worked out afterward by the app, so running this file on its own gives the bare antenna.</p>
+    <p>This is what {engine} is given for the frequency being shown. It contains conductors only. Transformers, feedlines, coils, chokes, and tuners are computed by the app.</p>
     <pre className="deck" tabIndex={0}>{text}</pre>
     <div className="actions"><button onClick={() => void navigator.clipboard.writeText(text)}>Copy</button><button onClick={() => void exportText(text, name, "nec")}>Save to a file</button></div>
   </Shell>;
@@ -58,12 +58,12 @@ function DetailSettings() {
       <option value="short">Shorter{usual ? " (usual)" : ""}</option><option value="same">Same as the rest{usual ? "" : " (usual)"}</option></select></label>;
   };
   return <Shell title="Calculation detail">
-    <p>The engine divides every conductor into short segments. The usual settings suit most antennas.{count ? ` This one has ${count} segments.` : ""}</p>
+    <p>The engine divides every conductor into short segments.{count ? ` This one has ${count} segments.` : ""}</p>
     <div className="detail">
       <NumberInput label="Segments per half wavelength" value={detail?.segments ?? rules.density} min={10} max={200} put={(n) => put({ segments: Math.round(n) === rules.density ? undefined : Math.round(n) })} />
       {lengths("tips", "Segments at open ends")}{lengths("feeds", "Segments beside feedpoints")}
     </div>
-    <p className="help">The usual number is {rules.density}. More segments take longer, and seldom change the answer by much. The current drops to zero at an open end, and short segments there follow it better. Beside a feedpoint they matter most for end-fed wires.</p>
+    <p className="help">The usual number is {rules.density}. Adding segments has diminishing returns.</p>
     <p className="help">{own ? `With a number of their own: ${own}.` : "A single part can have its own number of segments. Select it, and look for Segments among its settings."}</p>
     <div className="actions"><button className="primary" onClick={() => openDialog(null)}>Done</button><button disabled={!detail} onClick={() => put({ segments: undefined, tips: undefined, feeds: undefined })}>Use the usual settings</button></div>
   </Shell>;

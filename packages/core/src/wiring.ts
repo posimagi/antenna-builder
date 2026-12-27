@@ -91,6 +91,7 @@ export function outward(p: Project, points: Groups): { order: string[]; turned: 
 export function canMatch(p: Project, b: Block): boolean {
   if (!["gamma", "stub", "network", "load", "transformer"].includes(b.type)) return false;
   if (b.type !== "load") return true;
+  if (b.kind === "resistor") return false;
   const on = p.blocks.find((x) => x.id === b.mount?.on);
   return !!on && (b.kind !== "linear" || !isIdle(on, p));
 }

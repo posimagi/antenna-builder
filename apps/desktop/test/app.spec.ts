@@ -97,7 +97,7 @@ test("the power adds up, in the drawing as well, and explanations are only in to
   await expect(tileOf(page, "DX gain")).toHaveAttribute("title", /^Average gain at 2–10° above the horizon/);
   await expect(page.locator(".results")).not.toContainText("Average");
   await page.getByRole("tab", { name: "Power" }).click();
-  await expect(page.locator(".losses tr", { hasText: "Ground" })).toHaveAttribute("title", /warms the soil/);
+  await expect(page.locator(".losses tr", { hasText: "Ground" })).toHaveAttribute("title", /absorbed by the ground/);
   const rows = await page.locator(".losses tr").evaluateAll((all) => all.map((r) => [...r.querySelectorAll("th, td:not(.bar)")].map((c) => c.textContent!)));
   expect(rows.map((r) => r[0])).toEqual(["Output", "Coax", "Ground losses", "Resistive losses", "Radiated"]);
   const bars = await page.locator(".losses i").evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.right]; }));
@@ -347,11 +347,11 @@ connections:
   await page.keyboard.press("Control+o"); const chips = page.locator(".bands .band > button:first-child"), checks = page.locator(".checks");
   await settled(page);
   // The band that works isn't bothered by the other one.
-  await expect(chips.nth(0)).toContainText("lowest SWR"); await expect(chips.nth(1)).toHaveText("5 cmtoo large"); await expect(checks).toContainText("Every part is mounted");
+  await expect(chips.nth(0)).toContainText("lowest SWR"); await expect(chips.nth(1)).toHaveText("5 cmtoo large"); await expect(checks).toContainText("No issues found.");
   await chips.nth(1).click();
   await expect(checks).toContainText("too large to calculate on 5 cm"); await expect(page.locator(".results")).toContainText("20 m still works"); await expect(chips.nth(0)).toContainText("lowest SWR");
   await shot(page, "too-large");
-  await checks.getByRole("button", { name: "Show 20 m" }).click(); await expect(chips.nth(0)).toHaveAttribute("aria-pressed", "true"); await expect(checks).toContainText("Every part is mounted");
+  await checks.getByRole("button", { name: "Show 20 m" }).click(); await expect(chips.nth(0)).toHaveAttribute("aria-pressed", "true"); await expect(checks).toContainText("No issues found.");
   await chips.nth(1).click(); await checks.getByRole("button", { name: "Remove 5 cm" }).click(); await expect(chips).toHaveCount(1); await settled(page);
   await rm(file);
 });
@@ -660,6 +660,11 @@ test("a settings file with nonsense in it doesn't stop the app", async ({ folder
   const app = await launch(own), page = await app.firstWindow();
   await page.locator(".new").waitFor();
   await pick(page, "View", "Dark"); await expect.poll(() => page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches)).toBe(true);
+  // Without WebGL, only the 3D view is missing, and its buttons don't cover the message.
+  await page.addInitScript(() => { const usual = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) { return kind.startsWith("webgl") ? null : (usual as (...a: unknown[]) => unknown).call(this, kind, ...rest); } as typeof usual; });
+  await page.reload(); await open(page, "Dipole");
+  await expect(page.getByText("The 3D view requires WebGL.")).toBeVisible(); await expect(page.locator(".view .zoom")).toBeHidden(); await expect(page.locator(".view .overlay")).toBeHidden();
+  await expect(page.locator(".pin").first()).toBeVisible(); await shot(page, "no-webgl");
   await app.close();
 });
 
@@ -698,6 +703,8 @@ test("the SWR is also there as a table, in place of the chart", async ({ page })
   await expect(table.locator("tr.on")).toContainText(await table.locator("tbody tr").nth(3).locator("td").first().innerText()); await settled(page);
   await expect(page.locator(".results h2")).toContainText(await table.locator("tr.on td").first().innerText());
   await shot(page, "swr-table");
+  const other = table.locator("tbody tr").nth(6).getByRole("button"); await other.focus(); await page.keyboard.press("Enter"); // and without a mouse
+  await expect(other).toHaveAttribute("aria-pressed", "true"); await settled(page); await expect(page.locator(".results h2")).toContainText(await other.innerText());
   await page.getByRole("tab", { name: "Power" }).click(); await page.getByRole("tab", { name: "SWR" }).click();
   await expect(table).toBeVisible(); // it stays that way
   await page.getByRole("button", { name: "SWR chart", exact: true }).click(); await expect(chart).toBeVisible(); await expect(table).toHaveCount(0);
@@ -1138,7 +1145,7 @@ test.describe("on the first launch", () => {
   });
 
   test("the app can be looked at without an engine", async ({ page }) => {
-    await page.getByRole("button", { name: "look around first" }).click();
+    await page.getByRole("button", { name: "Continue without an engine" }).click();
     await open(page, "Dipole");
     await expect(page.locator(".add-engine")).toHaveCount(0);
     await expect(selector(page)).toHaveClass(/bad/);

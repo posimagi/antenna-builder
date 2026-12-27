@@ -3,13 +3,14 @@ import { runKey, ZOOM_STEP } from "./commands.ts";
 import { Diagram } from "./diagram/Diagram.tsx";
 import { Checks } from "./panels/Checks.tsx";
 import { Dialogs } from "./panels/Dialogs.tsx";
+import { Guard } from "./panels/Guard.tsx";
 import { Header } from "./panels/Header.tsx";
 import { Inspector } from "./panels/Inspector.tsx";
 import { NewAntenna } from "./panels/NewAntenna.tsx";
 import { Palette } from "./panels/Palette.tsx";
 import { Results } from "./panels/Results.tsx";
 import { Tip } from "./panels/Tip.tsx";
-import { isUnsaved, MOST_ZOOM, select, showDrawing, useApp, zoomDrawing } from "./store.ts";
+import { isUnsaved, MOST_ZOOM, openDialog, select, showDrawing, undo, useApp, zoomDrawing } from "./store.ts";
 import { Coordinates } from "./panels/Coordinates.tsx";
 import { camera, View3d } from "./View3d.tsx";
 import { APP_NAME } from "../shared/name.ts";
@@ -37,6 +38,12 @@ function Zoom({ what, more, less, fit, zoom }: { what: string; more: () => void;
   );
 }
 
+/** If the drawing can't be made, everything else stays, so nothing that isn't saved is lost. */
+function Drawing() {
+  const project = useApp((s) => s.project);
+  return <Guard of={project} instead={<div className="empty"><p>The drawing failed. Undo the last change, or report an issue.</p><div className="actions"><button className="primary" onClick={undo}>Undo</button><button onClick={() => openDialog("report")}>Report an issue</button></div></div>}><Diagram /></Guard>;
+}
+
 export function App() {
   const [big, setBig] = useState<Pane | null>(null), [numbers, setNumbers] = useState(false);
   const choosing = useApp((s) => s.choosing), empty = useApp((s) => !s.project.blocks.length), zoom = useApp((s) => s.view.zoom);
@@ -50,7 +57,7 @@ export function App() {
       <Header />
       <aside className="left"><Palette /><Inspector /></aside>
       {choosing ? <main className="blocks" aria-label="New antenna"><h2>New antenna<span className="grow" />{!empty && <button className="link" onClick={showDrawing}>Cancel</button>}</h2><NewAntenna /></main>
-        : <main className="blocks" aria-label="Blocks"><h2>Blocks <span className="key"><span><i className="support" />Support</span><span><i className="metal" />Conductor</span><span><i className="elec" />Feed system</span></span><span className="grow" /><Zoom what="the drawing" zoom={zoom} more={() => zoomDrawing(ZOOM_STEP)} less={() => zoomDrawing(1 / ZOOM_STEP)} fit={() => zoomDrawing(0)} />{enlarge("blocks", "the blocks")}</h2><Diagram /></main>}
+        : <main className="blocks" aria-label="Blocks"><h2>Blocks <span className="key"><span><i className="support" />Support</span><span><i className="metal" />Conductor</span><span><i className="elec" />Feed system</span></span><span className="grow" /><Zoom what="the drawing" zoom={zoom} more={() => zoomDrawing(ZOOM_STEP)} less={() => zoomDrawing(1 / ZOOM_STEP)} fit={() => zoomDrawing(0)} />{enlarge("blocks", "the blocks")}</h2><Drawing /></main>}
       <section className="view" aria-label={numbers ? "Computed coordinates" : "3D view"}><h2>{numbers ? "Computed coordinates" : "3D view"}<span className="grow" />
         <button className="swap" onClick={() => setNumbers(!numbers)}>{numbers ? "3D view" : "Computed coordinates"}</button>
         {!numbers && <Zoom what="the 3D view" more={() => camera.current?.("+")} less={() => camera.current?.("-")} fit={() => camera.current?.("0")} />}{enlarge("view", numbers ? "the coordinates" : "the 3D view")}</h2>

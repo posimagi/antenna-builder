@@ -46,7 +46,7 @@ export interface Answer {
 }
 export interface Update { issues: Issue[]; answer: Answer | null; done: boolean }
 
-const NO_ANSWER: Issue = { level: "error", code: "no-answer", message: "There is no answer: wired like this, the radio can't deliver any power. Look for something that shorts it, or takes nothing.", fixes: [] };
+const NO_ANSWER: Issue = { level: "error", code: "no-answer", message: "Unsolvable. Check for a short or an open circuit.", fixes: [] };
 
 type Known = Map<number, FrequencyResult>;
 /** Never trades a better pattern for a worse one, or for none. */
@@ -71,11 +71,11 @@ export function judge(fine: Outcome, half: Outcome, own = false): Stability {
   // Half the detail changes the reflection by about 2.4 times the real error of the answer shown (1.5 to 9.7 times, research/scripts/rules_density.ts).
   const stable = match < 0.1 && gain < 0.4 && fine.surplus < 1.03;
   const show = (s: number) => (s < 10 ? s.toFixed(2) : "over 10");
-  if (fine.surplus >= 1.03) return { stable, reason: `The calculation shows ${Math.round((fine.surplus - 1) * 100)}% more power leaving the antenna than reaching it, which can't be. Look for parts that are very close together or very thick${own ? ", or that have too few segments" : ""}.` };
+  if (fine.surplus >= 1.03) return { stable, reason: `The calculation shows ${Math.round((fine.surplus - 1) * 100)}% more power leaving the antenna than reaching it. Check for parts that are very close together or very thick${own ? ", or that have too few segments" : ""}.` };
   const same = match < 0.02 && show(fine.swr) === show(half.swr) && gain < 0.05;
   return {
     stable, reason: same ? `${how} gives the same answer.`
-      : `${how} gives ${show(half.swr) === show(fine.swr) ? "the same SWR" : `SWR ${show(half.swr)} instead of ${show(fine.swr)}`}, and ${gain < 0.05 ? "the same gain" : `${gain.toFixed(1)} dB ${half.figures.gain > fine.figures.gain ? "more" : "less"} gain`}.${stable ? "" : own ? " The number of segments set for a part may be too low." : " Treat small differences between designs with care."}`,
+      : `${how} gives ${show(half.swr) === show(fine.swr) ? "the same SWR" : `SWR ${show(half.swr)} instead of ${show(fine.swr)}`}, and ${gain < 0.05 ? "the same gain" : `${gain.toFixed(1)} dB ${half.figures.gain > fine.figures.gain ? "more" : "less"} gain`}.${stable ? "" : own ? " The number of segments set for a part may be too low." : ""}`,
   };
 }
 

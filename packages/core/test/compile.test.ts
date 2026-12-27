@@ -64,7 +64,7 @@ describe("placing", () => {
     let p = updateBlock(prototype(), "reflector", { length: "1.05 * driven.length" });
     expect(run(p).values["reflector.length"]).toBeCloseTo(10.605);
     p = updateBlock(p, "driven", { length: "reflector.length" });
-    expect(run(p).issues.find((i) => i.code === "bad-value")!.message).toMatch(/circle/);
+    expect(run(p).issues.find((i) => i.code === "bad-value")!.message).toMatch(/Circular reference/);
   });
 
   it("works out spacing from length, and length from that spacing", () => {

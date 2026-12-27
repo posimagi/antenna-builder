@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areasOf, compile, emptyProject, format, parseProject, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
+import { areasOf, canConnect, compile, connect, emptyProject, format, parseProject, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
 import { addPart, designMHz, groundOf, PARTS, STARTERS } from "@app/parts";
 import { along, curve, layout, PAIR, project as nearest, type Scene } from "./layout.ts";
 
@@ -222,6 +222,29 @@ ${parts.trim().split("\n").map((l) => `  ${l.trim()}`).join("\n")}
 connections:
 ${lines.map((l) => `  - ${l}`).join("\n")}
 `);
+  it("draws every design with any one of its lines missing", () => {
+    for (const { project: q } of STARTERS) for (let i = 0; i < q.wires.length; i++) for (const only of [false, true]) {
+      const p = { ...q, wires: only ? [q.wires[i]] : q.wires.filter((_, k) => k !== i) };
+      expect(() => scene(p), `${q.name}, ${only ? "only" : "without"} ${q.wires[i].join(" to ")}`).not.toThrow();
+    }
+  });
+  it("draws whatever comes of adding, connecting, and removing things at random", () => {
+    let seed = 1;
+    const any = <T>(list: T[]): T => { seed = (seed * 48271) % 2147483647; return list[seed % list.length]; };
+    for (let run = 0; run < Number(process.env.RUNS ?? 60); run++) {
+      let p: Project = any([true, false]) ? { ...emptyProject(), bands: ["20m"] } : any(STARTERS).project;
+      const did = [p.name];
+      for (let k = 0; k < 14; k++) {
+        const what = any(["add", "add", "connect", "connect", "connect", "remove", "cut"]), all = p.blocks.flatMap((b) => terminalsOf(b, p).map((t) => t.ref)), one = all.length ? any(all) : "", other = all.length ? any(all) : "";
+        did.push(what === "connect" ? `${one} to ${other}` : what);
+        if (what === "add") { const rails = p.blocks.filter((b) => ["mast", "boom", "element", "wire"].includes(b.type)); p = addPart(p, any(PARTS).id, rails.length && any([true, false]) ? { target: { on: any(rails).id, at: any(["0 m", "1 m", "3 m"]) } } : {}).project; }
+        else if (what === "connect" && one && canConnect(p, one, other)) p = connect(p, one, other);
+        else if (what === "remove" && p.blocks.length > 3) p = removeBlock(p, any(p.blocks).id);
+        else if (what === "cut" && p.wires.length) { const w = any(p.wires); p = { ...p, wires: p.wires.filter((x) => x !== w) }; }
+        expect(() => scene(p), did.join("; ")).not.toThrow();
+      }
+    }
+  });
   it("writes what a coil reads where no name of a terminal is", () => {
     const p = parseProject(`
 format: 2

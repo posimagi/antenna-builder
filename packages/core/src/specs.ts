@@ -106,17 +106,17 @@ const MATERIAL: PropSpec = {
 const INSULATION: PropSpec = {
   key: "insulation", label: "Insulation", kind: "choice", default: "none",
   choices: [["none", "Bare"], ["thin", "Thin"], ["pvc", "House wire"]],
-  help: "Makes a wire act a few percent longer. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate.",
+  help: "Adds a few percent of electrical length. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate.",
 };
 const wireSize = (d: string, label = "Wire size"): PropSpec => ({
   key: "diameter", label, kind: "length", default: d, min: 1e-6, max: 2, help: "A wire gauge such as #14, or a diameter such as 25 mm or 1/2 in.",
 });
 const SEGMENTS: PropSpec = {
   key: "segments", label: "Segments", kind: "number", default: "", min: 1, max: 2000, whole: true, empty: "automatic",
-  help: "How many equal pieces the engine divides it into. While this is empty, the app chooses. More are slower: with 2000, a band can take a minute.",
+  help: "Number of equal pieces for the calculation. Leave empty for automatic.",
 };
 const metalProps = (diameter: string): PropSpec[] => [
-  { key: "metal", label: "Made of", kind: "flag", default: false, choices: [["false", "Wood or fiberglass"], ["true", "Metal"]], help: "Metal is calculated as part of the antenna. Wood and fiberglass are invisible to radio." },
+  { key: "metal", label: "Made of", kind: "flag", default: false, choices: [["false", "Wood or fiberglass"], ["true", "Metal"]], help: "Only conductive materials contribute to the calculation." },
   { ...wireSize(diameter, "Diameter"), when: (b) => b.metal === true },
 ];
 /** The coil in a part, given by its inductance or by its size. */
@@ -227,7 +227,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
   },
   counterpoise: {
     type: "counterpoise", label: "Counterpoise", family: "conductor", mountsOn: ["wire", "element", "mast", "anchor"],
-    about: "A short wire that gives the return current somewhere to go.",
+    about: "A short return wire for an end-fed antenna.",
     props: [
       { key: "length", label: "Length", kind: "length", default: "0.05 * wavelength", min: 1e-4, max: 1000 },
       { key: "heading", label: "Runs toward", kind: "angle", default: "180 deg", help: "Compass bearing: 0° is north, 90° is east." },
@@ -295,9 +295,9 @@ export const SPECS: Record<BlockType, BlockSpec> = {
   },
   tuner: {
     type: "tuner", label: "Tuner", family: "feed", mountsOn: [],
-    about: "Finds the best match at every frequency, as far as its coil and capacitor go.",
+    about: "Finds the lowest SWR at every frequency, within the range of its coil and capacitor.",
     props: [
-      { key: "place", label: "Where", kind: "choice", default: "shack", choices: [["shack", "In the shack"], ["remote", "At the antenna"]], help: "This only says where it is drawn. Connected between the antenna and the coax, it also lowers the SWR on the coax." },
+      { key: "place", label: "Where", kind: "choice", default: "shack", choices: [["shack", "In the shack"], ["remote", "At the antenna"]], help: "Where it is drawn. The connections decide what it does." },
       { key: "inductance", label: "Largest inductance", kind: "inductance", default: "20 uH", min: 1e-9 },
       { key: "capacitance", label: "Largest capacitance", kind: "capacitance", default: "2000 pF", min: 1e-15 },
       { key: "q", label: "Coil Q", kind: "number", default: "150", min: 1, max: 5000 },
@@ -334,7 +334,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
   },
   radio: {
     type: "radio", label: "Radio", family: "feed", mountsOn: [],
-    about: "Where the power goes in, and where SWR is measured.",
+    about: "The transmitter. SWR is measured here.",
     props: [
       { key: "power", label: "Power", kind: "power", default: "100 W", min: 0.001, max: 1e6, help: "With an amplifier, this is what comes out of it." },
       { key: "impedance", label: "Impedance", kind: "resistance", default: "50 ohm", min: 1, max: 5000, help: "SWR is 1 at this impedance." },

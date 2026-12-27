@@ -13,7 +13,7 @@ Can be on: `ground`.
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
 | `height` | Height | length | `10 m` |
-| `metal` | Made of. Metal is calculated as part of the antenna. Wood and fiberglass are invisible to radio. | `false`: wood or fiberglass<br>`true`: metal | `false` |
+| `metal` | Made of. Only conductive materials contribute to the calculation. | `false`: wood or fiberglass<br>`true`: metal | `false` |
 | `diameter` | Diameter. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `50 mm` |
 
 No terminals.
@@ -41,7 +41,7 @@ Can be on: a mast, an anchor point.
 | `length` | Length | length | `5.4 m` |
 | `heading` | Points toward. Compass bearing: 0° is north, 90° is east. | angle | `0 deg` |
 | `attach` | Held at. The point of the boom that sits on the mast. | place | `center` |
-| `metal` | Made of. Metal is calculated as part of the antenna. Wood and fiberglass are invisible to radio. | `false`: wood or fiberglass<br>`true`: metal | `false` |
+| `metal` | Made of. Only conductive materials contribute to the calculation. | `false`: wood or fiberglass<br>`true`: metal | `false` |
 | `diameter` | Diameter. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `50 mm` |
 
 No terminals.
@@ -65,9 +65,9 @@ Can be on: a boom, a mast, `ground`, an anchor point.
 | `fold diameter` | Second diameter. A thicker second conductor raises the impedance, a thinner one lowers it. | length | the same |
 | `diameter` | Diameter. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `25 mm` |
 | `material` | Material | `copper`<br>`aluminum`<br>`steel`: galvanized steel<br>`stainless`: stainless steel<br>`perfect`: lossless | `copper` |
-| `insulation` | Insulation. Makes a wire act a few percent longer. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate. | `none`: bare<br>`thin`<br>`pvc`: house wire | `none` |
+| `insulation` | Insulation. Adds a few percent of electrical length. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate. | `none`: bare<br>`thin`<br>`pvc`: house wire | `none` |
 | `taper` | Tube sections. From the center outward: diameter x length, such as 25 mm x 1.8 m, 19 mm x 1.7 m, 12 mm. The last one runs to the tip. | text | one diameter |
-| `segments` | Segments. How many equal pieces the engine divides it into. While this is empty, the app chooses. More are slower: with 2000, a band can take a minute. | number | automatic |
+| `segments` | Segments. Number of equal pieces for the calculation. Leave empty for automatic. | number | automatic |
 
 Terminals:
 
@@ -93,8 +93,8 @@ Its ends are given by `from` and `to`, and bends between them by `via`. See FILE
 | `fed` | Feedpoint. At an end, the feedline is connected to that end. Along the wire, a feedpoint splits it in two. | `true`, or the place of the feedpoint | not fed |
 | `diameter` | Wire size. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `14 AWG` |
 | `material` | Material | `copper`<br>`aluminum`<br>`steel`: galvanized steel<br>`stainless`: stainless steel<br>`perfect`: lossless | `copper` |
-| `insulation` | Insulation. Makes a wire act a few percent longer. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate. | `none`: bare<br>`thin`<br>`pvc`: house wire | `none` |
-| `segments` | Segments. How many equal pieces the engine divides it into. While this is empty, the app chooses. More are slower: with 2000, a band can take a minute. | number | automatic |
+| `insulation` | Insulation. Adds a few percent of electrical length. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate. | `none`: bare<br>`thin`<br>`pvc`: house wire | `none` |
+| `segments` | Segments. Number of equal pieces for the calculation. Leave empty for automatic. | number | automatic |
 
 Terminals:
 
@@ -116,14 +116,14 @@ Can be on: an element, `ground`, a mast, a wire.
 | `droop` | Droop by | angle | `0 deg` |
 | `diameter` | Wire size. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `14 AWG` |
 | `material` | Material | `copper`<br>`aluminum`<br>`steel`: galvanized steel<br>`stainless`: stainless steel<br>`perfect`: lossless | `copper` |
-| `insulation` | Insulation. Makes a wire act a few percent longer. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate. | `none`: bare<br>`thin`<br>`pvc`: house wire | `none` |
-| `segments` | Segments. How many equal pieces the engine divides it into. While this is empty, the app chooses. More are slower: with 2000, a band can take a minute. | number | automatic |
+| `insulation` | Insulation. Adds a few percent of electrical length. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate. | `none`: bare<br>`thin`<br>`pvc`: house wire | `none` |
+| `segments` | Segments. Number of equal pieces for the calculation. Leave empty for automatic. | number | automatic |
 
 Terminals: `hub`
 
 ## counterpoise
 
-A short wire that gives the return current somewhere to go.
+A short return wire for an end-fed antenna.
 
 Can be on: a wire, an element, a mast, an anchor point.
 
@@ -134,8 +134,8 @@ Can be on: a wire, an element, a mast, an anchor point.
 | `droop` | Slopes down by | angle | `30 deg` |
 | `diameter` | Wire size. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `14 AWG` |
 | `material` | Material | `copper`<br>`aluminum`<br>`steel`: galvanized steel<br>`stainless`: stainless steel<br>`perfect`: lossless | `copper` |
-| `insulation` | Insulation. Makes a wire act a few percent longer. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate. | `none`: bare<br>`thin`<br>`pvc`: house wire | `none` |
-| `segments` | Segments. How many equal pieces the engine divides it into. While this is empty, the app chooses. More are slower: with 2000, a band can take a minute. | number | automatic |
+| `insulation` | Insulation. Adds a few percent of electrical length. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate. | `none`: bare<br>`thin`<br>`pvc`: house wire | `none` |
+| `segments` | Segments. Number of equal pieces for the calculation. Leave empty for automatic. | number | automatic |
 
 Terminals: `near`
 
@@ -229,11 +229,11 @@ Terminals: `antenna.hot`, `antenna.return`, `radio.pin`, `radio.shield`
 
 ## tuner
 
-Finds the best match at every frequency, as far as its coil and capacitor go.
+Finds the lowest SWR at every frequency, within the range of its coil and capacitor.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
-| `place` | Where. This only says where it is drawn. Connected between the antenna and the coax, it also lowers the SWR on the coax. | `shack`: in the shack<br>`remote`: at the antenna | `shack` |
+| `place` | Where. Where it is drawn. The connections decide what it does. | `shack`: in the shack<br>`remote`: at the antenna | `shack` |
 | `inductance` | Largest inductance | inductance | `20 uH` |
 | `capacitance` | Largest capacitance | capacitance | `2000 pF` |
 | `q` | Coil Q | number | `150` |
@@ -285,7 +285,7 @@ No terminals.
 
 ## radio
 
-Where the power goes in, and where SWR is measured.
+The transmitter. SWR is measured here.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
@@ -322,8 +322,8 @@ Terminals: `antenna.pin`, `antenna.shield`
 | `average` | 13 | 0.005 | Pasture, gardens, most suburbs |
 | `poor` | 10 | 0.002 | Rocky, sandy, or hilly |
 | `very poor` | 5 | 0.001 | Cities, dry sand, mountains |
-| `perfect` |  |  | A textbook mirror. Real ground is worse |
-| `free space` |  |  | No ground at all |
+| `perfect` |  |  | A perfect conductor |
+| `free space` |  |  | No ground |
 
 ## Bands
 

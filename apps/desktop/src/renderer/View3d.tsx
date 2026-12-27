@@ -1,4 +1,4 @@
-import { Component, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -10,6 +10,7 @@ import type { Compiled, Vec3 } from "@app/core";
 import { format, frontOf } from "@app/core";
 import { groundOf } from "@app/parts";
 import { logRadius } from "./charts/scale.ts";
+import { Guard } from "./panels/Guard.tsx";
 import { select, useApp } from "./store.ts";
 
 /** Colors come from the style sheet, so that both themes stay in one place. */
@@ -144,12 +145,6 @@ function North({ size, color }: { size: number; color: THREE.Color }) {
   return <sprite position={[size * 1.06, 0, 0]} scale={size * 0.11}><spriteMaterial map={map} depthWrite={false} /></sprite>;
 }
 
-class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
-  override state = { broken: false };
-  static getDerivedStateFromError() { return { broken: true }; }
-  override render() { return this.state.broken ? <p className="empty">The 3D view needs graphics support that isn't available here. Everything else works.</p> : this.props.children; }
-}
-
 /** Size of the pattern, compared with the antenna. */
 const PATTERN = 1.1;
 
@@ -203,7 +198,7 @@ export function View3d({ hidden }: { hidden: boolean }) {
   const lines = useMemo(() => { const g = new THREE.GridHelper(grid.size * 2, 20, colors.line, colors.line); g.rotation.x = Math.PI / 2; return g; }, [grid, colors]);
   return (
     <div className="view3d" hidden={hidden}>
-      <Guard>
+      <Guard instead={<p className="empty">The 3D view requires WebGL.</p>}>
         <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: 38, up: [0, 0, 1], position: [10, -24, 14] }} onPointerMissed={() => select(null)} role="img" aria-label="Antenna in three dimensions. The arrow keys turn it, and plus and minus zoom." tabIndex={0}
           onKeyDown={(e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && camera.current?.(e.key)) e.preventDefault(); }}>
           <ambientLight intensity={1.6} /><directionalLight position={[-3, -4, 6]} intensity={1.7} />

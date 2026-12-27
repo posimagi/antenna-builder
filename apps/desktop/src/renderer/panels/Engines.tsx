@@ -81,7 +81,7 @@ export function Engines() {
       {none && !later && !open && !busy && <div className="add-engine">
         <svg viewBox="0 0 48 66" aria-hidden="true"><path d="M24 61V9M8 26 24 8l16 18" /><path d="M24 61V9M8 26 24 8l16 18" /></svg>
         <div role="status"><b>Add an engine</b><p>It does the calculation, so there are no results without one.</p>
-          <div className="actions">{found && <button className="primary" onClick={() => add(found)}>Add {label(found)}</button>}<button className={found ? "" : "primary"} onClick={() => void getNec2()}>Install NEC-2</button></div><p>You can also <button className="link" onClick={() => setLater(true)}>look around first</button>.</p></div>
+          <div className="actions">{found && <button className="primary" onClick={() => add(found)}>Add {label(found)}</button>}<button className={found ? "" : "primary"} onClick={() => void getNec2()}>Install NEC-2</button></div><p><button className="link" onClick={() => setLater(true)}>Continue without an engine</button></p></div>
       </div>}
 
       <div id="engines" popover="auto" ref={menu} className="menu" role="group" aria-label="Engines" onToggle={(e) => { setOpen(e.newState === "open"); if (e.newState === "open") setProblem(""); }}>
@@ -89,7 +89,7 @@ export function Engines() {
           <li key={e.path}>
             <button className="pick" aria-pressed={e === known} title={e === known && engine?.ok ? "" : e === known ? "Try again" : "Use this engine"} onClick={() => { if (e === known && engine?.ok) menu.current?.hidePopover(); else choose(e.path); }}>
               <b>{label(e)}</b> <span className={state(e) === "not connected" ? "wrong" : "muted"}>{state(e)}</span><span className="path">{e.path}</span></button>
-            <button className="x" aria-label={`Remove ${label(e)} from the list`} title="Remove from the list. The program itself stays where it is." onClick={() => remove(e.path)}>×</button>
+            <button className="x" aria-label={`Remove ${label(e)} from the list`} title="Remove from the list. The program isn't deleted." onClick={() => remove(e.path)}>×</button>
           </li>))}</ul>}
         {known && engine?.problem && <p className="wrong">{engine.problem}{engine.ok ? "" : " Click the engine to try again."}</p>}
         {known && engine?.ok && engine.notes.map((n) => <p key={n}>{n}</p>)}

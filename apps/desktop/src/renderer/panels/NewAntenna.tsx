@@ -16,7 +16,7 @@ export function NewAntenna() {
         <button type="button" onClick={() => void ready().then(openProject)}>Open a file</button></div>
       {first && <fieldset className="units"><legend>Units</legend>{([["metric", "Metric"], ["feet", "Feet and inches"]] as const).map(([k, l]) => <label key={k}><input type="radio" name="units" checked={settings.units === k} onChange={() => void changeSettings({ units: k })} />{l}</label>)}</fieldset>}
       <div className="choices">
-        <fieldset title="The design is made for the lowest of these bands. A fan dipole gets a dipole for each of them."><legend>Bands</legend>
+        <fieldset title="Made for the lowest band. A fan dipole has one dipole per band."><legend>Bands</legend>
           <div className="pick-bands">{bandMenu(settings.region, bands).map((b) => <label key={b.id} className={b.popular ? "popular" : undefined}><input type="checkbox" checked={bands.includes(b.id)} onChange={(e) => setBands(e.target.checked ? [...bands, b.id] : bands.filter((x) => x !== b.id))} />{b.label}</label>)}</div></fieldset>
         <fieldset><legend>Designs</legend>
           <div className="pick-design">{DESIGNS.map((d) => <label key={d.id}><input type="radio" name="design" className="sr" checked={picked === d.id} onChange={() => setPicked(d.id)} />{d.label}</label>)}</div></fieldset>

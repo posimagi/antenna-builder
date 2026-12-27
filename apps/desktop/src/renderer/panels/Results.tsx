@@ -24,11 +24,11 @@ const ABOUT = {
   dx: "Average gain at 2–10° above the horizon, in the direction of the highest gain, when the antenna's main lobe is at 60° or lower.",
   nvis: "Average gain at 76–88° above the horizon, in the direction of the highest gain, when the antenna's main lobe is above 60°.",
   back: "The highest gain, compared with the gain in the opposite direction at the same angle above the horizon.",
-  radiated: "The part of the radio's power that leaves as radio waves, added up over the whole sky.",
+  radiated: "Radiated power as a share of the radio's output, added up over all directions.",
   output: "What the radio delivers. It is a setting of the radio.",
   part: "Lost in this part of the feed system, computed from the voltage and current at its terminals.",
   wire: "Lost in the resistance of the antenna's own conductors, computed from the current in every piece of them.",
-  ground: "What is left after everything else on this list. It warms the soil.",
+  ground: "Power absorbed by the ground.",
   step: "Compared with the power that is left at this point.",
   error: "Nothing in this model can take this power, so it shows how exact the calculation is.",
 };
@@ -55,7 +55,7 @@ export function Results({ tools }: { tools: ReactNode }) {
   const lost = s.engine !== undefined && !s.engine?.ok, any = s.settings.engines.length > 0;
   if (!answer || !focus) {
     const why = lost ? `Nothing can be calculated, because ${any ? "no engine is connected" : "there is no engine yet"}. ${s.engine?.problem ?? ""}` : s.failure ? s.failure.message
-      : s.project.blocks.length === 0 ? "Results appear here as soon as there is an antenna with a radio." : errors ? "Results appear once the problems at the bottom of the window are solved."
+      : s.project.blocks.length === 0 ? "Add an antenna and a radio to see results." : errors ? "Results appear once the problems at the bottom of the window are solved."
         : s.engine === undefined ? "Connecting to the engine…" : s.engineIssues.some((i) => i.level === "error") ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is at the bottom of the window.` : "Calculating…";
     return (
       <section className="results" aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
@@ -121,7 +121,6 @@ export function Results({ tools }: { tools: ReactNode }) {
             <tbody>{powerTable(focus.power, focus.losses).map((r, i) => (
               <tr key={i} className={`from-${r.kind}`} title={ABOUT[r.kind]}><th scope="row">{r.label}</th><td className="bar"><i style={{ marginLeft: `${r.bar[0] * 100}%`, width: `${(r.bar[1] - r.bar[0]) * 100}%` }} /></td><td>{r.watts}</td>
                 <td title={r.unit === "dB" ? ABOUT.step : undefined}>{r.level}<span>{r.unit}</span></td><td>{r.share}</td></tr>))}</tbody></table>
-          <p className="note">A tuner in the radio can hide a high SWR from the transmitter, but not the extra loss in the coax.</p>
         </>}
       </div>
     </section>

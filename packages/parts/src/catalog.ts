@@ -41,8 +41,8 @@ export const SOILS: Soil[] = [
   { id: "average", label: "Average soil", about: "Pasture, gardens, most suburbs", ground: real(13, 0.005) },
   { id: "poor", label: "Poor soil", about: "Rocky, sandy, or hilly", ground: real(10, 0.002) },
   { id: "very-poor", label: "Very poor soil", about: "Cities, dry sand, mountains", ground: real(5, 0.001) },
-  { id: "perfect", label: "Perfect ground", about: "A textbook mirror. Real ground is worse", ground: { kind: "perfect" } },
-  { id: "free-space", label: "Free space", about: "No ground at all", ground: { kind: "free" } },
+  { id: "perfect", label: "Perfect ground", about: "A perfect conductor", ground: { kind: "perfect" } },
+  { id: "free-space", label: "Free space", about: "No ground", ground: { kind: "free" } },
 ];
 
 export function groundOf(p: Project): Ground {

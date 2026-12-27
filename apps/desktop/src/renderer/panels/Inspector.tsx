@@ -281,7 +281,7 @@ function Finder({ word, button, already, find }: { word: string; button: (f: str
       const r = await find(), then = now();
       if (then.project !== at.project || then.f !== at.f) { setState(null); return; }
       about.current = at;
-      if (!r) { setState("Nothing nearby gives an answer."); return; }
+      if (!r) { setState("No solution found."); return; }
       const news = r.changes.map((c) => ({ ...c, b: at.project.blocks.find((x) => x.id === c.block)! })).map((c) => ({ ...c, props: Object.entries(c.props).filter(([k, v]) => propText(c.b, k) !== v) })).filter((c) => c.props.length);
       if (!news.length || (!r.resonant && r.swr >= r.before - 0.005)) { setState(r.resonant ? `Already resonant at ${mhz(at.f)} MHz.` : `${already}: SWR ${swrText(r.before)} at ${mhz(at.f)} MHz.`); return; }
       edit((p) => r.changes.reduce((q, c) => updateBlock(q, c.block, c.props), p));
@@ -289,7 +289,7 @@ function Finder({ word, button, already, find }: { word: string; button: (f: str
       const same = news.every((c) => JSON.stringify(c.props) === JSON.stringify(news[0].props)), alone = same && news[0].props.length === 1; // coils on both sides of an element
       const said = alone ? `${news[0].props[0][1]}${news[0].props[0][0] === "turns" ? " turns" : ""}` : news.map((c) => `${news.length > 1 ? `${names[c.block] ?? c.block}: ` : ""}${c.props.map(([k, v]) => { const s = propSpec(c.b, k)!; return `${s.label.toLowerCase()} ${s.choices?.find(([id]) => id === v)?.[1].toLowerCase() ?? v}`; }).join(", ")}`).join(". ");
       if (r.resonant) { setState(`${news.length > 1 ? "Both set" : "Set"} to ${prettyUnits(said)}. Resonant at ${mhz(at.f)} MHz.`); return; }
-      setState(`${alone && news.length > 1 ? "Both set" : "Set"} to ${prettyUnits(said)}. SWR ${swrText(r.swr)} at ${mhz(at.f)} MHz, was ${swrText(r.before)}.${r.swr > 1.5 ? " It can't get closer than this." : ""}`);
+      setState(`${alone && news.length > 1 ? "Both set" : "Set"} to ${prettyUnits(said)}. SWR ${swrText(r.swr)} at ${mhz(at.f)} MHz, was ${swrText(r.before)}.`);
     } catch (e) { setState(e instanceof Error ? e.message : String(e)); }
   };
   return <div className="trim"><Target f={f} word={word} onBad={setBad} />
@@ -300,14 +300,14 @@ function Trim({ b }: { b: Block }) {
   const project = useApp((s) => s.project);
   const feeds = b.type === "element" ? isDriven(b, project) : b.type === "wire" && wireInputs(b).includes("length") && project.wires.some((w) => w.some((t) => t.startsWith(`${b.id}.`)));
   if (!feeds) return null;
-  return <Finder word="Trim" button={(f) => `Trim length for lowest SWR at ${f} MHz`} already="The length is already the best nearby"
+  return <Finder word="Trim" button={(f) => `Trim length for lowest SWR at ${f} MHz`} already="Already at the lowest SWR"
     find={async () => { const r = await trim(b.id, "length"); return r && { changes: [{ block: b.id, props: { length: r.value } }], swr: r.swr, before: r.before }; }} />;
 }
 
 /** Coils, capacitors, traps, and linear loading that make the antenna resonant. */
 function Tune({ b }: { b: Block }) {
   const project = useApp((s) => s.project), kind = propText(b, "kind");
-  if (kind === "resistor" || !canMatch(project, b)) return null;
+  if (!canMatch(project, b)) return null;
   const what = kind === "linear" ? "length" : kind !== "coil" ? "capacitance" : coilBySize(b) ? "turns" : "inductance";
   return <Finder word="Tune" button={(f) => `Find ${what} for ${f} MHz`} already="Already at the lowest SWR" find={() => match(b.id)} />;
 }
@@ -317,7 +317,7 @@ function MatchIt({ b }: { b: Block }) {
   const project = useApp((s) => s.project);
   if (b.type === "load") return <Tune b={b} />;
   if (!["gamma", "stub", "network", "transformer"].includes(b.type) || !project.wires.some((w) => w.some((t) => t.startsWith(`${b.id}.`)))) return null;
-  return <Finder word="Match" button={(f) => `Match it at ${f} MHz`} already="It is already as good as it gets" find={() => match(b.id)} />;
+  return <Finder word="Match" button={(f) => `Match it at ${f} MHz`} already="Already at the lowest SWR" find={() => match(b.id)} />;
 }
 
 /** A selected line between two terminals, or a cable between two connectors. */
@@ -325,7 +325,7 @@ function Line({ index }: { index: number }) {
   const project = useApp((s) => s.project), names = useApp((s) => s.compiled.names), ends = project.wires[index];
   if (!ends) return null;
   const { label, plugLabel } = terminalNames(project, names), whole = cableAt(project, index).length === 2;
-  return <div className="fields">{ends.map((ref, i) => <Computed key={i} label={i ? "To" : "From"} value={whole ? plugLabel(ref.slice(0, ref.lastIndexOf("."))) : label(ref)} from="A line joins two terminals. It has no length, and doesn't radiate." />)}</div>;
+  return <div className="fields">{ends.map((ref, i) => <Computed key={i} label={i ? "To" : "From"} value={whole ? plugLabel(ref.slice(0, ref.lastIndexOf("."))) : label(ref)} from="A connection, modeled without length." />)}</div>;
 }
 
 export function Inspector() {

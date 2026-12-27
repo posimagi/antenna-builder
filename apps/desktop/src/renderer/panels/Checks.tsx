@@ -31,7 +31,7 @@ export function Checks() {
           {i.fixes.map((f) => <button key={f.label} onClick={() => edit(f.apply)}>{f.label}</button>)}
         </div>
       ))}
-      {!issues.length && !message && !old && <div className="check ok"><span>{empty ? "Nothing to check yet." : "Every part is mounted and every terminal is connected."}</span></div>}
+      {!issues.length && !message && !old && <div className="check ok"><span>{empty ? "No parts yet." : "No issues found."}</span></div>}
     </section>
   );
 }

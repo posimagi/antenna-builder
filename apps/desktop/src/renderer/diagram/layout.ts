@@ -472,7 +472,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const plug = (b: Block, id: string, at: End, tags = true, kind: "metal" | "elec" = "elec") => {
     const refs = plugOf(b, p, id);
     if (!refs) return;
-    const flat = at.dy !== 0, terms = terminalsOf(b, p), [u, w] = refs.map(partner), over = !!u && mateOf(u)?.other === w && !mateOf(u)!.first;
+    const flat = at.dy !== 0, terms = terminalsOf(b, p), [u, w] = refs.map(partner), mate = u && w ? mateOf(u) : null, over = !!mate && mate.other === w && !mate.first;
     const where = (over ? [w, u] : [u, w]).map((r) => pins.find((q) => q.ref === r)), flip = flat && !!where[0] && !!where[1] && (where[0].x > where[1].x + 4 || (where[0].dx < 0 && where[0].dx === where[1].dx && where[0].y > where[1].y)); // of two that leave to the left, the upper one goes around the lower one
     const gap = flat && where[0] && where[1] ? clamp(Math.abs(where[0].x - where[1].x), PAIR.gap, PAIR.widest) : PAIR.gap;
     (flip ? [refs[1], refs[0]] : refs).forEach((ref, i) => {

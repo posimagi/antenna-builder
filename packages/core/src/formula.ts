@@ -123,7 +123,7 @@ class Parser {
     if (!w || this.s[w[0].length] === "." || this.s[w[0].length] === "(") return n;
     if (isWave(w[0])) { this.s = this.s.slice(w[0].length); return { t: "bin", op: "*", a: n, b: { t: "wave" } }; }
     const found = findUnit(w[0]);
-    if (!found) throw new FormulaError(`“${w[0]}” isn't a unit I know.`);
+    if (!found) throw new FormulaError(`Unknown unit “${w[0]}”.`);
     this.s = this.s.slice(w[0].length);
     return { t: "bin", op: "*", a: n, b: { t: "num", ...found } };
   }
@@ -144,7 +144,7 @@ class Parser {
       if (!this.take(")")) throw new FormulaError("A bracket isn't closed.");
       return { t: "fn", name: name.toLowerCase(), args };
     }
-    throw new FormulaError(`I don't know “${name}”. A value looks like 10.2 m, or like 0.95 * Driven.length for a formula.`);
+    throw new FormulaError(`“${name}” isn't defined. Enter a value, such as 10.2 m, or a formula, such as 0.95 * Driven.length.`);
   }
 }
 
@@ -199,7 +199,7 @@ export function evaluateNode(n: Node, ctx: FormulaContext): Quantity {
 /** Evaluate a field. A plain number takes the field's usual unit (metres for a length). */
 export function evaluate(text: string, kind: Kind, ctx: FormulaContext = {}): number {
   const q = evaluateNode(parseFormula(text), ctx);
-  if (!Number.isFinite(q.value)) throw new FormulaError("That doesn't work out to a number.");
+  if (!Number.isFinite(q.value)) throw new FormulaError("The result is NaN.");
   if (sameDim(q.dim, DIMS[kind])) return q.value;
   if (sameDim(q.dim, {})) return q.value * bareUnit(kind, "metric").value;
   const want: Partial<Record<Kind, string>> = { length: "a length", angle: "an angle", power: "a power in watts", number: "a plain number" };
