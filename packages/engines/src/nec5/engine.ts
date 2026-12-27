@@ -75,10 +75,9 @@ export class Nec5Engine implements Engine {
 
   review(_c: Compiled, m: Mesh, _g: Ground): Issue[] {
     const out: Issue[] = [];
-    if (m.segments > this.capabilities.maxSegments) {
-      out.push({ level: "error", code: "engine-too-big", message: `This model needs ${m.segments} segments, which is more than NEC-5 can solve in reasonable time.`, fixes: [] });
-    } else if (m.segments > 2500) {
-      out.push({ level: "info", code: "engine-slow", message: `This is a big model (${m.segments} segments), so results take longer.`, fixes: [] });
+    // The limit on segments belongs to a band, so it is checked where bands are known. 5,934 segments took 16 s for each frequency.
+    if (m.segments > 2500 && m.segments <= this.capabilities.maxSegments) {
+      out.push({ level: "info", code: "engine-slow", message: `This is a big model (${m.segments.toLocaleString("en-US")} segments), so results ${m.segments > 4000 ? "can take several minutes" : "take longer"}.`, fixes: [] });
     }
     return out;
   }

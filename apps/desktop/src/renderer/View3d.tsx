@@ -76,31 +76,44 @@ function PatternSurface({ focus, size, color }: { focus: Focus; size: number; co
   );
 }
 
+/** Turns and zooms the 3D view, for its keys and its buttons. */
+export const camera: { current: ((key: string) => boolean) | null } = { current: null };
+
 /** `front` is the way the antenna points, and goes to the right at first, as in the drawing. */
 function Rig({ center, radius, opened, front: [fx, fy] }: { center: Vec3; radius: number; opened: number; front: [number, number] }) {
-  const { camera, gl, invalidate } = useThree(), controls = useRef<OrbitControls | null>(null), fitted = useRef(0), last = useRef(-1), aimed = useRef(new THREE.Vector3());
+  const { camera: eye, gl, invalidate } = useThree(), controls = useRef<OrbitControls | null>(null), fitted = useRef(0), last = useRef(-1), aimed = useRef(new THREE.Vector3()), [again, setAgain] = useState(0);
   useEffect(() => {
-    const c = new OrbitControls(camera, gl.domElement);
+    const c = new OrbitControls(eye, gl.domElement);
     c.addEventListener("change", () => invalidate());
     c.maxPolarAngle = Math.PI * 0.55;
     controls.current = c;
     fitted.current = 0;
-    return () => c.dispose();
-  }, [camera, gl, invalidate]);
+    /** The arrow keys turn the view, plus and minus go closer and back, and 0 starts afresh. */
+    camera.current = (key) => {
+      if (key === "0") { last.current = -1; setAgain((n) => n + 1); return true; }
+      const by = { ArrowLeft: [-10, 0, 1], ArrowRight: [10, 0, 1], ArrowUp: [0, 8, 1], ArrowDown: [0, -8, 1], "+": [0, 0, 0.85], "=": [0, 0, 0.85], "-": [0, 0, 1 / 0.85] }[key];
+      if (!by) return false;
+      const from = eye.position.clone().sub(c.target), far = from.length() * by[2], turn = Math.atan2(from.y, from.x) + (by[0] * Math.PI) / 180, up = Math.max(-0.14, Math.min(1.55, Math.asin(from.z / from.length()) + (by[1] * Math.PI) / 180));
+      eye.position.copy(c.target).add(new THREE.Vector3(Math.cos(up) * Math.cos(turn), Math.cos(up) * Math.sin(turn), Math.sin(up)).multiplyScalar(far));
+      c.update(); invalidate();
+      return true;
+    };
+    return () => { camera.current = null; c.dispose(); };
+  }, [eye, gl, invalidate]);
   useEffect(() => {
     const c = controls.current;
     if (!c) return;
     // Refit only when the size really changed, so that the view stays put during small edits.
     if (last.current === opened && fitted.current && radius / fitted.current < 1.15 && radius / fitted.current > 0.6 && aimed.current.distanceTo(new THREE.Vector3(...center)) < radius * 0.3) return;
-    const from = last.current === opened && fitted.current ? camera.position.clone().sub(c.target).normalize() : new THREE.Vector3(0.34 * fx + 0.82 * fy, 0.34 * fy - 0.82 * fx, 0.42).normalize();
+    const from = last.current === opened && fitted.current ? eye.position.clone().sub(c.target).normalize() : new THREE.Vector3(0.34 * fx + 0.82 * fy, 0.34 * fy - 0.82 * fx, 0.42).normalize();
     fitted.current = radius; last.current = opened; aimed.current.set(...center);
     c.target.set(...center);
-    camera.position.copy(c.target).addScaledVector(from, radius * 3.1);
-    camera.near = radius / 200; camera.far = radius * 60;
-    camera.updateProjectionMatrix();
+    eye.position.copy(c.target).addScaledVector(from, radius * 3.1);
+    eye.near = radius / 200; eye.far = radius * 60;
+    eye.updateProjectionMatrix();
     c.update();
     invalidate();
-  }, [camera, radius, opened, center, fx, fy, invalidate]);
+  }, [eye, radius, opened, center, fx, fy, invalidate, again]);
   return null;
 }
 
@@ -165,7 +178,8 @@ export function View3d() {
   return (
     <div className="view3d">
       <Guard>
-        <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: 38, up: [0, 0, 1], position: [10, -24, 14] }} onPointerMissed={() => select(null)} aria-label="Antenna in three dimensions">
+        <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: 38, up: [0, 0, 1], position: [10, -24, 14] }} onPointerMissed={() => select(null)} role="img" aria-label="Antenna in three dimensions. The arrow keys turn it, and plus and minus zoom." tabIndex={0}
+          onKeyDown={(e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && camera.current?.(e.key)) e.preventDefault(); }}>
           <ambientLight intensity={1.6} /><directionalLight position={[-3, -4, 6]} intensity={1.7} />
           <primitive object={lines} />
           <North size={grid.size} color={colors.north} />

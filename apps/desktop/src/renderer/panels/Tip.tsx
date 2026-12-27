@@ -1,0 +1,23 @@
+import { useEffect, useRef } from "react";
+
+/** Shows the tooltip of whatever the keyboard goes to. The browser shows them only for the mouse. */
+export function Tip() {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current!, hide = () => { if (el.matches(":popover-open")) el.hidePopover(); };
+    const show = (e: FocusEvent) => { hide(); const t = e.target as Element; requestAnimationFrame(() => { if (document.activeElement === t) open(t); }); }; // a list that is just opening has to finish first
+    const open = (t: Element) => {
+      const around = t.closest?.("label"), about = t.matches?.(":focus-visible") && (t.getAttribute("title") || around?.title);
+      if (!about) return;
+      el.textContent = about;
+      el.showPopover();
+      const at = (around ?? t).getBoundingClientRect(), { offsetWidth: w, offsetHeight: h } = el;
+      el.style.left = `${Math.max(8, Math.min(at.left, innerWidth - w - 8))}px`;
+      el.style.top = `${at.bottom + 6 + h < innerHeight ? at.bottom + 6 : Math.max(8, at.top - h - 6)}px`;
+    };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") hide(); };
+    addEventListener("focusin", show); addEventListener("focusout", hide); addEventListener("keydown", key, true); addEventListener("scroll", hide, true); addEventListener("pointerdown", hide, true);
+    return () => { removeEventListener("focusin", show); removeEventListener("focusout", hide); removeEventListener("keydown", key, true); removeEventListener("scroll", hide, true); removeEventListener("pointerdown", hide, true); };
+  }, []);
+  return <div ref={box} popover="manual" className="tip-box" aria-hidden="true" />;
+}

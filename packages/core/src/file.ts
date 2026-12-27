@@ -10,7 +10,7 @@ export const FILE_FORMAT = 2;
 
 /** What files call each part. Some names stand for a type together with its kind. */
 export const FILE_TYPES: [name: string, type: BlockType, kind?: string][] = [
-  ["mast", "mast"], ["tie point", "anchor"], ["boom", "boom"], ["element", "element"], ["wire", "wire"], ["radials", "radials"], ["counterpoise", "counterpoise"],
+  ["mast", "mast"], ["anchor point", "anchor"], ["boom", "boom"], ["element", "element"], ["wire", "wire"], ["radials", "radials"], ["counterpoise", "counterpoise"],
   ["coil", "load", "coil"], ["trap", "load", "trap"], ["capacitor", "load", "capacitor"], ["resistor", "load", "resistor"],
   ["gamma match", "gamma", "gamma"], ["omega match", "gamma", "omega"], ["T match", "gamma", "tee"],
   ["hairpin", "stub", "hairpin"], ["shunt coil", "stub", "coil"], ["shunt capacitor", "stub", "capacitor"], ["shorted stub", "stub", "shorted"], ["open stub", "stub", "open"],
@@ -62,7 +62,7 @@ const PLACING = ["on", "at", "north", "west", "up", "turn", "bonded"];
 
 function readPart(id: string, v: unknown): Block {
   const where = `parts.${id}`, o = isRecord(v) ? v : fail(`“${where}” should list the settings of a part, starting with its type.`);
-  const wanted = String(o.type ?? ""), known = FILE_TYPES.find(([name]) => name.toLowerCase() === wanted.trim().toLowerCase()) ?? fail(`“${where}” has ${wanted ? `the type “${wanted}”, which isn't known here` : "no type"}. Types are ${FILE_TYPES.map(([n]) => n).join(", ")}.`);
+  const wanted = String(o.type ?? "").replace(/^\s*tie point\s*$/i, "anchor point"), known = FILE_TYPES.find(([name]) => name.toLowerCase() === wanted.trim().toLowerCase()) ?? fail(`“${where}” has ${wanted ? `the type “${wanted}”, which isn't known here` : "no type"}. Types are ${FILE_TYPES.map(([n]) => n).join(", ")}.`);
   const [, type, kind] = known, b: Record<string, unknown> = { id, type, ...(kind !== undefined && kind !== kindDefault(type) ? { kind } : {}) };
   if (type !== "wire" && o.on !== undefined) b.mount = readMount({ ...Object.fromEntries(PLACING.filter((k) => k in o).map((k) => [k, o[k]])), ...(isRecord(o.on) ? o.on : {}) }, where);
   for (const [key, x] of Object.entries(o)) {

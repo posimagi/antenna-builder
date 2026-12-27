@@ -1,12 +1,12 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { type Detail, emptyProject } from "@app/core";
-import { bandOf, PARTS, STARTERS } from "@app/parts";
+import type { Detail } from "@app/core";
+import { PARTS } from "@app/parts";
 import { MENUS, shown } from "../commands.ts";
 import { insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
-import { changeSettings, type Dialog, edit, load, mayLeave, openDialog, openProject, useApp } from "../store.ts";
+import { changeSettings, type Dialog, edit, openDialog, useApp } from "../store.ts";
 import { showEngines } from "./Engines.tsx";
-import { BandOptions, NumberInput } from "./Header.tsx";
+import { NumberInput } from "./Header.tsx";
 import { APP_NAME, REPOSITORY } from "../../shared/name.ts";
 import { type Component, COMPONENTS, issueFor } from "../../shared/report.ts";
 import { version } from "../../../package.json";
@@ -15,22 +15,14 @@ import license from "../../../../../LICENSE?raw";
 
 function Shell({ title, children, wide, close = () => openDialog(null) }: { title: string; children: ReactNode; wide?: boolean; close?: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
+  useEffect(() => {
+    const d = ref.current!;
+    if (!d.open) d.showModal();
+    [...d.querySelectorAll<HTMLElement>("input,select,textarea,button,a,[tabindex]")].find((x) => !x.classList.contains("x"))?.focus(); // not the button that closes it
+    return () => d.close();
+  }, []);
   return <dialog ref={ref} className={wide ? "wide" : ""} aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }} onPointerDown={(e) => { if (e.target === ref.current) close(); }}>
     <div className="sheet"><h1>{title}<button className="x" aria-label="Close" onClick={close}>×</button></h1>{children}</div></dialog>;
-}
-
-function Welcome() {
-  const s = useApp(), [band, setBand] = useState("20m"), firstTime = !s.settings.started;
-  const ready = async () => { if (firstTime) await changeSettings({ started: true }); };
-  const start = async (go: () => void) => { if (!(await mayLeave())) return; await ready(); go(); };
-  return <Shell title={firstTime ? "Welcome" : "New antenna"} wide>
-    {firstTime && <div className="setup"><h3>Units</h3><label><input type="radio" name="units" checked={s.settings.units === "metric"} onChange={() => void changeSettings({ units: "metric" })} /> Metric</label><label><input type="radio" name="units" checked={s.settings.units === "feet"} onChange={() => void changeSettings({ units: "feet" })} /> Feet and inches</label></div>}
-    <div className="from-nothing"><h3>Start from nothing</h3><label>Band <select value={band} onChange={(e) => setBand(e.target.value)}><BandOptions /></select></label>
-      <button className="primary" onClick={() => void start(() => load({ ...emptyProject(), bands: [band] }, null))}>Empty canvas</button><button onClick={() => void ready().then(openProject)}>Open a file</button></div>
-    <h3>Or start from an antenna and take it apart</h3>
-    <div className="starters">{STARTERS.map((x) => <button key={x.id} onClick={() => void start(() => load(structuredClone(x.project), null))}><b>{x.label}</b><span>{x.about}</span><small>{x.project.bands.map((b) => bandOf(b).label).join(", ")}</small></button>)}</div>
-  </Shell>;
 }
 
 function QuickAdd() {
@@ -38,9 +30,9 @@ function QuickAdd() {
   const hits = PARTS.filter((p) => `${p.label} ${p.about} ${p.id}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => +!a.label.toLowerCase().startsWith(q.toLowerCase()) - +!b.label.toLowerCase().startsWith(q.toLowerCase()));
   const n = Math.min(i, hits.length - 1);
   return <Shell title="Add a part">
-    <input autoFocus className="search" placeholder="Type a name, such as choke" aria-label="Part name" value={q} onChange={(e) => { setQ(e.target.value); setI(0); }}
+    <input autoFocus className="search" placeholder="Type a name, such as choke" aria-label="Part name" role="combobox" aria-expanded="true" aria-controls="part-hits" aria-activedescendant={hits[n] && `hit-${hits[n].id}`} value={q} onChange={(e) => { setQ(e.target.value); setI(0); }}
       onKeyDown={(e) => { if (e.key === "ArrowDown") { setI(Math.min(n + 1, hits.length - 1)); e.preventDefault(); } if (e.key === "ArrowUp") { setI(Math.max(n - 1, 0)); e.preventDefault(); } if (e.key === "Enter" && hits[n]) insertPart(hits[n].id); }} />
-    <ul className="hits" role="listbox">{hits.map((p, k) => <li key={p.id} role="option" aria-selected={k === n}><button onClick={() => insertPart(p.id)}><b>{p.label}</b><span>{p.about}</span></button></li>)}</ul>
+    <ul className="hits" role="listbox" id="part-hits" aria-label="Parts">{hits.map((p, k) => <li key={p.id} id={`hit-${p.id}`} role="option" aria-selected={k === n}><button tabIndex={-1} onClick={() => insertPart(p.id)}><b>{p.label}</b><span>{p.about}</span></button></li>)}</ul>
   </Shell>;
 }
 
@@ -82,7 +74,7 @@ const Legal = ({ title, children }: { title: string; children: ReactNode }) => <
   <div className="legal" tabIndex={0} role="region" aria-label={title}>{children}</div>
   <div className="actions"><button onClick={() => openDialog("about")}>Back</button></div></Shell>;
 /** The same text as in DISCLAIMER.md: headings start with ##, and paragraphs are one line each. */
-const Disclaimer = () => <>{disclaimer.split(/\r?\n/).filter((x) => x && !x.startsWith("# ")).map((x) => (x.startsWith("## ") ? <h3 key={x}>{x.slice(3)}</h3> : <p key={x}>{x}</p>))}</>;
+const Disclaimer = () => <>{disclaimer.split(/\r?\n/).filter((x) => x && !x.startsWith("# ")).map((x) => (x.startsWith("## ") ? <h2 key={x}>{x.slice(3)}</h2> : <p key={x}>{x}</p>))}</>;
 
 function About({ checking = false }) {
   const auto = useApp((s) => s.settings.autoUpdate), [said, setSaid] = useState("");
@@ -145,6 +137,6 @@ export function Dialogs() {
   return <><Opened d={d} />{question && <Leave answer={question} />}</>;
 }
 function Opened({ d }: { d: Dialog }) {
-  return d === "welcome" ? <Welcome /> : d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "report" ? <ReportIssue /> : d === "detail" ? <DetailSettings /> : d === "about" || d === "updates" ? <About checking={d === "updates"} />
+  return d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "report" ? <ReportIssue /> : d === "detail" ? <DetailSettings /> : d === "about" || d === "updates" ? <About checking={d === "updates"} />
     : d === "disclaimer" ? <Legal key={d} title="Disclaimer of warranty and limitation of liability"><Disclaimer /></Legal> : d === "license" ? <Legal key={d} title="GNU General Public License, version 3"><pre>{license}</pre></Legal> : null;
 }

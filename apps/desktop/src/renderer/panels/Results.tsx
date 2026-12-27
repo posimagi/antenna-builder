@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { azimuthCut, elevationCut, gainAt, REACH, reach } from "@app/analysis/pattern";
 import { format } from "@app/core";
 import { middleOf, bandOf } from "@app/parts";
-import { mhz, summarize, swrAt } from "../charts/scale.ts";
+import { mhz, summarize, swrAt, percent } from "../charts/scale.ts";
 import { PolarChart } from "../charts/PolarChart.tsx";
 import { SwrChart } from "../charts/SwrChart.tsx";
 import { swrText } from "../diagram/Diagram.tsx";
@@ -12,7 +12,7 @@ import { openDialog, setBand, setFocus, useApp } from "../store.ts";
 
 const db = (n: number) => `${n < -0.05 ? "−" : ""}${Math.abs(n).toFixed(1)}`;
 type Tab = "swr" | "pattern" | "power" | "bands";
-const Tile = ({ label, value, note, about, good }: { label: string; value: ReactNode; note?: string; about: string; good?: boolean }) => <div className="tile" title={about}><span>{label}</span><b className={good ? "good" : undefined}>{value}</b>{note && <small>{note}</small>}</div>;
+const Tile = ({ label, value, note, about, good }: { label: string; value: ReactNode; note?: string; about: string; good?: boolean }) => <div className="tile" title={about} role="group" tabIndex={0} aria-label={`${label}: ${typeof value === "string" ? value : ""}${note ? `, ${note}` : ""}`}><span>{label}</span><b className={good ? "good" : undefined}>{value}</b>{note && <small>{note}</small>}</div>;
 
 /** An SWR below this and a radiated share above this, as they are shown, are green. */
 const GOOD = { swr: 1.5, radiated: 60 };
@@ -53,8 +53,8 @@ export function Results({ tools }: { tools: ReactNode }) {
   const lost = s.engine !== undefined && !s.engine?.ok, any = s.settings.engines.length > 0;
   if (!answer || !focus) {
     const why = lost ? `Nothing can be calculated, because ${any ? "no engine is connected" : "there is no engine yet"}. ${s.engine?.problem ?? ""}` : s.failure ? s.failure.message
-      : s.project.blocks.length === 0 ? "Results appear here as soon as there is an antenna with a radio." : errors ? "Results appear once the problems listed under Checks are solved."
-        : s.engine === undefined ? "Connecting to the engine…" : s.engineIssues.some((i) => i.level === "error") ? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is listed under Checks.` : "Calculating…";
+      : s.project.blocks.length === 0 ? "Results appear here as soon as there is an antenna with a radio." : errors ? "Results appear once the problems at the bottom of the window are solved."
+        : s.engine === undefined ? "Connecting to the engine…" : s.engineIssues.some((i) => i.level === "error") ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is at the bottom of the window.` : "Calculating…";
     return (
       <section className="results" aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
         <div className="empty"><p>{why}</p>
@@ -66,6 +66,14 @@ export function Results({ tools }: { tools: ReactNode }) {
   }
   const f = focus.figures, word = s.pinned?.word, pin = s.pinned?.answers[s.band], old = pin?.focus, all = f.beamwidth === null && f.frontToBack < 1.5;
   const { grid } = focus.pattern, free = grid.dTheta * (grid.thetas - 1) > 90, high = f.elevation > 70 && !free, side = high ? 30 : f.elevation, outer = Math.max(f.gain, old?.figures.gain ?? -99), far = reach(f);
+  /** Arrow keys go from tab to tab, as everywhere else. */
+  const step = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    const all = [...e.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>("[role=tab]")], at = all.indexOf(e.currentTarget), to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = all[(to + all.length) % all.length];
+    next.focus(); next.click();
+  };
   return (
     <section className={`results ${s.fresh ? "" : "stale"}`} aria-label="Results" aria-busy={s.busy}>
       <h2>Results at {mhz(focus.f)} MHz {s.busy && <span className="busy">calculating {answer.points.length} of {answer.expected}</span>}
@@ -76,8 +84,9 @@ export function Results({ tools }: { tools: ReactNode }) {
         {s.pinned ? <button className="link" onClick={() => useApp.setState({ pinned: null })}>Unpin {s.pinned.label}</button>
           : <><button className="link" title="Keep these results on the charts while you change things" onClick={() => useApp.setState({ pinned: { label: "this version", word: "was", answers: s.answers } })}>Pin to compare</button>
             <button className="link" title="Show a dipole as high as the top of this antenna, fed without loss" disabled={!s.fresh} onClick={() => void compareWithDipole()}>Compare with a dipole</button></>}
-        <button className="link" title="How finely conductors are divided for the calculation" onClick={() => openDialog("detail")}>{s.project.detail ? "Detail (changed)" : "Detail"}</button>
+        <button className="link" title="How finely conductors are divided for the calculation" onClick={() => openDialog("detail")}>{s.project.detail ? "Calculation detail (changed)" : "Calculation detail"}</button>
       </div>
+      <p className="sr" role="status">{s.fresh && !s.busy ? `Results at ${mhz(focus.f)} megahertz: SWR ${swrText(focus.swr)}, gain ${db(f.gain)} dBi.` : ""}</p>
       <div className="tiles">
         <Tile label="SWR" value={swrText(focus.swr)} good={+focus.swr.toFixed(2) < GOOD.swr} about={`At the radio, for ${format(answer.z0, "resistance")}.`} note={pin ? `${word} ${swrText(swrAt(pin.points, focus.f))}` : undefined} />
         <Tile label="Gain" value={`${db(f.gain)} dBi`} note={old ? `${word} ${db(old.figures.gain)}` : undefined} about={ABOUT.gain} />
@@ -88,11 +97,11 @@ export function Results({ tools }: { tools: ReactNode }) {
       </div>
       {s.stability && !s.stability.stable && <p className="unstable" role="alert"><b>⚠ This calculation isn't stable.</b> {s.stability.reason}</p>}
       <div className="tabs" role="tablist">
-        {([["swr", "SWR"], ["pattern", "Pattern"], ["power", "Power"], ...(s.project.bands.length > 1 ? [["bands", "All bands"]] : [])] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+        {([["swr", "SWR"], ["pattern", "Pattern"], ["power", "Power"], ...(s.project.bands.length > 1 ? [["bands", "All bands"]] : [])] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" id={`tab-${k}`} aria-selected={tab === k} aria-controls="tab-panel" tabIndex={tab === k ? 0 : -1} onClick={() => setTab(k)} onKeyDown={step}>{l}</button>)}
       </div>
       {s.pinned && <div className="legend"><span><i className="now" />Now</span><span><i className="pinned" />{s.pinned.label[0].toUpperCase() + s.pinned.label.slice(1)}</span>{!pin && <em>{s.pinned.word === "dipole" ? "No results for the dipole on this band yet." : "The pinned version has no results for this band."}</em>}
         {old && Math.abs(old.f - focus.f) > 1e-6 && <em>Its gain and pattern are for {mhz(old.f)} MHz.</em>}</div>}
-      <div className="body" role="tabpanel">
+      <div className="body" role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
         {tab === "swr" && <SwrChart answer={answer} pinned={pin} focus={s.focus ?? middleOf(bandOf(s.band))} onFocus={setFocus} />}
         {tab === "pattern" && <>
           <div className="polars">
@@ -109,7 +118,7 @@ export function Results({ tools }: { tools: ReactNode }) {
         {tab === "power" && <>
           <table className="losses"><caption>Of {format(focus.power, "power")} from the radio</caption>
             <tbody>{focus.losses.map((l) => { const k = Math.max(0, l.watts / focus.power); return (
-              <tr key={l.label + l.block} className={l.kind === "radiated" ? "good" : ""} title={ABOUT[l.kind]}><td>{l.label}</td><td className="bar"><i style={{ width: `${Math.min(100, k * 100)}%` }} /></td><td>{format(l.watts, "power")}</td><td>{Math.round(k * 100)}%</td></tr>); })}</tbody></table>
+              <tr key={l.label + l.block} className={l.kind === "radiated" ? "good" : ""} title={ABOUT[l.kind]}><td>{l.label}</td><td className="bar"><i style={{ width: `${Math.min(100, k * 100)}%` }} /></td><td>{format(l.watts, "power")}</td><td>{percent(k)}</td></tr>); })}</tbody></table>
           <p className="note">A tuner in the radio can hide a high SWR from the transmitter, but not the extra loss in the coax.</p>
         </>}
       </div>

@@ -26,7 +26,7 @@ const timed = (page: Page, key: string) => page.evaluate((k) => new Promise<{ fi
 test("speed", async ({ page }) => {
   test.setTimeout(90_000);
   const out: Record<string, unknown> = {};
-  await page.locator(".starters button", { hasText: "Three-element Yagi" }).first().click();
+  await page.getByRole("checkbox", { name: "20 m", exact: true }).check(); await page.getByText("Three-element Yagi", { exact: true }).click(); await page.getByRole("button", { name: "From design" }).click();
   await calm(page);
 
   const director = page.locator('.bar[aria-label^="Director"]');

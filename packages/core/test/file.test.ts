@@ -69,6 +69,10 @@ describe("antenna files", () => {
     const bomb = `a: &a [x,x,x,x,x,x,x,x,x]\n${"bcdefghi".split("").map((c, i) => `${c}: &${c} [${Array(9).fill(`*${"abcdefghi"[i]}`).join(",")}]`).join("\n")}\nparts: {m: {type: mast, height: *i}}`;
     expect(() => parseProject(bomb)).toThrow();
   });
+  it("still open with the old name of anchor points", () => {
+    const p = file("parts: {tree: {type: Tie point, on: ground, height: 7 m}}");
+    expect(p.blocks[0].type).toBe("anchor"); expect(serializeProject(p)).toContain("type: anchor point");
+  });
   it("are checked against the same rules as a project in memory", () => {
     expect(ProjectSchema.safeParse({ blocks: [{ id: "a", type: "mast" }, { id: "a", type: "mast" }] }).success).toBe(false);
   });

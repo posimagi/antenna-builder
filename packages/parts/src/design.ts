@@ -1,0 +1,99 @@
+// Makes a starter for the bands someone picked: everything that belongs to the wavelength grows or shrinks with it.
+//
+// Tubes, spacings, coils, and capacitors change in proportion, so that a beam or a match keeps working. Wire keeps its gauge, and its length makes up
+// for that. Supports get no lower on the higher bands, and on the lower ones no taller than what most people can put up, unless the antenna needs it.
+
+import { type Block, compile, evaluate, LIGHT, type Mount, type Project, SPECS, toInput } from "@app/core";
+import { bandOf, BANDS, CABLES, designMHz, groundOf, middleOf } from "./catalog.ts";
+import { resonantLength } from "./create.ts";
+import { type Starter, STARTERS } from "./starters.ts";
+
+/** The starters to choose from. Those for one part of the spectrum stand in for another one there. */
+export const DESIGNS = STARTERS.filter((s) => !s.like);
+
+const middle = (band: string) => middleOf(bandOf(band));
+const byFrequency = (bands: readonly string[]) => BANDS.filter((b) => bands.includes(b.id)).map((b) => b.id);
+const isCoax = (b: Block) => CABLES.find((c) => c.id === b.cable)?.coax ?? true;
+const isGauge = (v: unknown) => /awg|#/i.test(String(v));
+
+/** Taller than this only if the antenna wouldn't fit otherwise. In meters. */
+const TALL = 15;
+/** No tube gets thicker than this, except a tower, which can double. In meters. */
+const WIDE = 0.2;
+
+/** The way a person would write it down. */
+const neat = (v: number) => { const step = v > 2 ? 0.01 : v > 0.2 ? 0.001 : v > 0.05 ? 1e-4 : 10 ** (Math.floor(Math.log10(v)) - 2); return toInput(Math.round(v / step) * step, "length"); };
+
+export function design(starter: Starter, picked: readonly string[]): Project {
+  const bands = byFrequency(picked), f = middle(bands[0]);
+  const near = (s: Starter) => Math.abs(Math.log(designOf(s.project) / f)), from = [starter, ...STARTERS.filter((s) => s.like === starter.id)].reduce((a, b) => (near(b) < near(a) ? b : a)).project;
+  const named = from.name.replace(/^\d+ m( and \d+ m)? /, "");
+  const name = named === from.name ? named : starter.id !== "fan" ? `${bandOf(bands[0]).label} ${named}` : bands.length > 3 ? "Fan dipole" : `${list(bands.map((b) => bandOf(b).label))} ${named}`;
+  return { ...raise(from, starter.id === "fan" ? fan(from, bands) : resize(from, designOf(from), f), designOf(from) / f), name, bands };
+}
+/** Starters are cut for their lowest band. */
+const designOf = (p: Project) => middle(byFrequency(p.bands)[0]);
+const list = (x: string[]) => (x.length < 3 ? x.join(" and ") : `${x.slice(0, -1).join(", ")}, and ${x.at(-1)}`);
+
+const FIXED = new Set(["depth", "height"]); // `raise` takes care of heights
+function resize(p: Project, from: number, to: number): Project { return { ...p, blocks: p.blocks.map((b) => resizeBlock(b, from, to)) }; }
+function resizeBlock(b: Block, from: number, to: number): Block {
+  const k = from / to;
+  if (k === 1 || (b.type === "feedline" && isCoax(b))) return b; // coax is as long as the way to the shack
+  if (b.type === "tuner") return b;
+  const out: Block = { ...b }, length = (v: unknown) => evaluate(String(v), "length");
+  const gauge = isGauge(b.diameter), old = b.diameter === undefined ? 0 : length(b.diameter), thick = !gauge ? Math.min(old * k, Math.max(old * 2, WIDE)) : Math.min(old, LIGHT / to < 1 ? LIGHT / to / 150 : Infinity);
+  // What is thicker for its wavelength is resonant when it is a little shorter.
+  const cut = old && Math.abs(thick / old / k - 1) > 1e-6 && (b.type === "element" || b.type === "wire" || b.type === "radials") ? resonantLength(LIGHT / to, thick) / LIGHT * to / (resonantLength(LIGHT / from, old) / LIGHT * from) : 1;
+  for (const s of SPECS[b.type].props) {
+    const v = b[s.key];
+    if (v === undefined || v === "" || FIXED.has(s.key)) continue;
+    if (s.key === "diameter" || s.key === "foldDiameter") out[s.key] = gauge && thick === old ? v : neat(s.key === "diameter" ? thick : length(v) * k);
+    else if (s.key === "foldSpacing") out[s.key] = neat(Math.max(length(v) * k, thick * 4));
+    else if (s.kind === "length") out[s.key] = neat(length(v) * k * (s.key === "length" ? cut : 1));
+    else if ((s.kind === "inductance" || s.kind === "capacitance")) out[s.key] = toInput(+(evaluate(String(v), s.kind) * k).toPrecision(3), s.kind);
+  }
+  const at = (m: Mount): Mount => ({
+    ...m,
+    ...(m.at && /^[\d.]+ ?(m|cm|mm)$/.test(m.at) && length(m.at) ? { at: neat(length(m.at) * k) } : {}),
+    ...(m.offset ? { offset: m.offset.map((v, i) => (i < 2 && length(v) ? toInput(length(v) * k, "length") : v)) as Mount["offset"] } : {}),
+  });
+  for (const key of ["mount", "from", "to"] as const) if (out[key]) out[key] = at(out[key]);
+  if (out.via) out.via = out.via.map(at);
+  return out;
+}
+
+/** One dipole for each band, each turned a little from the last. */
+function fan(p: Project, bands: string[]): Project {
+  const [long, short] = p.blocks.filter((b) => b.type === "element"), turn = Math.min(25, 180 / bands.length), { mount } = long;
+  const all = bands.map((band, i): Block => ({
+    ...(i ? resizeBlock(short, middle("20m"), middle(band)) : resizeBlock(long, middle("40m"), middle(band))),
+    id: i === 0 ? long.id : i === 1 ? short.id : `${short.id}${i}`, name: `${bandOf(band).label} dipole`, mount: { ...mount!, ...(i ? { turn: `${+(turn * i).toFixed(1)} deg` } : {}) },
+  }));
+  const wires = p.wires.filter((w) => !w.some((t) => t.startsWith(`${long.id}.`) || t.startsWith(`${short.id}.`)));
+  const lines = p.wires.filter((w) => w.some((t) => t.startsWith(`${long.id}.`)));
+  return { ...p, blocks: p.blocks.flatMap((b) => (b === long ? all : b === short ? [] : [b])), wires: [...all.flatMap((b) => lines.map((w) => w.map((t) => t.replace(`${long.id}.`, `${b.id}.`)) as typeof w)), ...wires] };
+}
+
+/** Sets the heights of the supports, and lets sloping wires slope less where they would come too close to the ground. */
+function raise(old: Project, p: Project, k: number): Project {
+  if (k === 1) return p;
+  const held = p.blocks.filter((b) => (b.type === "mast" || b.type === "anchor") && b.mount?.on === "ground"), high = (b: Block) => evaluate(String(old.blocks.find((x) => x.id === b.id)!.height), "length");
+  const upright = p.blocks.find((b) => b.type === "element" && b.orientation === "upright" && b.mount?.on === "ground"), up = upright?.mount?.offset?.[2];
+  // Where a vertical or a tower stands on the ground, everything above it belongs to the antenna.
+  const grounded = (upright && !up) || held.some((b) => b.metal === true), tops = up ? [evaluate(up, "length")] : held.map(high), top = Math.max(...tops), low = Math.min(...tops);
+  const now = k < 1 ? top : Math.max(Math.min(top * k, Math.max(top, TALL)), (top - low) * k + low);
+  const to = (h: number) => (grounded ? h * k : now - (top - h) * k);
+  const rough = (h: number) => toInput(grounded ? +h.toPrecision(3) : Math.round(h * 10) / 10, "length");
+  const q: Project = { ...p, blocks: p.blocks.map((b) => (held.includes(b) ? { ...b, height: rough(to(high(b))) } : b.type === "feedline" && isCoax(b) && !grounded && now > top ? { ...b, length: rough(evaluate(String(b.length), "length") + now - top) } // it still has to reach
+    : b === upright && up ? { ...b, mount: { ...b.mount!, offset: [b.mount!.offset![0], b.mount!.offset![1], rough(now)] } } : b)) };
+  const lowest = (x: Project) => { const c = compile(x, { ground: groundOf(x), designMHz: designMHz(x) }); return (id: string) => c.strands.filter((s) => s.block === id).reduce((m, s) => s.pieces.reduce((n, y) => Math.min(n, y.a[2], y.b[2]), m), Infinity); };
+  const before = lowest(old), after = lowest(q), c = compile(q, { ground: groundOf(q), designMHz: designMHz(q) });
+  return { ...q, blocks: q.blocks.map((b) => {
+    if (!b.droop || (b.type !== "element" && b.type !== "radials")) return b;
+    const least = Math.min(3, before(old.blocks.some((x) => x.id === b.id) ? b.id : old.blocks.find((x) => x.type === b.type)!.id));
+    if (after(b.id) >= least - 0.05) return b;
+    const arm = c.values[`${b.id}.length`] / (b.type === "element" ? 2 : 1), hub = c.places[b.id][2];
+    return { ...b, droop: `${Math.max(0, Math.floor((Math.asin(Math.min(1, Math.max(0, hub - least) / arm)) * 180) / Math.PI))} deg` };
+  }) };
+}

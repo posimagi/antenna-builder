@@ -18,7 +18,7 @@ Can be on: `ground`.
 
 No terminals.
 
-## tie point
+## anchor point
 
 A tree, stake, or roof edge to tie a wire to. It isn't part of the simulation.
 
@@ -34,7 +34,7 @@ No terminals.
 
 Sets the spacing of the elements on it. Drag them along it.
 
-Can be on: a mast, a tie point.
+Can be on: a mast, an anchor point.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
@@ -50,13 +50,13 @@ No terminals.
 
 A rod or wire that radiates.
 
-Can be on: a boom, a mast, `ground`, a tie point.
+Can be on: a boom, a mast, `ground`, an anchor point.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
 | `length` | Length | length | `0.48 * wavelength` |
 | `fed` | Role | `true`, or the place of the feedpoint | not fed |
-| `orientation` | Direction | `across`: across its support<br>`upright`: standing up | `upright` on the ground, otherwise `across` |
+| `orientation` | Direction | `across`: horizontal<br>`upright`: vertical | `upright` on the ground, otherwise `across` |
 | `droop` | Arms droop by | angle | `0 deg` |
 | `bend` | Ends | `none`: straight<br>`down`: bent down<br>`up`: bent up<br>`forward`: bent forward<br>`back`: bent back | `none` |
 | `bend length` | Length of each bent end | length | `0.07 * wavelength` |
@@ -125,7 +125,7 @@ Terminals: `hub`
 
 A short wire that gives the return current somewhere to go.
 
-Can be on: a wire, an element, a mast, a tie point.
+Can be on: a wire, an element, a mast, an anchor point.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
@@ -226,7 +226,7 @@ Terminals:
 
 A balun or unun. It is solved as a circuit, so changing it needs no new simulation.
 
-Can be on: an element, a wire, a mast, a boom, a tie point.
+Can be on: an element, a wire, a mast, a boom, an anchor point.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|

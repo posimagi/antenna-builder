@@ -2,14 +2,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Loss, Side as SideReading } from "@app/analysis";
 import { cableAt, canConnect, connect, endIds, format, isWired, type Project, references, removeBlock, SPECS, toInput, updateBlock } from "@app/core";
 import { addPart, duplicatePart, mountOn, type PartId, partOf } from "@app/parts";
-import { beginGesture, edit, endGesture, select, selectLine, units, useApp } from "../store.ts";
-import { BOX, curve, type End, type Fronts, layout, PAIR, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
+import { beginGesture, edit, endGesture, MOST_ZOOM, select, selectLine, units, useApp } from "../store.ts";
+import { BOX, curve, type End, layout, PAIR, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
 
 type Drag =
   | { t: "slide"; id: string; on: string; grab: number; from: Pt; moved: boolean }
   | { t: "box"; id: string; grab: Pt; from: Pt; moved: boolean; loose: boolean; top: number }
-  | { t: "link"; from: End & { ref: string }; to: Pt };
+  | { t: "link"; from: End & { ref: string }; to: Pt }
+  | { t: "pan"; /** On screen. */ from: Pt; /** What was in the middle. */ mid: Pt; moved: boolean };
 
+const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
 export interface PartDrop { on: string; at: string }
 /** Lets the parts list ask what is under the pointer while a part is dragged over the diagram. */
 export const dropZone: { find: ((x: number, y: number, part: PartId) => { target: PartDrop | null } | null) | null } = { find: null };
@@ -34,21 +36,20 @@ function useReadings() {
     if (!f) return out;
     for (const b of project.blocks) {
       const r = f.parts[b.id], lost = r && r.lost > f.power * 1e-3 ? [`${format(r.lost, "power", "metric")} lost`] : [];
-      if (b.type === "radio") out[b.id] = [`SWR ${swrText(f.swr)}`];
-      else if (!r) continue;
+      if (!r) continue;
       else if (b.type === "load") out[b.id] = [[`${((r.volts ?? 0) / 1000).toFixed(1)} kV`, ...lost].join(", ")];
       else if (lost.length) out[b.id] = lost;
     }
     return out;
   }, [answer, project]);
 }
-/** The SWR on each side of the parts between the antenna and the radio, where something is connected. */
+/** The SWR at each connector of the feed system, where something is connected. */
 function useSides() {
-  const parts = useApp((s) => s.answers[s.band]?.focus?.parts), project = useApp((s) => s.project);
+  const answer = useApp((s) => s.answers[s.band]), project = useApp((s) => s.project);
   return useMemo(() => (id: string, side: Side): { text: string; about: string } | null => {
-    const r = parts?.[id]?.sides?.[side];
+    const f = answer?.focus, r = f && (typeOf(project, id) === "radio" ? { z: f.z, swr: f.swr, z0: answer.z0, line: false } : f.parts[id]?.sides?.[side]);
     return r && isWired(project, `${id}.${side}`) ? { text: `SWR ${sideText(r.swr)}`, about: sideAbout(project, id, side, r) } : null;
-  }, [parts, project]);
+  }, [answer, project]);
 }
 /** Power that goes somewhere other than into a block: `null` until there is an answer, or if it is next to nothing. */
 const useWatts = (kind: Loss["kind"]) => useApp((s) => { const f = s.answers[s.band]?.focus, l = f?.losses.find((x) => x.kind === kind); return f && l && l.watts > f.power * 1e-3 ? format(l.watts, "power", "metric") : null; });
@@ -61,11 +62,11 @@ export function Diagram() {
   const system = useApp((s) => s.settings.units), fresh = useApp((s) => s.fresh), readings = useReadings(), sideOf = useSides();
   const soil = useWatts("ground"), wire = useWatts("wire"), sky = useWatts("radiated");
   const [room, setRoom] = useState({ w: 660, h: 660 });
-  const dragging = useApp((s) => s.dragging), fronts = useRef<Fronts>({});
-  const scene = useMemo<Scene>(() => layout(project, compiled, { show: (v) => format(v, "length", system), readings, room, ...(dragging ? { fronts: fronts.current } : {}) }), [project, compiled, system, readings, room, dragging]);
-  useEffect(() => { fronts.current = scene.fronts; }, [scene]);
+  const dragging = useApp((s) => s.dragging), still = useRef<Pick<Scene, "fronts" | "heights"> | null>(null); // what stays as it is while a part is dragged
+  const scene = useMemo<Scene>(() => layout(project, compiled, { show: (v) => format(v, "length", system), readings, room, ...(dragging ? still.current : {}) }), [project, compiled, system, readings, room, dragging]);
+  useEffect(() => { still.current = { fronts: scene.fronts, heights: scene.heights }; }, [scene]);
   const svg = useRef<SVGSVGElement>(null), drag = useRef<Drag | null>(null);
-  const [live, setLive] = useState<Drag | null>(null), [glow, setGlow] = useState<string[]>([]);
+  const [live, setLive] = useState<Drag | null>(null), [glow, setGlow] = useState<string | null>(null); // the one part that would take what is dragged
   const at = (e: { clientX: number; clientY: number }): Pt => {
     const m = svg.current!.getScreenCTM()!.inverse(), p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m);
     return { x: p.x, y: p.y };
@@ -76,6 +77,29 @@ export function Diagram() {
     o.observe(svg.current!);
     return () => o.disconnect();
   }, []);
+
+  // ---------- zoom ----------
+  const view = useApp((s) => s.view), share = Math.min(room.w / scene.width, room.h / scene.height), seen = { w: room.w / share / view.zoom, h: room.h / share / view.zoom };
+  /** The middle of what is seen, never so far out that there is an empty edge. */
+  const middle = (x: number, y: number): Pt => ({ x: seen.w >= scene.width ? scene.width / 2 : clamp(x * scene.width, seen.w / 2, scene.width - seen.w / 2), y: seen.h >= scene.height ? scene.height / 2 : clamp(y * scene.height, seen.h / 2, scene.height - seen.h / 2) });
+  const mid = middle(view.x, view.y), goTo = (q: Pt, zoom = view.zoom) => useApp.setState({ view: { zoom, x: q.x / scene.width, y: q.y / scene.height } });
+  const wheel = useRef<(e: WheelEvent) => void>(() => {});
+  wheel.current = (e) => {
+    e.preventDefault();
+    if (drag.current?.t === "pan") return;
+    const p = at(e), zoom = clamp(view.zoom * Math.exp(-(e.deltaMode ? e.deltaY * 33 : e.deltaY) * (e.ctrlKey ? 0.01 : 0.0018)), 1, MOST_ZOOM), k = view.zoom / zoom; // two fingers on a touchpad count as Ctrl
+    if (zoom !== view.zoom) goTo({ x: p.x + (mid.x - p.x) * k, y: p.y + (mid.y - p.y) * k }, zoom); // what is under the pointer stays there
+  };
+  useEffect(() => { const el = svg.current!, on = (e: WheelEvent) => wheel.current(e); el.addEventListener("wheel", on, { passive: false }); return () => el.removeEventListener("wheel", on); }, []);
+  /** Brings a part into sight, if it isn't. */
+  const reveal = (el: Element | null) => {
+    if (!el || view.zoom <= 1) return;
+    const r = el.getBoundingClientRect(), s = svg.current!.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (x < s.left || x > s.right || y < s.top || y > s.bottom) goTo(at({ clientX: x, clientY: y }));
+  };
+  const show = useRef(reveal);
+  show.current = reveal;
+  useEffect(() => { if (selected && !drag.current) show.current(svg.current!.querySelector(`[data-block="${CSS.escape(selected)}"]`)); }, [selected]);
 
   /** The rail under a point that takes this kind of part. */
   const railAt = (p: Pt, accepts: readonly string[], not?: string): PartDrop | null => {
@@ -100,10 +124,11 @@ export function Diagram() {
   useEffect(() => {
     dropZone.find = (x, y, part) => {
       const r = svg.current?.getBoundingClientRect();
-      if (!r || x < r.left || x > r.right || y < r.top || y > r.bottom) { setGlow([]); return null; }
+      if (!r || x < r.left || x > r.right || y < r.top || y > r.bottom) { setGlow(null); return null; }
       const accepts: readonly string[] = SPECS[partOf(part).type].mountsOn;
-      setGlow(scene.bars.filter((b) => accepts.includes(typeOf(project, b.block))).map((b) => b.block));
-      return { target: railAt(at({ clientX: x, clientY: y }), accepts) };
+      const target = railAt(at({ clientX: x, clientY: y }), accepts);
+      setGlow(target && target.on);
+      return { target };
     };
     return () => { dropZone.find = null; };
   });
@@ -119,6 +144,11 @@ export function Diagram() {
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) return;
+    if (d.t === "pan") {
+      const s = view.zoom * share, x = e.clientX - d.from.x, y = e.clientY - d.from.y;
+      if (d.moved || Math.hypot(x, y) > 3) { d.moved = true; goTo({ x: d.mid.x - x / s, y: d.mid.y - y / s }); }
+      return;
+    }
     const p = at(e);
     if (d.t === "link") { drag.current = { ...d, to: p }; setLive(drag.current); return; }
     if (!d.moved && Math.hypot(p.x - d.from.x, p.y - d.from.y) < 4) return;
@@ -129,14 +159,15 @@ export function Diagram() {
     } else if (d.loose) {
       drag.current = { ...d, from: p };
       setLive(drag.current);
-      setGlow(scene.bars.filter((b) => accepted(project, d.id).includes(typeOf(project, b.block))).map((b) => b.block));
+      setGlow(railAt(p, accepted(project, d.id), d.id)?.on ?? null);
     } else edit((q) => ({ ...q, canvas: { ...q.canvas, [d.id]: [Math.max(0, Math.round((p.x - d.grab.x) / 8) * 8), Math.max(0, Math.round((p.y - d.grab.y - d.top) / 8) * 8)] } }));
   };
   const finish = (e: React.PointerEvent) => {
     const d = drag.current;
     drag.current = null;
-    setLive(null); setGlow([]);
+    setLive(null); setGlow(null);
     if (!d) return;
+    if (d.t === "pan") { if (d.moved) goTo(mid); else select(null); return; }
     const p = at(e);
     if (d.t === "link") {
       const to = [...scene.pins, ...scene.plugs].filter((q) => canConnect(project, d.from.ref, q.ref)).map((q) => ({ q, away: "left" in q ? Math.hypot(Math.max(q.left - p.x, 0, p.x - q.left - q.w), Math.max(q.top - p.y, 0, p.y - q.top - q.h)) : Math.hypot(q.x - p.x, q.y - p.y) })).sort((x, y) => x.away - y.away)[0];
@@ -150,7 +181,7 @@ export function Diagram() {
     }
     if (d.moved) endGesture();
   };
-  const cancel = () => { if (drag.current && drag.current.t !== "link") endGesture(); drag.current = null; setLive(null); setGlow([]); };
+  const cancel = () => { if (drag.current && drag.current.t !== "link" && drag.current.t !== "pan") endGesture(); drag.current = null; setLive(null); setGlow(null); };
 
   const nudge = (e: React.KeyboardEvent, id: string, on?: string) => {
     if (e.key === "Enter" || e.key === " ") { select(id); e.preventDefault(); return; }
@@ -166,14 +197,15 @@ export function Diagram() {
   const link = live?.t === "link" ? live : null, ghost = live?.t === "box" && live.loose && live.moved ? live : null;
   const on = (id: string) => selected === id;
   return (
-    <svg ref={svg} className={`diagram ${fresh ? "" : "stale"}`} viewBox={`0 0 ${scene.width} ${scene.height}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Block diagram"
-      onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onPointerDown={(e) => { if (e.button === 0) select(null); }}>
+    <svg ref={svg} className={`diagram ${fresh ? "" : "stale"} ${view.zoom > 1 ? "zoomed" : ""}`} viewBox={view.zoom > 1 ? `${mid.x - seen.w / 2} ${mid.y - seen.h / 2} ${seen.w} ${seen.h}` : `0 0 ${scene.width} ${scene.height}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Block diagram"
+      onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onFocus={(e) => { if (e.target.matches(":focus-visible")) reveal(e.target); }}
+      onPointerDown={(e) => { if (e.button === 0) { if (view.zoom > 1) start(e, { t: "pan", from: { x: e.clientX, y: e.clientY }, mid, moved: false }); else select(null); } }}>
       {scene.zones.map((z, i) => (
-        <g key={z.id} className="zone">{i > 0 && <line x1={8} x2={scene.width - 8} y1={z.top} y2={z.top} />}<text x={14} y={z.top + 20}>{z.label}{z.id === "antenna" && sky && <tspan className="reading" dx={12}>{sky} radiated{wire && `, ${wire} lost in wire and tubing`}</tspan>}</text></g>
+        <g key={z.id} className="zone">{i > 0 && <line x1={8} x2={scene.width - 8} y1={z.top} y2={z.top} />}<text x={14} y={z.top + 20}>{z.label}</text>{z.id === "antenna" && sky && <text className="reading" x={scene.width - 14} y={z.top + 20} textAnchor="end">{sky} radiated{wire && `, ${wire} lost in wire and tubing`}</text>}</g>
       ))}
       <line className="soil" x1={8} x2={scene.width - 8} y1={scene.ground} y2={scene.ground} />
-      {soil && <text className="reading" x={scene.soil.x} y={scene.soil.y} textAnchor={scene.soil.anchor}>{soil} lost in the ground</text>}
-      {project.blocks.length === 0 && <text className="hint" x={scene.width / 2} y={scene.ground - 70} textAnchor="middle">Drag a part here, or press / and type its name.</text>}
+      {soil && <text className="reading" x={scene.soil.x} y={scene.soil.y} textAnchor="end">{soil} lost in the ground</text>}
+      {project.blocks.length === 0 && <text className="hint" x={scene.width / 2} y={scene.ground - 70} textAnchor="middle">Click a part to add it, or drag it here.</text>}
       {scene.fans.map((f) => (
         <g key={f.block} className={`fan ${on(f.block) ? "sel" : ""}`} data-block={f.block} tabIndex={0} role="button" aria-label={`${f.title}, ${f.sub}`} onKeyDown={(e) => nudge(e, f.block)} onPointerDown={(e) => { e.stopPropagation(); select(f.block); }}>
           {f.spread.map((q, i) => <line key={i} x1={f.at.x} y1={f.at.y} x2={q.x} y2={q.y} />)}
@@ -183,7 +215,7 @@ export function Diagram() {
       {scene.bars.map((b) => {
         const d = b.pts.map((q, i) => `${i ? "L" : "M"}${q.x} ${q.y}`).join(""), slides = b.on && canSlide(project, b.block);
         return (
-          <g key={b.block} className={`bar ${b.kind} ${on(b.block) ? "sel" : ""} ${glow.includes(b.block) ? "glow" : ""} ${slides ? "slides" : ""}`} data-block={b.block}
+          <g key={b.block} className={`bar ${b.kind} ${on(b.block) ? "sel" : ""} ${glow === b.block ? "glow" : ""} ${slides ? "slides" : ""}`} data-block={b.block}
             tabIndex={0} role={slides ? "slider" : "button"} aria-label={`${b.title}, ${b.sub}`} {...(slides ? { "aria-valuenow": +(compiled.along[b.block] ?? 0).toFixed(3), "aria-valuetext": format(compiled.along[b.block] ?? 0, "length", system) } : {})}
             onKeyDown={(e) => nudge(e, b.block, b.on)}
             onPointerDown={(e) => {
@@ -204,7 +236,7 @@ export function Diagram() {
         const d = curve(l.a, l.b);
         return (
           <g key={l.index} className={`wire ${l.look} ${l.metal ? "metal" : "elec"} ${line === l.index ? "sel" : ""}`} onPointerDown={(e) => { e.stopPropagation(); selectLine(l.index); }}>
-            <path className="hit" d={d} strokeWidth={16} /><path className="edge" d={d} />{l.look !== "wire" && <path className="core" d={d} />}
+            <path className="hit" d={d} strokeWidth={16} />{l.over && <path className="gap" d={d} />}<path className="edge" d={d} />{l.look !== "wire" && <path className="core" d={d} />}
           </g>
         );
       })}
@@ -213,7 +245,7 @@ export function Diagram() {
         const marks = (["antenna", "radio"] as const).flatMap((side) => { const at = b.sides?.[side], m = at && sideOf(b.block, side); return m ? [{ side, ...at, ...m }] : []; }), t = b.text ?? { x: b.x + 16, y: b.y + 23, w: b.w - 26 };
         const chip = !!b.chip, onto = chip ? project.blocks.find((q) => q.id === b.block)?.mount?.on : undefined;
         return (
-          <g key={b.block} className={`box ${b.kind} ${on(b.block) ? "sel" : ""} ${b.loose ? "loose" : ""} ${chip ? "chip" : ""}`} data-block={b.block} tabIndex={0} role="button"
+          <g key={b.block} className={`box ${b.kind} ${on(b.block) ? "sel" : ""} ${b.loose ? "loose" : ""} ${chip ? "chip" : ""} ${glow === b.block ? "glow" : ""}`} data-block={b.block} tabIndex={0} role="button"
             aria-label={[b.title, b.sub, ...(b.readings ?? []), ...marks.map((m) => `${m.text} toward the ${m.side}`)].filter(Boolean).join(", ")} onKeyDown={(e) => nudge(e, b.block, onto)}
             transform={ghost?.id === b.block ? `translate(${ghost.from.x - b.x - ghost.grab.x} ${ghost.from.y - b.y - ghost.grab.y})` : undefined}
             onPointerDown={(e) => {
@@ -261,6 +293,7 @@ export function Diagram() {
 /** What an SWR in the drawing is for. There can be several lines, each with an impedance of its own. */
 function sideAbout(p: Project, id: string, side: Side, r: SideReading): string {
   const type = typeOf(p, id), at = `SWR at the end toward the ${side}`, ohms = `${+r.z0.toFixed(1)} Ω`;
+  if (type === "radio") return `SWR at the radio, for its ${ohms}.`;
   if (type === "feedline") return `${at}, for the ${ohms} of this line. It is lower toward the radio if the line has losses.`;
   return `${at}, for the ${ohms} ${r.line ? "of the line that is connected there" : "that the radio is made for"}${!r.line && type === "transformer" && side === "antenna" ? ", as seen through the transformer" : ""}.`;
 }

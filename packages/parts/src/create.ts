@@ -15,7 +15,7 @@ export interface Part { id: PartId; type: BlockType; label: string; group: PartG
 export const PARTS: Part[] = [
   { id: "mast", type: "mast", label: "Mast", group: "Supports", about: "Sets the height of what it carries. Wood, or metal as part of the antenna" },
   { id: "boom", type: "boom", label: "Boom", group: "Supports", about: "Carries elements and sets their spacing" },
-  { id: "anchor", type: "anchor", label: "Tie point", group: "Supports", about: "A tree, stake, or roof edge" },
+  { id: "anchor", type: "anchor", label: "Anchor point", group: "Supports", about: "A tree, stake, or roof edge" },
   { id: "driven", type: "element", label: "Driven element", group: "Antenna", about: "Connected to the feedline" },
   { id: "parasitic", type: "element", label: "Parasitic element", group: "Antenna", about: "A reflector or director" },
   { id: "vertical", type: "element", label: "Vertical", group: "Antenna", about: "Stands on the ground or a mast" },

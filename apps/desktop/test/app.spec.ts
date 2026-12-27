@@ -3,16 +3,23 @@ import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { findNec5 } from "../../../packages/engines/src/index.ts";
+import { bandOf, DESIGNS } from "../../../packages/parts/src/index.ts";
 import { expect, launch, shot, test } from "./launch.ts";
 
 /** Picks something from the menu bar. */
 const pick = async (page: Page, menu: string, item: string) => { await page.locator(".menubar .top", { hasText: menu }).click(); await command(page, item).click(); };
 const command = (page: Page, item: string) => page.locator(`.drop [data-label="${item}"]`);
-const open = async (page: Page, name: string) => {
-  if (!(await page.locator("dialog").isVisible())) await pick(page, "File", "New…");
-  await page.locator(".starters button", { hasText: name }).first().click();
+const start = (page: Page) => page.getByRole("main", { name: "New antenna" });
+/** Makes a design, for the bands it was written for unless others are given. */
+const open = async (page: Page, name: string, bands?: string[]) => {
+  if (!(await start(page).isVisible())) await pick(page, "File", "New…");
+  const d = DESIGNS.find((x) => x.label.toLowerCase().includes(name.toLowerCase()))!;
+  for (const b of bands ?? d.project.bands) await start(page).getByRole("checkbox", { name: bandOf(b).label, exact: true }).check();
+  await start(page).getByText(d.label, { exact: true }).click();
+  await start(page).getByRole("button", { name: "From design" }).click();
 };
-const pickGround = async (page: Page, name: string) => { await page.getByRole("button", { name: "Ground", exact: true }).click(); await page.locator("#ground-list").getByText(name, { exact: true }).click(); };
+const groundChip = (page: Page) => page.getByRole("button", { name: /^Ground: / });
+const pickGround = async (page: Page, name: string) => { await groundChip(page).click(); await page.locator("#ground-list").getByText(name, { exact: true }).click(); };
 const settled = async (page: Page) => {
   await expect(page.locator(".results .tiles")).toBeVisible();
   await expect(page.locator(".results")).toHaveAttribute("aria-busy", "false");
@@ -32,12 +39,12 @@ test("every starter opens and gives results", async ({ page }) => {
   test.setTimeout(180_000);
   await expect(page.locator(".engine.ok")).toHaveText(/^NEC-5 x\d+/); // the one used last, without asking
   await shot(page, "welcome");
-  for (const [name, file] of [["Dipole", "dipole"], ["Inverted V", "inverted-v"], ["Vertical with radials", "vertical"], ["End-fed half-wave", "efhw"], ["Fan dipole", "fan"], ["Off-center-fed dipole", "off-center"], ["ZS6BKW doublet", "doublet"],
+  for (const [name, file, band] of [["Dipole", "dipole"], ["Inverted V", "inverted-v"], ["Vertical with radials", "vertical"], ["End-fed half-wave", "efhw"], ["Fan dipole", "fan"], ["Off-center-fed dipole", "off-center"], ["ZS6BKW doublet", "doublet"],
     ["Delta loop", "delta"], ["Ground plane", "ground-plane"], ["Inverted L", "inverted-l"], ["Folded dipole", "folded"], ["Moxon beam", "moxon"], ["Gamma-matched Yagi", "gamma-yagi"], ["Hairpin-matched Yagi", "hairpin-yagi"],
-    ["Wire with a remote tuner", "remote-tuner"], ["T vertical", "tee-top"], ["Shunt-fed tower", "shunt-tower"], ["Three-element Yagi for 2 m", "yagi-2m"], ["Three-element Yagi", "yagi"]]) {
-    await open(page, name);
+    ["Wire with a remote tuner", "remote-tuner"], ["T vertical", "tee-top"], ["Shunt-fed tower", "shunt-tower"], ["Three-element Yagi", "yagi-2m", "2m"], ["Three-element Yagi", "yagi"]]) {
+    await open(page, name, band ? [band] : undefined);
     await settled(page);
-    expect(await number(page, "SWR"), name).toBeLessThan(2);
+    expect(await number(page, "SWR"), name).toBeLessThan(name === "Off-center-fed dipole" ? 4 : 2); // shown on its lowest band, where it is never close to 50 ohms
     await expect(page.locator(".check.error, .check.warn")).toHaveCount(0);
     await page.waitForTimeout(300);
     await shot(page, file);
@@ -96,7 +103,7 @@ test("results are compared with a dipole, rated, and listed for all bands", asyn
 test("the detail of the calculation can be changed, for everything and for one part", async ({ page }) => {
   await open(page, "Dipole");
   await settled(page);
-  await page.getByRole("button", { name: "Detail", exact: true }).click();
+  await page.getByRole("button", { name: "Calculation detail", exact: true }).click();
   const box = page.locator("dialog"), said = async () => parseInt(/has (\d+) segments/.exec(await box.innerText())?.[1] ?? "0", 10);
   await expect.poll(said).toBeGreaterThan(40);
   const usual = await said();
@@ -123,7 +130,7 @@ test("the detail of the calculation can be changed, for everything and for one p
   await own.fill("30"); await own.press("Enter");
   await expect(page.locator(".unstable")).toHaveCount(0);
   await settled(page);
-  await page.getByRole("button", { name: "Detail", exact: true }).click();
+  await page.getByRole("button", { name: "Calculation detail", exact: true }).click();
   await expect.poll(said).toBe(30);
   await expect(box).toContainText("With a number of their own: Dipole");
 });
@@ -211,8 +218,152 @@ test("the parts list fits above the settings without scrolling, and neither cove
   await shot(page, "layout-small");
 });
 
+test("a new antenna starts in the drawing's place: a blank slate, a file, or a design for the bands picked", async ({ page }) => {
+  const make = start(page).getByRole("button", { name: "From design" });
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(make).toBeDisabled(); await expect(make).toHaveAttribute("title", "Choose a band and a design first");
+  await start(page).getByRole("checkbox", { name: "15 m", exact: true }).check();
+  await expect(make).toBeDisabled();
+  await start(page).getByText("Three-element Yagi", { exact: true }).click();
+  await expect(make).toBeEnabled();
+  await shot(page, "start-chosen");
+  await make.click();
+  await settled(page);
+  await expect(page.getByLabel("Project name")).toHaveValue("15 m Yagi");
+  expect(await number(page, "SWR")).toBeLessThan(1.3); expect(await number(page, "Gain")).toBeGreaterThan(10);
+
+  await pick(page, "File", "New…"); // what is open stays until something else is chosen
+  await expect(start(page).getByRole("button", { name: "Blank slate" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(block(page, "driven").first()).toBeVisible();
+  await pick(page, "File", "New…"); await start(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(block(page, "driven").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Enlarge the results" }).click(); // which hides the drawing
+  await pick(page, "File", "New…"); await expect(start(page)).toBeVisible();
+  await start(page).getByRole("checkbox", { name: "40 m", exact: true }).check();
+  await start(page).getByRole("button", { name: "Blank slate" }).click();
+  await expect(page.locator(".hint")).toContainText("Click a part to add it, or drag it here."); await expect(page.locator(".band.on")).toContainText("40 m");
+  await pick(page, "File", "New…"); await page.locator(".palette").getByText("Mast").click(); // a part is a start too
+  await expect(block(page, "mast").first()).toBeVisible();
+});
+
+test("the interface can't have a program started that nobody chose", async ({ page }) => {
+  const said = await page.evaluate(async () => {
+    await window.app.saveSettings({ engines: [{ path: "C:\\Windows\\System32\\where.exe", name: "NEC-5", version: "x13" }], engine: "C:\\Windows\\System32\\where.exe" });
+    const s = await window.app.settings(), port = await new Promise<MessagePort>((resolve) => { addEventListener("message", (e) => { if (e.data === "solver-port") resolve(e.ports[0]); }); window.app.connectSolver(); });
+    const answer = new Promise<{ error?: string }>((resolve) => { port.onmessage = (e) => { if (e.data.id === 987) resolve(e.data); }; });
+    port.postMessage({ t: "look", id: 987, path: "C:\\Windows\\System32\\where.exe" });
+    return { engines: s.engines.length, engine: s.engine, error: (await answer).error };
+  });
+  expect(said.error).toBe("This program wasn't chosen as an engine."); expect(said.engines).toBe(0); expect(said.engine).not.toContain("where.exe");
+});
+
+test("the drawing can be made larger, moved, and worked in at any size", async ({ page }) => {
+  await open(page, "Three-element Yagi"); await settled(page);
+  const svg = page.locator("svg.diagram"), box = async () => (await svg.getAttribute("viewBox"))!.split(" ").map(Number), buttons = page.getByRole("group", { name: "Zoom of the drawing" });
+  const all = await box(), director = page.locator('.bar[data-block="director"] .grip'), at0 = await middle(director);
+  await expect(buttons.getByRole("button", { name: "Zoom out" })).toBeDisabled(); await expect(buttons.getByRole("button", { name: "Fit" })).toBeDisabled();
+  await buttons.getByRole("button", { name: "Zoom in" }).click(); expect((await box())[2]).toBeCloseTo(all[2] / 1.3, 0);
+  await page.keyboard.press("Control+="); expect((await box())[2]).toBeCloseTo(all[2] / 1.69, 0);
+  await page.keyboard.press("Control+-"); await page.keyboard.press("Control+0"); expect(await box()).toEqual(all);
+  // What is under the pointer stays there.
+  await page.mouse.move(at0.x, at0.y); for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -120);
+  await expect.poll(async () => (await box())[2]).toBeLessThan(all[2] / 2);
+  const at1 = await middle(director); expect(Math.hypot(at1.x - at0.x, at1.y - at0.y)).toBeLessThan(3);
+  await shot(page, "zoomed-in");
+  // A part still goes where the pointer is, and the empty space moves the drawing.
+  const slider = page.locator('.bar[data-block="director"]'), before = +(await slider.getAttribute("aria-valuenow"))!, metre = (await slider.getAttribute("aria-valuetext"))!;
+  await drag(page, at1, { x: at1.x - 60, y: at1.y }); expect(+(await slider.getAttribute("aria-valuenow"))!, metre).toBeLessThan(before); expect(Math.abs((await middle(director)).x - (at1.x - 60))).toBeLessThan(12);
+  const frame = (await svg.boundingBox())!, empty = { x: frame.x + frame.width * 0.5, y: frame.y + frame.height * 0.7 }, was = await box();
+  await drag(page, empty, { x: empty.x + 80, y: empty.y + 50 }); const now = await box();
+  expect(now[0]).toBeLessThan(was[0]); expect(now[2]).toBeCloseTo(was[2], 3);
+  // A part that is chosen elsewhere comes into sight.
+  const radio = page.locator('.box[data-block="radio"]'), inside = async () => { const q = await middle(radio); return q.y > frame.y && q.y < frame.y + frame.height && q.x > frame.x && q.x < frame.x + frame.width; };
+  expect(await inside()).toBe(false);
+  await radio.focus(); await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Tab"); await expect(radio).toBeFocused();
+  await expect.poll(inside).toBe(true);
+  await buttons.getByRole("button", { name: "Fit" }).click(); expect(await box()).toEqual(all);
+  const view = page.getByRole("group", { name: "Zoom of the 3D view" }), picture = async () => (await page.locator(".view3d canvas").screenshot()).toString("base64"), small = await picture();
+  await view.getByRole("button", { name: "Zoom in" }).click(); await expect.poll(picture).not.toBe(small);
+});
+
+test("a band that is too much for the engine says so, and offers a way out", async ({ app, page }) => {
+  const file = join(await app.evaluate(({ app: a }) => a.getPath("temp")), `wide-${Date.now()}.yaml`);
+  await writeFile(file, `format: 2
+name: 20 m and 5 cm
+bands: [20m, 5cm]
+parts:
+  mast: {type: mast, on: ground, height: 10 m}
+  driven: {type: element, on: mast at top, length: 10 m, fed: center, diameter: 14 AWG}
+  radio: {type: radio}
+connections:
+  - radio.antenna.pin to driven.arm1
+  - radio.antenna.shield to driven.arm2
+`);
+  await app.evaluate(({ dialog }, x) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [x] })) as never; }, file);
+  await page.keyboard.press("Control+o"); const chips = page.locator(".bands .band > button:first-child"), checks = page.locator(".checks");
+  await settled(page);
+  // The band that works isn't bothered by the other one.
+  await expect(chips.nth(0)).toContainText("lowest SWR"); await expect(chips.nth(1)).toHaveText("5 cmtoo large"); await expect(checks).toContainText("Every part is mounted");
+  await chips.nth(1).click();
+  await expect(checks).toContainText("too large to calculate on 5 cm"); await expect(page.locator(".results")).toContainText("20 m still works"); await expect(chips.nth(0)).toContainText("lowest SWR");
+  await shot(page, "too-large");
+  await checks.getByRole("button", { name: "Show 20 m" }).click(); await expect(chips.nth(0)).toHaveAttribute("aria-pressed", "true"); await expect(checks).toContainText("Every part is mounted");
+  await chips.nth(1).click(); await checks.getByRole("button", { name: "Remove 5 cm" }).click(); await expect(chips).toHaveCount(1); await settled(page);
+  await rm(file);
+});
+
+test("only the boom that would take a part lights up", async ({ app, page }) => {
+  const file = join(await app.evaluate(({ app: a }) => a.getPath("temp")), `stack-${Date.now()}.yaml`);
+  await writeFile(file, `format: 2
+name: Two booms
+bands: [2m]
+parts:
+  mast: {type: mast, on: ground, height: 9 m}
+  boom1: {type: boom, on: mast at 6 m, length: 1 m}
+  boom2: {type: boom, on: mast at 7.5 m, length: 1 m}
+`);
+  await app.evaluate(({ dialog }, x) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [x] })) as never; }, file);
+  await page.keyboard.press("Control+o"); await expect(page.locator('.bar[data-block="boom2"]')).toBeVisible(); await rm(file);
+  const part = await middle(page.locator(".left .part", { hasText: "Parasitic element" })), near = async (id: string) => { const b = (await page.locator(`.bar[data-block="${id}"] .edge`).boundingBox())!; return { x: b.x + b.width * 0.3, y: b.y + b.height / 2 + 4 }; };
+  await page.mouse.move(part.x, part.y); await page.mouse.down();
+  for (const [id, other] of [["boom1", "boom2"], ["boom2", "boom1"]]) {
+    const q = await near(id); await page.mouse.move(q.x, q.y, { steps: 6 });
+    await expect(page.locator(`.bar[data-block="${id}"]`)).toHaveClass(/glow/); await expect(page.locator(`.bar[data-block="${other}"]`)).not.toHaveClass(/glow/); await expect(page.locator(".glow")).toHaveCount(1);
+  }
+  await page.mouse.up(); await expect(page.locator(".glow")).toHaveCount(0);
+  await expect(page.locator(".bar.metal")).toHaveCount(1);
+});
+
+test("everything can be reached and read without a mouse", async ({ app, page }) => {
+  await open(page, "Dipole");
+  await settled(page);
+  const zoomed = () => app.evaluate(({ BrowserWindow }) => +BrowserWindow.getAllWindows()[0].webContents.getZoomFactor().toFixed(2));
+  await pick(page, "View", "125%"); await expect.poll(zoomed).toBe(1.25); await pick(page, "View", "100%"); await expect.poll(zoomed).toBe(1);
+  await expect.poll(async () => (await page.evaluate(() => window.app.settings())).zoom).toBe(1);
+  const widths = await page.locator(".results").evaluate((r) => ({ pane: r.clientWidth, tabs: [...r.querySelectorAll("[role=tab]")].map((t) => t.getBoundingClientRect().width) }));
+  expect(widths.tabs.reduce((a, b) => a + b, 0)).toBeCloseTo(widths.pane, 0); expect(Math.max(...widths.tabs) - Math.min(...widths.tabs)).toBeLessThan(1.5); // side by side over the full width
+  await page.getByRole("tab", { name: "SWR" }).focus(); await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Pattern" })).toBeFocused(); await expect(page.getByRole("tabpanel", { name: "Pattern" })).toBeVisible();
+  await page.keyboard.press("End"); await expect(page.getByRole("tab", { name: "Power" })).toHaveAttribute("aria-selected", "true");
+
+  await tileOf(page, "DX gain").focus(); // tooltips come up for the keyboard too
+  await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Tab");
+  await expect(page.locator(".tip-box")).toContainText(await tileOf(page, "DX gain").getAttribute("title") as string);
+  await page.keyboard.press("Escape"); await expect(page.locator(".tip-box")).toBeHidden();
+
+  const picture = page.locator(".view3d canvas"), before = await picture.screenshot(), view = page.getByRole("img", { name: /Antenna in three dimensions/ });
+  await view.focus(); for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await picture.screenshot()).equals(before)).toBe(false);
+
+  await page.keyboard.press("/"); await page.getByLabel("Part name").fill("co"); await page.keyboard.press("ArrowDown");
+  const active = await page.getByLabel("Part name").getAttribute("aria-activedescendant");
+  await expect(page.locator(`#${active}`)).toHaveAttribute("aria-selected", "true");
+});
+
 test("a dipole can be built from nothing", async ({ page }) => {
-  await page.locator("dialog").getByRole("button", { name: "Empty canvas" }).click();
+  await page.getByRole("button", { name: "Blank slate" }).click();
   await page.locator(".palette").getByText("Mast").click();
   await page.keyboard.press("/");
   await page.getByLabel("Part name").fill("driven");
@@ -225,7 +376,7 @@ test("a dipole can be built from nothing", async ({ page }) => {
 });
 
 test("parts are dropped onto supports and wired by dragging", async ({ page }) => {
-  await page.locator("dialog").getByRole("button", { name: "Empty canvas" }).click();
+  await page.getByRole("button", { name: "Blank slate" }).click();
   await page.locator(".palette").getByText("Mast").click();
   const mast = (await block(page, "mast").boundingBox())!;
   await drag(page, await middle(page.locator(".palette").getByText("Parasitic element")), { x: mast.x + mast.width / 2 + 5, y: mast.y + mast.height * 0.4 });
@@ -504,7 +655,7 @@ test("the menus work with the mouse and the keyboard, and show their shortcuts",
   await page.keyboard.press("d"); await expect.poll(focused).toBe("Duplicate"); await expect(command(page, "Duplicate")).toHaveAttribute("aria-disabled", "false");
   await page.keyboard.press("Escape"); await expect(drop).toHaveCount(0); await expect.poll(focused).toBe("Edit");
   await page.keyboard.press("Escape"); await expect.poll(focused).toBe("director");
-  await page.keyboard.press("Alt+e"); await page.keyboard.press("d"); await page.keyboard.press("d"); await expect.poll(focused).toBe("Delete");
+  await page.keyboard.press("Alt+e"); await expect.poll(focused).toBe("Undo"); await page.keyboard.press("d"); await page.keyboard.press("d"); await expect.poll(focused).toBe("Delete");
   await page.keyboard.press("Enter"); await expect(block(page, "director")).toHaveCount(0);
   await page.keyboard.press("Control+Shift+Z"); await page.keyboard.press("Control+Z"); await expect(block(page, "director")).toHaveCount(1);
   await page.keyboard.press("Control+y"); await expect(block(page, "director")).toHaveCount(0);
@@ -613,18 +764,24 @@ test("bands are ticked in a list, which has those of other countries with the gl
 test("the ground is a chip with its loss, chosen from a list that explains itself in tooltips", async ({ page }) => {
   await open(page, "Dipole");
   await settled(page);
-  const chip = page.locator(".band.ground"), list = page.locator("#ground-list");
-  await expect(chip).toHaveText(/^Average soil\d+% lost$/); await expect(chip).toHaveAttribute("title", /of the radio's power warms the soil at 14\.\d+ MHz/);
+  const chip = groundChip(page), list = page.locator("#ground-list");
+  await expect(chip).toHaveText(/^Average soil \d+% lost ▾$/); await expect(chip).toHaveAttribute("title", /of the radio's power warms it at 14\.\d+ MHz/);
+  await expect(chip).toHaveAccessibleName(/^Ground: Average soil \d+% lost$/);
+  const lines = await chip.evaluate((b) => { // the name and the loss stand on one line of text
+    const bottom = (n: Node) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); }, small = b.querySelector("small")!, base = (el: Element) => { const m = document.createElement("span"); m.style.cssText = "display:inline-block;width:0;height:0"; el.append(m); const y = m.getBoundingClientRect().bottom; m.remove(); return y; };
+    return { apart: Math.abs(base(b) - base(small)), wide: bottom(b).width };
+  });
+  expect(lines.apart).toBeLessThan(0.6);
   await expect(page.locator("header")).not.toContainText("Pasture");
-  await page.getByRole("button", { name: "Ground", exact: true }).click();
+  await chip.click();
   await expect(list.locator("label", { hasText: "Average soil" })).toHaveAttribute("title", /Pasture/); await expect(list.getByRole("radio", { name: "Average soil" })).toBeChecked();
   await shot(page, "ground");
   await list.getByText("Free space").click();
   await expect(list).toBeHidden(); // done with one click
   await settled(page);
-  await expect(chip).toHaveText("Free space");
+  await expect(chip).toHaveText("Free space ▾");
   // The same from the keyboard: the arrow keys choose, and Enter closes the list.
-  await page.getByRole("button", { name: "Ground", exact: true }).focus(); await page.keyboard.press("ArrowDown");
+  await chip.focus(); await page.keyboard.press("ArrowDown");
   await expect(list.getByRole("radio", { name: "Free space" })).toBeFocused();
   await page.keyboard.press("ArrowUp"); await page.keyboard.press("ArrowUp"); await expect(list).toBeVisible(); await page.keyboard.press("Enter");
   await expect(list).toBeHidden(); await expect(chip).toContainText("Very poor soil");
@@ -687,7 +844,6 @@ test.describe("on the first launch", () => {
 
     await selector(page).click();
     await menu(page).getByRole("button", { name: "Add it" }).click();
-    await expect(page.locator("dialog")).toContainText("Welcome"); // the next step follows by itself
     await expect(selector(page)).toHaveClass(/ok/); await expect(page.locator(".add-engine")).toHaveCount(0);
     await open(page, "Dipole");
     await settled(page);
@@ -713,9 +869,8 @@ test.describe("on the first launch", () => {
     });
     expect(sent).toBe(0);
     await expect(page.locator(".add-engine")).toContainText(/Add NEC-5 x\d+/); // it is on this computer, so it comes first
-    await page.getByRole("button", { name: "Get NEC-2, it's free" }).click();
-    await expect(page.locator("dialog")).toContainText("Welcome", { timeout: 30_000 });
-    await expect(selector(page)).toHaveClass(/ok/); await expect(selector(page)).toContainText("NEC-2");
+    await page.getByRole("button", { name: "Install NEC-2" }).click();
+    await expect(selector(page)).toHaveClass(/ok/, { timeout: 30_000 }); await expect(selector(page)).toContainText("NEC-2");
     const seen = await app.evaluate(() => (globalThis as never as { seen: { url: string; headers: Record<string, string> }[] }).seen);
     expect(seen.map((x) => x.url)).toEqual(["https://registry.npmjs.org/nec2c-wasm/-/nec2c-wasm-0.1.4.tgz"]); // one request, with nothing about anyone in it
     expect(JSON.stringify(seen[0].headers)).not.toMatch(/K9EO|antenna|cookie/i);
@@ -724,7 +879,7 @@ test.describe("on the first launch", () => {
     await settled(page);
     await expect(page.locator(".results .tiles")).toContainText("11.3");
     await shot(page, "nec2-yagi");
-    await selector(page).click(); await expect(menu(page)).toContainText("Free, and good for most antennas above the ground."); await shot(page, "nec2-engine"); await page.keyboard.press("Escape");
+    await selector(page).click(); await expect(menu(page)).toContainText("in use"); await expect(menu(page).locator("p")).toHaveCount(0); await shot(page, "nec2-engine"); await page.keyboard.press("Escape");
 
     await open(page, "Vertical");
     await expect(page.locator(".checks")).toContainText("can't be calculated by NEC-2, because it can't handle wires in the soil");
@@ -738,10 +893,10 @@ test.describe("on the first launch", () => {
   test("a failed download says what is wrong, and leaves nothing behind", async ({ app, page, folder }) => {
     await app.evaluate(({ net }) => { net.fetch = (async () => { throw new Error("net::ERR_INTERNET_DISCONNECTED"); }) as never; });
     await selector(page).click(); await shot(page, "engine-offer");
-    await menu(page).getByRole("button", { name: "Fetch and install NEC-2" }).click();
+    await menu(page).getByRole("button", { name: "Install NEC-2" }).click();
     await expect(menu(page)).toContainText("NEC-2 couldn't be fetched. Check the internet connection, and try again.");
     await app.evaluate(({ net }) => { net.fetch = (async () => new Response("something else")) as never; });
-    await menu(page).getByRole("button", { name: "Fetch and install NEC-2" }).click();
+    await menu(page).getByRole("button", { name: "Install NEC-2" }).click();
     await expect(menu(page)).toContainText("so it wasn't installed");
     await shot(page, "nec2-refused");
     expect(await readdir(join(folder, "data", "engines")).catch(() => [])).toEqual([]);

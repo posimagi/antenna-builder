@@ -2,12 +2,12 @@
 
 import { parseProject, type Project } from "@app/core";
 
-export interface Starter { id: string; label: string; about: string; readonly project: Project }
+export interface Starter { id: string; label: string; /** The starter it stands in for, on bands closer to its own. */ like?: string; readonly project: Project }
 
 /** Read the first time it is asked for. */
-function starter(id: string, label: string, about: string, text: string): Starter {
+function starter(id: string, label: string, text: string, like?: string): Starter {
   let read: Project | null = null;
-  return { id, label, about, get project() { return (read ??= parseProject(`format: 2\nground: average\n${text}`)); } };
+  return { id, label, ...(like ? { like } : {}), get project() { return (read ??= parseProject(`format: 2\nground: average\n${text}`)); } };
 }
 
 /** A mast, and a dipole of some kind fed through a balun and coax. */
@@ -28,11 +28,11 @@ connections:
 `;
 
 export const STARTERS: Starter[] = [
-  starter("dipole", "Dipole", "Half a wave of wire, fed in the middle. The antenna to compare others with.",
+  starter("dipole", "Dipole",
     hung({ name: "20 m dipole", bands: "20m", mast: "10 m", element: "length: 10.25 m", cable: "RG-8X", length: "20 m" })),
-  starter("inverted-v", "Inverted V", "One mast, arms sloping down. Easy to put up.",
+  starter("inverted-v", "Inverted V",
     hung({ name: "40 m inverted V", bands: "40m", mast: "12 m", element: "length: 20.6 m, droop: 40 deg", cable: "RG-8X", length: "25 m" })),
-  starter("vertical", "Vertical with radials", "Low angles from a small footprint. Change the radial count and watch the loss.", `
+  starter("vertical", "Vertical with radials", `
 name: 40 m vertical
 bands: [40m]
 parts:
@@ -45,12 +45,12 @@ connections:
   - coax.antenna.shield to radials.hub
   - coax.radio to radio.antenna
 `),
-  starter("efhw", "End-fed half-wave", "A wire fed at one end through a 49:1 transformer, with a short counterpoise.", `
+  starter("efhw", "End-fed half-wave", `
 name: 40 m end-fed half-wave
 bands: [40m, 20m, 10m]
 parts:
   near: {type: mast, name: Near support, on: ground, height: 8 m}
-  far: {type: tie point, name: Far support, on: ground, north: 20 m, height: 4 m}
+  far: {type: anchor point, name: Far support, on: ground, north: 20 m, height: 4 m}
   wire: {type: wire, from: near at top, to: far at top, set by: length, length: 19.8 m, diameter: 14 AWG, material: copper}
   counterpoise: {type: counterpoise, on: wire at near, length: 2 m, heading: 180 deg, droop: 30 deg, diameter: 14 AWG}
   unun: {type: transformer, ratio: 49:1, loss: 0.5 dB}
@@ -62,7 +62,7 @@ connections:
   - coax.antenna to unun.radio
   - coax.radio to radio.antenna
 `),
-  starter("yagi", "Three-element Yagi", "A beam with a reflector and a director. Slide the elements and watch the gain.", `
+  starter("yagi", "Three-element Yagi", `
 name: 20 m Yagi
 bands: [20m]
 parts:
@@ -80,7 +80,7 @@ connections:
   - coax.antenna to balun.radio
   - coax.radio to radio.antenna
 `),
-  starter("gamma-yagi", "Gamma-matched Yagi", "Every element is bolted to a metal boom. The driven one isn't cut: a rod beside it takes the coax.", `
+  starter("gamma-yagi", "Gamma-matched Yagi", `
 name: 20 m Yagi with a gamma match
 bands: [20m]
 parts:
@@ -97,7 +97,7 @@ connections:
   - coax.antenna.shield to gamma.radio.element
   - coax.radio to radio.antenna
 `),
-  starter("hairpin-yagi", "Hairpin-matched Yagi", "The driven element is a little short, and a loop of rod across it brings the impedance up to 50 ohms.", `
+  starter("hairpin-yagi", "Hairpin-matched Yagi", `
 name: 20 m Yagi with a hairpin match
 bands: [20m]
 parts:
@@ -118,7 +118,7 @@ connections:
   - coax.antenna to balun.radio
   - coax.radio to radio.antenna
 `),
-  starter("fan", "Fan dipole", "Two dipoles on one feedline, one for each band. Turn or trim either one.", `
+  starter("fan", "Fan dipole", `
 name: 40 m and 20 m fan dipole
 bands: [40m, 20m]
 parts:
@@ -136,11 +136,11 @@ connections:
   - coax.antenna to balun.radio
   - coax.radio to radio.antenna
 `),
-  starter("folded", "Folded dipole", "Two parallel wires joined at the ends. Four times the impedance of a dipole, and usable over more of the band.",
+  starter("folded", "Folded dipole",
     hung({ name: "40 m folded dipole", bands: "40m", mast: "12 m", element: "length: 20.3 m, folded: true, fold spacing: 100 mm", balun: "4:1", cable: "RG-213", length: "20 m" })),
-  starter("off-center", "Off-center-fed dipole", "Fed a third of the way along through a 4:1 balun, so one wire covers several bands.",
+  starter("off-center", "Off-center-fed dipole",
     hung({ name: "Off-center-fed dipole", bands: "40m, 80m, 20m, 10m", mast: "12 m", element: "length: 41.6 m, droop: 15 deg", balun: "4:1, loss: 0.2 dB", cable: "RG-213", length: "15 m" }).replace("fed: center", "fed: 33%")),
-  starter("doublet", "ZS6BKW doublet", "A wire fed through ladder line of just the right length. Usable on five bands with little or no tuner.", `
+  starter("doublet", "ZS6BKW doublet", `
 name: ZS6BKW doublet
 bands: [40m, 20m, 17m, 12m, 10m]
 parts:
@@ -157,12 +157,12 @@ connections:
   - coax.antenna to balun.radio
   - coax.radio to radio.antenna
 `),
-  starter("remote-tuner", "Wire with a remote tuner", "A wire of no special length on many bands. The tuner sits at the wire, so the coax runs at a low SWR.", `
+  starter("remote-tuner", "Wire with a remote tuner", `
 name: Wire with a remote tuner
 bands: [40m, 80m, 30m, 20m, 15m]
 parts:
   near: {type: mast, name: Near support, on: ground, height: 3 m}
-  far: {type: tie point, name: Far support, on: ground, north: 24 m, height: 10 m}
+  far: {type: anchor point, name: Far support, on: ground, north: 24 m, height: 10 m}
   wire: {type: wire, from: near at top, to: far at top, set by: supports, diameter: 14 AWG, material: copper}
   radials: {type: radials, on: near at top, count: 4, length: 8 m, placement: raised, droop: 15 deg, diameter: 14 AWG}
   tuner: {type: tuner, place: remote}
@@ -174,13 +174,13 @@ connections:
   - coax.antenna to tuner.radio
   - coax.radio to radio.antenna
 `),
-  starter("delta", "Delta loop", "A full wave of wire in a triangle, fed at the top. Move the corners and watch it change.", `
+  starter("delta", "Delta loop", `
 name: 40 m delta loop
 bands: [40m]
 parts:
   apex: {type: mast, name: Top support, on: ground, height: 15 m}
-  south: {type: tie point, name: South corner, on: ground, north: -7.6 m, height: 3 m}
-  north: {type: tie point, name: North corner, on: ground, north: 7.6 m, height: 3 m}
+  south: {type: anchor point, name: South corner, on: ground, north: -7.6 m, height: 3 m}
+  north: {type: anchor point, name: North corner, on: ground, north: 7.6 m, height: 3 m}
   loop: {type: wire, name: Loop, from: apex at top, via: [south at top, north at top], to: loop at near, diameter: 14 AWG, material: copper}
   balun: {type: transformer, ratio: 2:1, loss: 0.1 dB}
   coax: {type: feedline, cable: RG-213, length: 20 m}
@@ -191,7 +191,7 @@ connections:
   - coax.antenna to balun.radio
   - coax.radio to radio.antenna
 `),
-  starter("moxon", "Moxon beam", "Two elements with their ends bent toward each other. Small for its gain, and hard to beat front to back.", `
+  starter("moxon", "Moxon beam", `
 name: 10 m Moxon
 bands: [10m]
 parts:
@@ -208,7 +208,7 @@ connections:
   - coax.antenna to balun.radio
   - coax.radio to radio.antenna
 `),
-  starter("ground-plane", "Ground plane", "A vertical on a pole with four sloping radials. No buried wire.", `
+  starter("ground-plane", "Ground plane", `
 name: 20 m ground plane
 bands: [20m]
 parts:
@@ -221,13 +221,13 @@ connections:
   - coax.antenna.shield to radials.hub
   - coax.radio to radio.antenna
 `),
-  starter("inverted-l", "Inverted L", "A vertical wire that turns a corner, for a low band in a small yard.", `
+  starter("inverted-l", "Inverted L", `
 name: 80 m inverted L
 bands: [80m]
 parts:
   vertical: {type: element, on: ground, orientation: upright, length: 12 m, fed: base, diameter: 14 AWG, material: copper}
   radials: {type: radials, on: vertical at base, count: 16, length: 15 m, placement: buried, depth: 5 cm, diameter: 14 AWG}
-  far: {type: tie point, name: Far support, on: ground, north: 8 m, height: 12 m}
+  far: {type: anchor point, name: Far support, on: ground, north: 8 m, height: 12 m}
   top: {type: wire, name: Top wire, from: "vertical at top, bonded", to: far at top, diameter: 14 AWG, material: copper}
   coax: {type: feedline, cable: RG-213, length: 20 m}
   radio: {type: radio, power: 100 W}
@@ -236,12 +236,12 @@ connections:
   - coax.antenna.shield to radials.hub
   - coax.radio to radio.antenna
 `),
-  starter("tee-top", "T vertical", "A short vertical wire hung from the middle of a flat one, which carries no signal of its own but makes the vertical act longer.", `
+  starter("tee-top", "T vertical", `
 name: 80 m T vertical
 bands: [80m]
 parts:
   west: {type: mast, name: West support, on: ground, west: 8 m, height: 12 m}
-  east: {type: tie point, name: East support, on: ground, west: -8 m, height: 12 m}
+  east: {type: anchor point, name: East support, on: ground, west: -8 m, height: 12 m}
   vertical: {type: element, on: ground, orientation: upright, length: 12 m, fed: base, diameter: 14 AWG, material: copper}
   top: {type: wire, name: Top wire, from: west at top, via: ["vertical at top, bonded"], to: east at top, diameter: 14 AWG, material: copper}
   radials: {type: radials, on: vertical at base, count: 16, length: 15 m, placement: buried, depth: 5 cm, diameter: 14 AWG}
@@ -254,7 +254,7 @@ connections:
   - coax.antenna to match.radio
   - coax.radio to radio.antenna
 `),
-  starter("shunt-tower", "Shunt-fed tower", "A grounded metal tower fed through a rod beside it, for a low band under an antenna that is already there.", `
+  starter("shunt-tower", "Shunt-fed tower", `
 name: 80 m shunt-fed tower
 bands: [80m]
 parts:
@@ -268,7 +268,7 @@ connections:
   - coax.antenna.shield to gamma.radio.element
   - coax.radio to radio.antenna
 `),
-  starter("yagi-2m", "Three-element Yagi for 2 m", "Small enough to build on a kitchen table. Dimensions in millimeters matter here.", `
+  starter("yagi-2m", "Three-element Yagi for 2 m", `
 name: 2 m Yagi
 bands: [2m]
 parts:
@@ -283,5 +283,5 @@ connections:
   - coax.antenna.pin to driven.arm1
   - coax.antenna.shield to driven.arm2
   - coax.radio to radio.antenna
-`),
+`, "yagi"),
 ];

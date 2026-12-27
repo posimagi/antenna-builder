@@ -3,7 +3,7 @@
 import type { Settings } from "../shared/protocol.ts";
 import { deleteSelection, duplicateSelection } from "./diagram/Diagram.tsx";
 import { showEngines } from "./panels/Engines.tsx";
-import { changeSettings, isUnsaved, openDialog, openProject, redo, saveProject, type State, undo, useApp } from "./store.ts";
+import { changeSettings, isUnsaved, MOST_ZOOM, newAntenna, openDialog, openProject, redo, saveProject, type State, undo, useApp, zoomDrawing } from "./store.ts";
 
 export interface Command {
   label: string;
@@ -14,6 +14,8 @@ export interface Command {
   also?: string[];
   /** Works while typing in a field too. */
   always?: boolean;
+  /** Leaves a field that is being typed in as it is. */
+  aside?: boolean;
   off?: (s: State) => boolean;
   /** For choices and switches: whether this one is on. */
   on?: (s: State) => boolean;
@@ -27,9 +29,12 @@ export interface Menu { label: string; sections: Section[] }
 
 const choice = <K extends keyof Settings>(key: K, label: string, value: Settings[K], hint?: string): Command => ({ label, run: () => void changeSettings({ [key]: value }), on: (s) => s.settings[key] === value, ...(hint ? { hint } : {}) });
 
+/** One step of the zoom buttons. */
+export const ZOOM_STEP = 1.3;
+
 export const MENUS: Menu[] = [
   { label: "File", sections: [
-    { items: [{ label: "New…", keys: "Ctrl+N", always: true, run: () => openDialog("welcome") }, { label: "Open…", keys: "Ctrl+O", always: true, run: () => void openProject() }] },
+    { items: [{ label: "New…", keys: "Ctrl+N", always: true, run: newAntenna }, { label: "Open…", keys: "Ctrl+O", always: true, run: () => void openProject() }] },
     { items: [{ label: "Save", keys: "Ctrl+S", always: true, run: () => void saveProject(), off: (s) => s.path !== null && !isUnsaved(s) }, { label: "Save as…", keys: "Ctrl+Shift+S", always: true, run: () => void saveProject(true) }] },
     { items: [{ label: "Engine input…", run: () => openDialog("deck"), off: (s) => !s.compiled.ok, hint: "What the engine is given, to look at or to save for another program" }] },
     { items: [{ label: "Exit", keys: "Alt+F4", run: () => window.app.exit() }] },
@@ -42,7 +47,12 @@ export const MENUS: Menu[] = [
       { label: "Delete", keys: "Delete", also: ["Backspace"], run: deleteSelection, off: (s) => !s.selected && s.line === null, hint: "Removes the selected part or line" },
     ] },
   ] },
-  { label: "View", sections: [{ title: "Theme", items: [choice("theme", "System", "system", "The same as the rest of the computer"), choice("theme", "Light", "light"), choice("theme", "Dark", "dark")] }] },
+  { label: "View", sections: [{ items: [
+    { label: "Zoom in", keys: "Ctrl+Plus", also: ["Ctrl+Shift+Plus", "Ctrl+="], always: true, aside: true, run: () => zoomDrawing(ZOOM_STEP), off: (s) => s.choosing || s.view.zoom >= MOST_ZOOM, hint: "Makes the drawing larger. The mouse wheel does the same" },
+    { label: "Zoom out", keys: "Ctrl+Minus", always: true, aside: true, run: () => zoomDrawing(1 / ZOOM_STEP), off: (s) => s.choosing || s.view.zoom <= 1 },
+    { label: "Fit the drawing", keys: "Ctrl+0", always: true, aside: true, run: () => zoomDrawing(0), off: (s) => s.choosing || s.view.zoom <= 1, hint: "Shows all of it" },
+  ] }, { title: "Theme", items: [choice("theme", "System", "system", "The same as the rest of the computer"), choice("theme", "Light", "light"), choice("theme", "Dark", "dark")] },
+    { title: "Size of the interface", items: [0.8, 1, 1.25, 1.5, 2].map((z) => choice("zoom", `${z * 100}%`, z)) }] },
   { label: "Config", sections: [
     { title: "Units", items: [choice("units", "Metric", "metric"), choice("units", "Feet", "feet")] },
     { title: "Band plan", items: [choice("region", "US", "us", "Hides the bands that aren't amateur bands in the US"), choice("region", "Global", "global", "All amateur bands of the three ITU regions")] },
@@ -61,7 +71,7 @@ const mac = navigator.platform.startsWith("Mac");
 export const shown = (keys: string) => (mac ? keys.replace("Alt+F4", "Ctrl+Q").replace("Ctrl+", "⌘").replace("Shift+", "⇧") : keys);
 
 /** What was pressed, written as in the list above. Signs such as / and ? count as they are, whatever it takes to type them. */
-const pressed = (e: KeyboardEvent) => { const k = e.key.length === 1 ? e.key.toUpperCase() : e.key; return e.ctrlKey || e.metaKey ? `Ctrl+${e.shiftKey ? "Shift+" : ""}${k}` : k; };
+const pressed = (e: KeyboardEvent) => { const k = e.key === "+" ? "Plus" : e.key === "-" ? "Minus" : e.key.length === 1 ? e.key.toUpperCase() : e.key; return e.ctrlKey || e.metaKey ? `Ctrl+${e.shiftKey ? "Shift+" : ""}${k}` : k; };
 const all = MENUS.flatMap((m) => m.sections.flatMap((s) => s.items));
 
 /** Runs the command that belongs to a key, if there is one. */
@@ -70,7 +80,7 @@ export function runKey(e: KeyboardEvent, typing: boolean): boolean {
   const keys = pressed(e), c = all.find((x) => (x.keys === keys || x.also?.includes(keys)) && (x.always || !typing));
   if (!c) return false;
   e.preventDefault();
-  if (typing) (e.target as HTMLElement).blur(); // applies what was typed
+  if (typing && !c.aside) (e.target as HTMLElement).blur(); // applies what was typed
   if (!c.off?.(useApp.getState())) c.run();
   return true;
 }

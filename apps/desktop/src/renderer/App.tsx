@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
-import { runKey } from "./commands.ts";
+import { runKey, ZOOM_STEP } from "./commands.ts";
 import { Diagram } from "./diagram/Diagram.tsx";
 import { Checks } from "./panels/Checks.tsx";
 import { Dialogs } from "./panels/Dialogs.tsx";
 import { Header } from "./panels/Header.tsx";
 import { Inspector } from "./panels/Inspector.tsx";
+import { NewAntenna } from "./panels/NewAntenna.tsx";
 import { Palette } from "./panels/Palette.tsx";
 import { Results } from "./panels/Results.tsx";
-import { isUnsaved, select, useApp } from "./store.ts";
+import { Tip } from "./panels/Tip.tsx";
+import { isUnsaved, MOST_ZOOM, select, showDrawing, useApp, zoomDrawing } from "./store.ts";
 import { Coordinates } from "./panels/Coordinates.tsx";
-import { View3d } from "./View3d.tsx";
+import { camera, View3d } from "./View3d.tsx";
 import { APP_NAME } from "../shared/name.ts";
 
 type Pane = "blocks" | "view" | "results";
@@ -19,24 +21,39 @@ function keys(e: KeyboardEvent) {
   const el = e.target as HTMLElement;
   if (el.closest("[popover]")) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
-  if (!runKey(e, typing) && !typing && e.key === "Escape") select(null);
+  if (!runKey(e, typing) && !typing && e.key === "Escape") { if (useApp.getState().choosing) showDrawing(); else select(null); }
+}
+
+/** Buttons for a picture that can be made larger. */
+function Zoom({ what, more, less, fit, zoom }: { what: string; more: () => void; less: () => void; fit: () => void; /** If it is known: 1 when all of it is shown. */ zoom?: number }) {
+  return (
+    <span className="zoom" role="group" aria-label={`Zoom of ${what}`}>
+      <button aria-label="Zoom out" title={zoom ? "Zoom out (Ctrl+−)" : "Zoom out"} disabled={zoom !== undefined && zoom <= 1} onClick={less}>−</button>
+      <button title={zoom ? "Show all of it (Ctrl+0)" : "Show all of it, from the front"} disabled={zoom !== undefined && zoom <= 1} onClick={fit}>Fit</button>
+      <button aria-label="Zoom in" title={zoom ? "Zoom in (Ctrl++)" : "Zoom in"} disabled={zoom !== undefined && zoom >= MOST_ZOOM} onClick={more}>+</button>
+    </span>
+  );
 }
 
 export function App() {
   const [big, setBig] = useState<Pane | null>(null);
+  const choosing = useApp((s) => s.choosing), empty = useApp((s) => !s.project.blocks.length), zoom = useApp((s) => s.view.zoom);
+  if (choosing && big && big !== "blocks") setBig(null); // it would be out of sight
   const title = useApp((s) => s.project.name), unsaved = useApp(isUnsaved);
   useEffect(() => { window.addEventListener("keydown", keys); return () => window.removeEventListener("keydown", keys); }, []);
   useEffect(() => window.app.setTitle(`${title} – ${APP_NAME}`, unsaved), [title, unsaved]);
-  const enlarge = (pane: Pane) => <button className="link" onClick={() => setBig(big === pane ? null : pane)}>{big === pane ? "Back to all panes" : "Enlarge"}</button>;
+  const enlarge = (pane: Pane, name: string) => <button className="link" aria-label={big === pane ? undefined : `Enlarge ${name}`} onClick={() => setBig(big === pane ? null : pane)}>{big === pane ? "Back to all panes" : "Enlarge"}</button>;
   return (
     <div className={`app ${big ? `big-${big}` : ""}`}>
       <Header />
       <aside className="left"><Palette /><Inspector /></aside>
-      <main className="blocks" aria-label="Blocks"><h2>Blocks <span className="key"><span><i className="support" />Support</span><span><i className="metal" />Conductor</span><span><i className="elec" />Feed system</span></span><span className="grow" />{enlarge("blocks")}</h2><Diagram /></main>
-      <section className="view" aria-label="3D view"><h2>3D view<span className="grow" />{enlarge("view")}</h2><View3d /><Coordinates /></section>
-      <Results tools={enlarge("results")} />
+      {choosing ? <main className="blocks" aria-label="New antenna"><h2>New antenna<span className="grow" />{!empty && <button className="link" onClick={showDrawing}>Cancel</button>}</h2><NewAntenna /></main>
+        : <main className="blocks" aria-label="Blocks"><h2>Blocks <span className="key"><span><i className="support" />Support</span><span><i className="metal" />Conductor</span><span><i className="elec" />Feed system</span></span><span className="grow" /><Zoom what="the drawing" zoom={zoom} more={() => zoomDrawing(ZOOM_STEP)} less={() => zoomDrawing(1 / ZOOM_STEP)} fit={() => zoomDrawing(0)} />{enlarge("blocks", "the blocks")}</h2><Diagram /></main>}
+      <section className="view" aria-label="3D view"><h2>3D view<span className="grow" /><Zoom what="the 3D view" more={() => camera.current?.("+")} less={() => camera.current?.("-")} fit={() => camera.current?.("0")} />{enlarge("view", "the 3D view")}</h2><View3d /><Coordinates /></section>
+      <Results tools={enlarge("results", "the results")} />
       <Checks />
       <Dialogs />
+      <Tip />
     </div>
   );
 }

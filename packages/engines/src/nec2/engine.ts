@@ -67,7 +67,7 @@ export class Nec2Engine implements Engine {
       const { text } = await this.ask("CE check\nGW 1 11 0 -5 0 0 5 0 0.001\nGE 0\nFR 0 1 0 0 14.1\nEX 0 1 6 0 1 0\nXQ\nEN\n", AbortSignal.timeout(15_000));
       if (!text.includes("ANTENNA INPUT PARAMETERS")) return { ...info, problem: "NEC-2 started but gave no result for a simple test." };
     } catch (e) { return { ...info, problem: e instanceof EngineError ? e.message : "NEC-2 didn't respond." }; }
-    return { ...info, ok: true, notes: ["Free, and good for most antennas above the ground. It can't calculate buried wires, and it is less exact than NEC-5 where thin wire meets thick tubing."] };
+    return { ...info, ok: true };
   }
 
   review(c: Compiled, m: Mesh, ground: Ground): Issue[] {
@@ -78,12 +78,11 @@ export class Nec2Engine implements Engine {
       const lying = c.strands.find((s) => s.copies && s.copies.count > 1 && s.pieces.every((q) => Math.min(q.a[2], q.b[2]) > 0 && Math.max(q.a[2], q.b[2]) < 0.03));
       if (lying) say("warn", "lying", `${name(lying.block)} lie on the ground, and NEC-2 gets the impedance of such an antenna wrong. Raised by 10 cm, they come out right.`, lying.block);
     }
+    if (m.segments > this.capabilities.maxSegments || out.some((i) => i.level === "error")) return out; // too many segments are reported where the band is known
     const worst = thickest(c);
-    if (out.some((i) => i.level === "error")) return out;
     if (worst && worst.ratio >= 4) say("warn", "thick", `NEC-2 isn't exact where thin wire meets thick tubing, as at ${worst.a === worst.b ? name(worst.a) : `${name(worst.a)} and ${name(worst.b)}`}. The gain can be about 0.5 dB off. With a gamma match or a shunt-fed tower, SWR and gain can both be far off, so don't rely on them.`, worst.a);
     else if (worst && worst.ratio >= 1.2) say("info", "tapered", `NEC-2 isn't exact for tubing of several diameters, as in ${name(worst.a)}. Expect the real antenna to resonate a little elsewhere.`, worst.a);
-    if (m.segments > this.capabilities.maxSegments) say("error", "too-big", `This model needs ${m.segments} segments, which is more than NEC-2 can solve in reasonable time.`);
-    else if (m.segments > 1200) say("info", "slow", `This is a big model (${m.segments} segments), so results take longer.`);
+    if (m.segments > 1200) say("info", "slow", `This is a big model (${m.segments} segments), so results take longer.`);
     return out;
   }
 

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { type Part, PARTS } from "@app/parts";
 import { dropZone, insertPart } from "../diagram/Diagram.tsx";
-import { openDialog } from "../store.ts";
+import { openDialog, showDrawing } from "../store.ts";
 
 /** Two columns of about the same height, so that the list fits above the settings without scrolling. */
 const COLUMNS = [["Supports", "Antenna", "Shack"], ["On the antenna", "Feedline"]] as const;
@@ -22,6 +22,7 @@ export function Palette() {
                 if (!f) return;
                 if (!f.moved && Math.hypot(e.clientX - f.x, e.clientY - f.y) < 5) return;
                 f.moved = dragged.current = true;
+                showDrawing();
                 dropZone.find?.(e.clientX, e.clientY, p.id);
                 setGhost({ part: p, x: e.clientX, y: e.clientY });
               }}

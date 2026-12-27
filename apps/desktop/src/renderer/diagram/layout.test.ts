@@ -28,6 +28,63 @@ function sound(p: Project, s: Scene) {
   for (const b of p.blocks) for (const t of terminalsOf(b, p)) if (t.spec.required && t.spec.plug && !s.boxes.some((x) => x.block === b.id && x.loose)) expect(s.pins.map((q) => q.ref), "every side of every connector is shown").toContain(t.ref);
 }
 
+/** Several antennas on one mast, each with its own coax, and all of them on one main cable. */
+function stack(n: number, how: "boom" | "yagi" | "mast", orientation: "across" | "upright", apart = 1.5): Project {
+  const parts = [`mast: {type: mast, on: ground, height: ${6 + apart * n} m}`], lines: string[] = [];
+  for (let i = 1; i <= n; i++) {
+    const at = 6 + apart * (i - 1), arm = how !== "mast";
+    if (arm) parts.push(`boom${i}: {type: boom, on: mast at ${at} m, length: 1 m, held at: ${how === "boom" ? "start" : "center"}}`);
+    if (how === "yagi") parts.push(`refl${i}: {type: element, on: boom${i} at 0 m, orientation: ${orientation}, length: 1.03 m}`, `dir${i}: {type: element, on: boom${i} at 1 m, orientation: ${orientation}, length: 0.89 m}`);
+    parts.push(`bay${i}: {type: element, on: ${arm ? `boom${i} at ${how === "boom" ? 1 : 0.45} m` : `mast at ${at} m`}, orientation: ${orientation}, length: 0.965 m, fed: center}`, `line${i}: {type: feedline, length: 2 m}`);
+    lines.push(`line${i}.antenna.pin to bay${i}.arm1`, `line${i}.antenna.shield to bay${i}.arm2`, `line${i}.radio to coax.antenna`);
+  }
+  return parseProject(`format: 2\nname: Stack\nbands: [2m]\nparts:\n${[...parts, "coax: {type: feedline, length: 10 m}", "radio: {type: radio}"].map((x) => `  ${x}`).join("\n")}\nconnections:\n${[...lines, "coax.radio to radio.antenna"].map((x) => `  - ${x}`).join("\n")}\n`);
+}
+/** The points of a path made of straight lines and curves. */
+function points(d: string): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  for (const [, way, rest] of d.matchAll(/([MLQC])([^MLQC]*)/g)) {
+    const n = rest.trim().split(/[ ,]+/).map(Number), q = [...(out.length ? [out[out.length - 1]] : []), ...Array.from({ length: n.length / 2 }, (_, i) => ({ x: n[2 * i], y: n[2 * i + 1] }))];
+    if (way === "M") { out.push(q[q.length - 1]); continue; }
+    for (let k = 1; k <= 20; k++) { let at = q; while (at.length > 1) at = at.slice(1).map((z, i) => ({ x: at[i].x + ((z.x - at[i].x) * k) / 20, y: at[i].y + ((z.y - at[i].y) * k) / 20 })); out.push(at[0]); }
+  }
+  return out;
+}
+
+describe("antennas above each other", () => {
+  for (const [n, how, way] of [[2, "boom", "upright"], [4, "boom", "upright"], [2, "yagi", "across"], [4, "yagi", "across"], [3, "yagi", "upright"], [3, "mast", "upright"], [3, "mast", "across"]] as const) for (const room of [{ w: 420, h: 700 }, { w: 760, h: 700 }]) {
+    it(`shows ${n} feedpoints of ${way} elements on a ${how}, ${room.w} pixels wide`, () => {
+      const p = stack(n, how, way), s = scene(p, room), spots = s.plugs.filter((q) => q.block.startsWith("bay"));
+      sound(p, s);
+      expect(spots).toHaveLength(n);
+      const clear = (a: { left: number; top: number; w: number; h: number }, b: typeof a, by: number) => a.left + a.w + by <= b.left || b.left + b.w + by <= a.left || a.top + a.h + by <= b.top || b.top + b.h + by <= a.top;
+      for (const a of spots) for (const b of spots) if (a !== b) expect(clear(a, b, 8), `${a.ref} and ${b.ref}`).toBe(true);
+      // Names don't cover each other either.
+      const texts = s.bars.filter((b) => b.title).map((b) => ({ x: b.label.x, y: b.label.y, anchor: b.anchor, title: b.title, n: Math.max(b.title.length * 6.6, b.sub.length * 5.6) })).map((t) => ({ title: t.title, left: t.anchor === "start" ? t.x : t.anchor === "end" ? t.x - t.n : t.x - t.n / 2, top: t.y - 10, w: t.n, h: 27 }));
+      for (const a of texts) for (const b of texts) if (a !== b) expect(clear(a, b, 0), `${a.title} and ${b.title}`).toBe(true);
+      // No cable runs through the feedpoint of another antenna, and no two cables cross on their way down.
+      for (const l of s.lines) if (l.look === "wire") {
+        const refs = p.wires[l.index], path = points(curve(l.a, l.b));
+        for (const q of spots) if (!refs.some((r) => r.startsWith(`${q.block}.`))) for (const z of path) expect(z.x > q.left && z.x < q.left + q.w && z.y > q.top && z.y < q.top + q.h, `${refs.join(" to ")} runs through ${q.ref}`).toBe(false);
+        for (const t of texts) for (const z of path) expect(z.x > t.left + 2 && z.x < t.left + t.w - 2 && z.y > t.top + 2 && z.y < t.top + t.h - 2, `${refs.join(" to ")} covers ${t.title}`).toBe(false);
+      }
+    });
+  }
+  it("keeps heights in order, and to scale where there is room", () => {
+    const tall = scene(stack(2, "boom", "upright", 4)), y = (s: Scene, id: string) => s.bars.find((b) => b.block === id)!.pts[0].y;
+    for (const s of [tall, scene(stack(4, "boom", "upright")), scene(stack(4, "boom", "upright", 0.2))]) for (const [i, h] of s.heights.entries()) if (i) { expect(h[0]).toBeGreaterThan(s.heights[i - 1][0]); expect(h[1]).toBeGreaterThanOrEqual(s.heights[i - 1][1]); }
+    const close = scene(stack(4, "boom", "upright"));
+    for (const i of [1, 2, 3]) expect(y(close, `boom${i}`) - y(close, `boom${i + 1}`)).toBeGreaterThan(90);
+  });
+  it("finds the height under the pointer where heights aren't to scale, and keeps them during a drag", () => {
+    const p = stack(3, "boom", "upright"), s = scene(p), mast = s.bars.find((b) => b.block === "mast")!, c = compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
+    for (const id of ["boom1", "boom2", "boom3"]) expect(nearest(mast, s.bars.find((b) => b.block === id)!.at!).metres).toBeCloseTo(c.along[id], 4);
+    const moved = updateBlock(p, "boom1", { mount: { on: "mast", at: "7.2 m" } }), still = layout(moved, compile(moved, { ground: groundOf(moved), designMHz: designMHz(moved) }), { show: (v) => format(v, "length"), room: { w: 660, h: 660 }, fronts: s.fronts, heights: s.heights });
+    expect(still.ground).toBeCloseTo(s.ground, 3); expect(nearest(still.bars.find((b) => b.block === "mast")!, still.bars.find((b) => b.block === "boom1")!.at!).metres).toBeCloseTo(7.2, 4);
+    expect(still.bars.find((b) => b.block === "boom3")!.at!.y).toBeCloseTo(s.bars.find((b) => b.block === "boom3")!.at!.y, 3);
+  });
+});
+
 describe("block diagram", () => {
   for (const st of STARTERS) for (const room of [{ w: 420, h: 700 }, { w: 660, h: 660 }, { w: 1500, h: 700 }]) {
     it(`draws the ${st.label} in ${room.w} pixels`, () => sound(st.project, scene(st.project, room)));
@@ -75,6 +132,13 @@ describe("block diagram", () => {
       for (const l of s.lines) if (l.look !== "wire" && !l.a.dy && !l.b.dy) expect(l.a.y).toBeCloseTo(l.b.y, 3); // level between two boxes
     }
   });
+  it("keeps the names of the terminals of a beam off the next element", () => {
+    for (const w of [360, 420, 660, 1200]) {
+      const s = scene(STARTERS.find((x) => x.id === "yagi")!.project, { w, h: 560 }), tag = s.pins.find((q) => q.tag?.text === "arm 1, arm 2")!.tag!, next = s.bars.find((b) => b.block === "director")!;
+      const [a, z] = [next.pts[0], next.pts.at(-1)!], inside = Array.from({ length: 101 }, (_, k) => k / 100).filter((t) => { const x = a.x + (z.x - a.x) * t, y = a.y + (z.y - a.y) * t; return x > tag.x && x < tag.x + 62 && y > tag.y - 8 && y < tag.y + 2; });
+      expect(inside, `${w} wide`).toEqual([]);
+    }
+  });
   it("runs both sides straight down when they lead to two different parts", () => {
     for (const id of ["vertical", "efhw", "remote-tuner", "ground-plane", "inverted-l", "tee-top"]) {
       const s = scene(STARTERS.find((x) => x.id === id)!.project, { w: 900, h: 660 }), split = s.lines.filter((l) => l.look === "wire");
@@ -90,7 +154,7 @@ describe("block diagram", () => {
   });
   it("has a free place for the loss in the ground", () => {
     for (const { id, project: p } of STARTERS) {
-      const s = scene(p, { w: 900, h: 660 }), left = s.soil.anchor === "start" ? s.soil.x : s.soil.x - 160, right = left + 160, y = s.soil.y;
+      const s = scene(p, { w: 900, h: 660 }), right = s.soil.x, left = right - 160, y = s.soil.y;
       for (const f of s.fans.filter((x) => x.at.y > s.ground - 12)) for (const q of f.spread) expect(q.x < left || q.x > right, `${id}, radials`).toBe(true);
       for (const l of s.lines) if (Math.min(l.a.y, l.b.y) < y && Math.max(l.a.y, l.b.y) > y) expect(Math.max(l.a.x, l.b.x) < left || Math.min(l.a.x, l.b.x) > right, `${id}, lines`).toBe(true);
     }

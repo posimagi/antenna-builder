@@ -16,6 +16,7 @@ export const NEC2_FILES = [
   { name: "nec2c.mjs", sha256: "0861fd5411c09afcc5cd53f212c02d7594b6430ee34cffb7c162d53fbe216ceb" },
   { name: "nec2c.wasm", sha256: "4c548ab830983c95a135a69858b5c355d562126e3c9a177ff1660928a553dc71" },
 ];
+const MOST = 10_000_000;
 const KEEP = ["prebuilts/nec2c.mjs", "prebuilts/nec2c.wasm", "LICENSE", "THIRD-PARTY-NOTICES.md", "README.md"];
 
 /** What a path in the list of engines stands for. */
@@ -40,6 +41,17 @@ function unpack(tar: Buffer): Map<string, Buffer> {
   return out;
 }
 
+/** The whole answer, unless it is far bigger than the archive, which holds less than 2 MB. */
+async function read(r: Response): Promise<Buffer> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const x of r.body as unknown as AsyncIterable<Uint8Array>) { // leaving the loop ends the download
+    if ((size += x.length) > MOST) throw new Error("The answer is far too big.");
+    parts.push(x);
+  }
+  return Buffer.concat(parts);
+}
+
 /** Puts NEC-2 into a folder of its own inside this one, and gives the path of the program. `get` fetches an address. */
 export async function installNec2(inside: string, get: (url: string) => Promise<Response>): Promise<string> {
   const folder = join(inside, PACKAGE), program = join(folder, "nec2c.wasm");
@@ -48,7 +60,7 @@ export async function installNec2(inside: string, get: (url: string) => Promise<
   try {
     const r = await get(NEC2_URL);
     if (!r.ok) throw new Error(`The server answered with ${r.status}.`);
-    archive = Buffer.from(await r.arrayBuffer());
+    archive = await read(r);
   } catch (e) { throw new EngineError("NEC-2 couldn't be fetched. Check the internet connection, and try again.", String(e)); }
   if (createHash("sha512").update(archive).digest("base64") !== SHA512) throw new EngineError("What arrived isn't the version of NEC-2 that this app was tested with, so it wasn't installed.");
   const files = unpack(gunzipSync(archive));

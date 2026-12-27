@@ -129,7 +129,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     terminals: () => [],
   },
   anchor: {
-    type: "anchor", label: "Tie point", family: "support", mountsOn: ["ground"],
+    type: "anchor", label: "Anchor point", family: "support", mountsOn: ["ground"],
     about: "A tree, stake, or roof edge to tie a wire to. It isn't part of the simulation.",
     props: [{ key: "height", label: "Height", kind: "length", default: "6 m", min: 1e-4, max: 1000 }],
     terminals: () => [],
@@ -152,7 +152,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
       { key: "length", label: "Length", kind: "length", default: "0.48 * wavelength", min: 1e-4, max: 5000 },
       { key: "fed", label: "Role", kind: "flag", default: false, when: (b, p) => !isMatched(b, p), choices: [["true", "Driven (connected to the feedline)"], ["false", "Parasitic (reflector or director)"]] },
       { key: "feed", label: "Fed at", kind: "place", default: "", when: FED, help: "center, base, a distance such as 3 m, or a percentage." },
-      { key: "orientation", label: "Direction", kind: "choice", default: "", choices: [["across", "Across its support"], ["upright", "Standing up"]] },
+      { key: "orientation", label: "Direction", kind: "choice", default: "", choices: [["across", "Horizontal"], ["upright", "Vertical"]] },
       { key: "droop", label: "Arms droop by", kind: "angle", default: "0 deg", min: 0, max: 1.5, when: (b) => !isUpright(b), help: "0° is straight. 45° makes an inverted V." },
       { key: "bend", label: "Ends", kind: "choice", default: "none", when: (b) => !isUpright(b),
         choices: [["none", "Straight"], ["down", "Bent down"], ["up", "Bent up"], ["forward", "Bent forward"], ["back", "Bent back"]] },

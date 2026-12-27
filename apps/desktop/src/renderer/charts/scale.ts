@@ -14,6 +14,9 @@ export const swrTicks = (top: number) => (top === 3 ? [1, 1.5, 2, 2.5, 3] : top 
 export interface SwrSummary { best: { f: number; swr: number }; usable: [number, number] | null }
 
 /** Lowest point, and the stretch around it below a limit, with edges read between the calculated points. */
+/** A share as people read it. A little isn't the same as nothing. */
+export const percent = (share: number) => (share > 0 && share < 0.005 ? "under 1%" : `${Math.round(Math.max(0, share) * 100)}%`);
+
 export function summarize(points: { f: number; swr: number }[], limit = 2): SwrSummary | null {
   if (!points.length) return null;
   const i = points.reduce((b, p, k) => (p.swr < points[b].swr ? k : b), 0);

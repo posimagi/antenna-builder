@@ -103,11 +103,37 @@ describe("NEC-2", () => {
   it("prints as many directions as the app expects", () => { for (const rough of [true, false]) { const g = gridFor({ kind: "free" } as never, rough); expect((g.thetas - 1) * g.dTheta).toBe(180); } });
 });
 
+describe("bands that are too much for an engine", () => {
+  const sim = () => new Simulator(new Nec2Engine({ path }));
+  const wide = (bands: string[], driven: object = {}, detail?: object): Project => { const p = starter("dipole"); return { ...p, bands, ...(detail ? { detail } : {}), blocks: p.blocks.map((b) => (b.id === "driven" ? { ...b, length: "10 m", diameter: "14 AWG", ...driven } : b)) }; };
+  const problem = (p: Project, band: string) => sim().prepare(p, band, "fine").issues.find((i) => i.code.startsWith("engine-too") || i.code === "engine-thick-here");
+  it("says which band, why, and which ones still work", () => {
+    const i = problem(wide(["20m", "10m", "5cm"]), "5cm")!;
+    expect(i).toMatchObject({ level: "error", code: "engine-too-big", instead: { band: "5cm", bands: ["20m", "10m"] } });
+    expect(i.message).toMatch(/^This antenna is too large to calculate on 5 cm\. Dipole is about 400 half waves long there\. That takes [\d,]+ segments, and the engine can handle 3,000\. The other bands still work\.$/);
+    expect(problem(wide(["20m", "10m", "5cm"]), "20m")).toBeUndefined();
+    expect(problem(wide(["5cm"]), "5cm")!.instead!.bands).toEqual([]);
+  });
+  it("offers fewer segments only if that would be enough, and still half of the usual number", () => {
+    expect(problem(wide(["23cm"], {}, { segments: 60 }), "23cm")!.instead).toEqual({ band: "23cm", bands: [], segments: 30 });
+    expect(problem(wide(["5cm"]), "5cm")!.instead!.segments).toBeUndefined();
+    expect(problem(wide(["13cm"]), "13cm")!.instead!.segments).toBeUndefined(); expect(problem(wide(["20m", "13cm"]), "13cm")!.instead!.segments).toBeUndefined();
+  });
+  it("refuses conductors that are thick for the wavelength, and warns before that", () => {
+    const tube = (d: string, band: string) => problem(wide(["20m", band], { diameter: d }), band);
+    expect(tube("25 mm", "5cm")).toMatchObject({ level: "error", code: "engine-too-thick", block: "driven", instead: { bands: ["20m"] }, message: "Dipole is 25 mm thick, and that is 49% of a wavelength on 5 cm. The engine can only handle up to 15%. 20 m still works." });
+    expect(tube("12 mm", "13cm")).toMatchObject({ level: "warn", code: "engine-thick-here" }); expect(tube("6 mm", "13cm")?.code).not.toBe("engine-thick-here"); expect(tube("25 mm", "70cm")).toBeUndefined();
+  });
+});
+
 describe("installing NEC-2", () => {
   const answer = (body: BodyInit, status = 200) => async () => new Response(body, { status });
   it("saves nothing unless exactly the right version arrives", async () => {
     const inside = join(dir, "none");
     await expect(installNec2(inside, answer("something else"))).rejects.toThrow(/isn't the version/);
+    let sent = 0;
+    const endless = async () => new Response(new ReadableStream({ pull(c) { sent++; c.enqueue(new Uint8Array(1_000_000)); } }));
+    await expect(installNec2(inside, endless)).rejects.toThrow(/couldn't be fetched/); expect(sent).toBeLessThan(20); // it stops by itself
     await expect(installNec2(inside, answer("", 503))).rejects.toThrow(/Check the internet connection/);
     await expect(installNec2(inside, async () => { throw new TypeError("offline"); })).rejects.toThrow(/Check the internet connection/);
     await expect(readdir(inside)).rejects.toThrow();

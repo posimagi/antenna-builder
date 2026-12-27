@@ -7,7 +7,7 @@ import type { EngineInfo } from "@app/engines";
 import { designMHz, groundOf, settle } from "@app/parts";
 import type { PlainIssue, Settings } from "../shared/protocol.ts";
 
-export type Dialog = "welcome" | "deck" | "add" | "keys" | "report" | "detail" | "about" | "updates" | "disclaimer" | "license" | null;
+export type Dialog = "deck" | "add" | "keys" | "report" | "detail" | "about" | "updates" | "disclaimer" | "license" | null;
 
 export interface Pinned {
   label: string;
@@ -35,6 +35,8 @@ export interface State {
   fresh: boolean;
   busy: boolean;
   engineIssues: PlainIssue[];
+  /** Bands that the engine can't calculate this antenna on, each with a word for it and the reason. */
+  unfit: Record<string, { word: string; why: string }>;
   /** How far to trust what is shown. Null until it has been worked out. */
   stability: Stability | null;
   failure: { message: string; raw: string } | null;
@@ -50,6 +52,10 @@ export interface State {
   /** Waits for an answer: save the current antenna, leave it, or stay. */
   question: ((answer: "save" | "leave" | "stay") => void) | null;
   message: string | null;
+  /** The start page is shown in place of the drawing. */
+  choosing: boolean;
+  /** How much larger the drawing is than what fits, and which place of it is in the middle, from 0 to 1. */
+  view: { zoom: number; x: number; y: number };
   /** Goes up each time a project is opened, so that views know to start afresh. */
   opened: number;
 }
@@ -57,10 +63,14 @@ export interface State {
 const look = (p: Project, units: UnitSystem) => compile(p, { ground: groundOf(p), designMHz: designMHz(p), units });
 const first = emptyProject();
 
+/** The whole drawing. */
+const WHOLE = { zoom: 1, x: 0.5, y: 0.5 };
+export const MOST_ZOOM = 5;
+
 export const useApp = create<State>(() => ({
   project: first, compiled: look(first, "metric"), past: [], future: [], saved: first, path: null, selected: null, line: null, band: "20m", focus: undefined,
-  answers: {}, fresh: false, busy: false, engineIssues: [], stability: null, failure: null, engine: undefined,
-  settings: { engines: [], units: "metric", theme: "system", region: "us", started: true, autoUpdate: false }, pinned: null, gesture: null, dragging: false, dialog: null, question: null, message: null, opened: 0,
+  answers: {}, fresh: false, busy: false, engineIssues: [], unfit: {}, stability: null, failure: null, engine: undefined,
+  settings: { engines: [], units: "metric", theme: "system", region: "us", zoom: 1, started: true, autoUpdate: false }, pinned: null, gesture: null, dragging: false, dialog: null, question: null, message: null, view: WHOLE, opened: 0, choosing: true,
 }));
 
 const get = useApp.getState, set = useApp.setState;
@@ -74,7 +84,7 @@ function show(p: Project, more: Partial<State> = {}) {
   const old = s.engine === undefined || s.engine?.ok ? s.answers[band] : undefined;
   set({
     project: p, compiled: look(p, s.settings.units), selected: has(s.selected), line: null, band, stability: null,
-    focus: band === s.band ? s.focus : undefined, fresh: false, answers: old ? { [band]: old } : {}, ...more,
+    focus: band === s.band ? s.focus : undefined, fresh: false, answers: old ? { [band]: old } : {}, unfit: {}, choosing: false, ...more,
   });
 }
 
@@ -109,7 +119,7 @@ export function redo() {
 }
 
 export function load(p: Project, path: string | null, saved = p) {
-  set({ selected: null, answers: {}, pinned: null, failure: null, engineIssues: [], band: p.bands[0], focus: undefined, gesture: null, opened: get().opened + 1 });
+  set({ selected: null, answers: {}, pinned: null, failure: null, engineIssues: [], band: p.bands[0], focus: undefined, gesture: null, view: WHOLE, opened: get().opened + 1 });
   show(p, { past: [], future: [], saved, path, dialog: null, message: null });
 }
 
@@ -117,6 +127,15 @@ export const select = (id: string | null) => { finishTyping(); set({ selected: i
 export const selectLine = (line: number) => { finishTyping(); set({ selected: null, line }); };
 /** Applies what is in the field being typed in, before its panel goes away. */
 function finishTyping() { const el = document.activeElement; if (el instanceof HTMLInputElement) el.blur(); }
+/** Shows the start page in place of the drawing. What is open stays until something else is chosen. */
+export function newAntenna() {
+  finishTyping();
+  set({ choosing: true, dialog: null, selected: null, line: null });
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(".new .blank")?.focus());
+}
+export const showDrawing = () => { if (get().choosing) set({ choosing: false }); };
+/** Makes the drawing larger or smaller by a factor. With 0, all of it is shown. */
+export const zoomDrawing = (by: number) => set((s) => ({ view: by ? { ...s.view, zoom: Math.min(MOST_ZOOM, Math.max(1, s.view.zoom * by)) } : WHOLE }));
 export const openDialog = (dialog: Dialog) => set({ dialog });
 /** Answers from an older version of the project are cleared on every edit, except the one on screen, which `fresh` describes. */
 export const setBand = (band: string) => set((s) => (s.band === band ? {} : { band, focus: undefined, stability: null, fresh: !!s.answers[band] && s.fresh, answers: s.fresh ? s.answers : {}, message: null }));
@@ -148,6 +167,7 @@ export async function openProject() {
   if (!(await mayLeave())) return;
   const f = await window.app.openFile();
   if (!f) return;
+  if ("problem" in f) { set({ message: f.problem }); return; }
   try {
     const file = parseProject(f.text), { project, notes } = settle(file);
     load(project, f.path, file);

@@ -189,12 +189,12 @@ function Connections({ b }: { b: Block }) {
     );
   };
   return (
-    <div className="connections"><h4>Connections</h4>
+    <div className="connections"><h3>Connections</h3>
       {plugsOf(b).map((ref) => {
         const mine = plugOf(b, project, ref.slice(b.id.length + 1))!, first = linesAt(mine[0])[0], both = first ? cableAt(project, first.i) : [], whole = both.length === 2 && mine.every((t) => linesAt(t).length === 1);
         const open = mine.every((t) => !linesAt(t).length), title = terms.find((t) => t.ref === mine[0])!.spec.plug!.label;
         return (
-          <div key={ref} className="plug-group"><h5>{title}{open && <em> open</em>}</h5>
+          <div key={ref} className="plug-group"><h4>{title}{open && <em> open</em>}</h4>
             {whole ? <div className="terminal"><span>{terms.filter((t) => mine.includes(t.ref)).map((t) => t.spec.short).join(" and ")}</span><ul><li>{plugLabel(first.to.slice(0, first.to.lastIndexOf(".")))}<button aria-label={`Disconnect ${title}`} title="Disconnect both" onClick={() => cut(both)}>×</button></li></ul></div>
               : <>{open && <div className="terminal"><span>both</span><ul><li>{pick(ref, title, others.flatMap(plugsOf).map((r) => [r, plugLabel(r)]), "Connect both to…")}</li></ul></div>}{terms.filter((t) => mine.includes(t.ref)).map(row)}</>}
           </div>
@@ -286,8 +286,8 @@ export function Inspector() {
         <p className="about">{spec.about}</p>
         {spec.props.filter((s) => !s.when || s.when(b, project)).map((s) => <div key={s.key}><Prop b={b} s={s} />{s.key === "length" && <Trim b={b} />}</div>)}
         <MatchIt b={b} />
-        {b.type === "wire" ? <><h4>Tied to</h4><MountFields b={b} which="from" label="Near end" /><Bends b={b} /><MountFields b={b} which="to" label="Far end" /></>
-          : spec.mountsOn.length > 0 && b.type !== "transformer" && <><h4>Mounted</h4><MountFields b={b} which="mount" label="On" /></>}
+        {b.type === "wire" ? <><h3>Tied to</h3><MountFields b={b} which="from" label="Near end" /><Bends b={b} /><MountFields b={b} which="to" label="Far end" /></>
+          : spec.mountsOn.length > 0 && b.type !== "transformer" && <><h3>Mounted</h3><MountFields b={b} which="mount" label="On" /></>}
         <Connections b={b} />
         {place && <p className="help">{spec.family === "feed" ? "Connected at" : "Placed at"} {format(place[2], "length", system)} above ground, {format(Math.hypot(place[0], place[1]), "length", system)} from the center. In formulas, call it <code>{b.id}</code>.</p>}
         <div className="actions">{b.type !== "radio" && <button onClick={duplicateSelection}>Duplicate</button>}<button className="danger" onClick={deleteSelection}>Remove</button></div>

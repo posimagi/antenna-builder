@@ -3,7 +3,8 @@ import type { Project } from "@app/core";
 import { bandMenu, bandOf, groundOf, SOILS } from "@app/parts";
 import { beginGesture, edit, endGesture, isUnsaved, setBand, useApp } from "../store.ts";
 import { swrText } from "../diagram/Diagram.tsx";
-import { summarize } from "../charts/scale.ts";
+import { APP_NAME } from "../../shared/name.ts";
+import { percent, summarize } from "../charts/scale.ts";
 import { Engines } from "./Engines.tsx";
 import { MenuBar } from "./MenuBar.tsx";
 
@@ -17,13 +18,9 @@ export function NumberInput({ label, value, min, max, put }: { label: string; va
     onKeyDown={(e) => { if (e.key === "Enter") done(); if (e.key === "Escape") { setDraft(null); e.stopPropagation(); } }} /></label>;
 }
 
-export function BandOptions() {
-  const region = useApp((s) => s.settings.region);
-  return <>{bandMenu(region).map((b) => <option key={b.id} value={b.id} className={b.popular ? "popular" : undefined}>{b.label}</option>)}</>;
-}
 
 /** A button with a list below it, which stays open until a click somewhere else or Esc. The arrow keys go through it. */
-function ListButton({ id, label, about, children }: { id: string; label: string; about: string; children: ReactNode }) {
+function ListButton({ id, name, about, choose, children, list: items }: { id: string; /** For screen readers, if it is more than the text. */ name?: string; about: string; /** What the list is for. */ choose: string; children: ReactNode; list: ReactNode }) {
   const list = useRef<HTMLDivElement>(null), inputs = () => [...list.current!.querySelectorAll("input")];
   const step = (e: React.KeyboardEvent) => {
     const all = inputs(), at = all.indexOf(document.activeElement as HTMLInputElement), to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
@@ -33,25 +30,23 @@ function ListButton({ id, label, about, children }: { id: string; label: string;
     e.preventDefault();
   };
   return <>
-    <button popoverTarget={id} title={about} aria-haspopup="true" onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); list.current!.showPopover({ source: e.currentTarget }); } }}>{label} <span aria-hidden="true">▾</span></button>
-    <div id={id} popover="auto" ref={list} className="list" role="group" aria-label={about} onKeyDown={step} onToggle={(e) => { if (e.newState === "open") (inputs().find((x) => x.checked) ?? inputs()[0])?.focus(); }}>{children}</div>
+    <button className="opens" popoverTarget={id} title={about} aria-label={name} aria-haspopup="true" onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); list.current!.showPopover({ source: e.currentTarget }); } }}>{children} <span aria-hidden="true">▾</span></button>
+    <div id={id} popover="auto" ref={list} className="list" role="group" aria-label={choose} onKeyDown={step} onToggle={(e) => { if (e.newState === "open") (inputs().find((x) => x.checked) ?? inputs()[0])?.focus(); }}>{items}</div>
   </>;
 }
 
 function Bands() {
-  const bands = useApp((s) => s.project.bands), band = useApp((s) => s.band), answers = useApp((s) => s.answers), region = useApp((s) => s.settings.region);
+  const bands = useApp((s) => s.project.bands), band = useApp((s) => s.band), answers = useApp((s) => s.answers), unfit = useApp((s) => s.unfit), region = useApp((s) => s.settings.region);
   const drop = (id: string) => edit((p) => ({ ...p, bands: p.bands.filter((b) => b !== id) })), add = (id: string) => { edit((p) => ({ ...p, bands: [...p.bands, id] })); setBand(id); };
   return <>
-    <ListButton id="band-list" label="Bands" about="Choose bands">
-      {bandMenu(region, bands).map((b) => {
-        const on = bands.includes(b.id), last = on && bands.length === 1;
-        return <label key={b.id} className={b.popular ? "popular" : undefined} title={last ? "There has to be at least one band" : undefined}><input type="checkbox" checked={on} aria-disabled={last} onChange={() => { if (!last) (on ? drop : add)(b.id); }} />{b.label}</label>;
-      })}
-    </ListButton>
+    <ListButton id="band-list" about="Choose bands" choose="Choose bands" list={bandMenu(region, bands).map((b) => {
+      const on = bands.includes(b.id), last = on && bands.length === 1;
+      return <label key={b.id} className={b.popular ? "popular" : undefined} title={last ? "There has to be at least one band" : undefined}><input type="checkbox" checked={on} aria-disabled={last} onChange={() => { if (!last) (on ? drop : add)(b.id); }} />{b.label}</label>;
+    })}>Bands</ListButton>
     <div className="bands" role="group" aria-label="Bands">
       {bands.map((id) => {
         const best = answers[id] && summarize(answers[id].points);
-        return <span key={id} className={`band ${id === band ? "on" : ""}`}><button aria-pressed={id === band} onClick={() => setBand(id)}>{bandOf(id).label}{best && <small>SWR {swrText(best.best.swr)}</small>}</button>
+        return <span key={id} className={`band ${id === band ? "on" : ""}`}><button aria-pressed={id === band} title={unfit[id]?.why} onClick={() => setBand(id)}>{bandOf(id).label}{unfit[id] ? <small>{unfit[id].word}</small> : best && <small>lowest SWR {swrText(best.best.swr)}</small>}</button>
           {bands.length > 1 && <button className="x" aria-label={`Remove ${bandOf(id).label}`} title="Remove band" onClick={() => drop(id)}>×</button>}</span>;
       })}
     </div>
@@ -60,14 +55,12 @@ function Bands() {
 
 function Ground() {
   const project = useApp((s) => s.project), focus = useApp((s) => s.answers[s.band]?.focus), soil = SOILS.find((x) => x.id === project.site.soil), numbers = soilNumbers(project);
-  const lost = focus?.losses.find((l) => l.kind === "ground"), part = focus && lost ? Math.round((100 * lost.watts) / focus.power) : null, share = part === null ? undefined : part < 1 ? "under 1%" : `${part}%`;
+  const lost = focus?.losses.find((l) => l.kind === "ground"), share = focus && lost ? percent(lost.watts / focus.power) : null, label = soil?.label ?? "Custom soil";
   const choose = (id: string) => edit((p) => ({ ...p, site: id === "custom" ? { ...soilNumbers(p), soil: id } : { soil: id } }));
   return <>
-    <ListButton id="ground-list" label="Ground" about="Choose the ground">
-      {[...SOILS, { id: "custom", label: "Custom soil", about: "Give its conductivity and dielectric constant yourself" }].map((x) => (
-        <label key={x.id} title={x.about}><input type="radio" name="ground" checked={x.id === project.site.soil} onChange={() => choose(x.id)} onClick={(e) => { if (e.detail) e.currentTarget.closest<HTMLElement>("[popover]")!.hidePopover(); }} />{x.label}</label>))}
-    </ListButton>
-    <span className="band ground" title={share && `${share[0].toUpperCase()}${share.slice(1)} of the radio's power warms the soil at ${focus!.f.toFixed(3)} MHz.`}>{soil?.label ?? "Custom soil"}{share && <small>{share} lost</small>}</span>
+    <ListButton id="ground-list" name={`Ground: ${label}${share ? ` ${share} lost` : ""}`} about={`The ground below the antenna.${share ? ` ${share[0].toUpperCase()}${share.slice(1)} of the radio's power warms it at ${focus!.f.toFixed(3)} MHz.` : ""}`} choose="Choose the ground"
+      list={[...SOILS, { id: "custom", label: "Custom soil", about: "Give its conductivity and dielectric constant yourself" }].map((x) => (
+        <label key={x.id} title={x.about}><input type="radio" name="ground" checked={x.id === project.site.soil} onChange={() => choose(x.id)} onClick={(e) => { if (e.detail) e.currentTarget.closest<HTMLElement>("[popover]")!.hidePopover(); }} />{x.label}</label>))}>{label}{share && <> <small>{share} lost</small></>}</ListButton>
     {!soil && <>
       <NumberInput label="Conductivity (S/m)" value={numbers.sigma} min={0.00001} max={10} put={(sigma) => edit((p) => ({ ...p, site: { ...soilNumbers(p), sigma, soil: "custom" } }))} />
       <NumberInput label="Dielectric constant" value={numbers.er} min={1} max={100} put={(er) => edit((p) => ({ ...p, site: { ...soilNumbers(p), er, soil: "custom" } }))} /></>}
@@ -78,6 +71,7 @@ export function Header() {
   const s = useApp(), unsaved = isUnsaved(s);
   return (
     <header>
+      <h1 className="sr">{APP_NAME}</h1>
       <div className="row">
         <MenuBar />
         <input className="title" aria-label="Project name" maxLength={200} value={s.project.name} onFocus={() => beginGesture(false)} onBlur={() => endGesture()} onChange={(e) => edit((p) => ({ ...p, name: e.target.value }))} />

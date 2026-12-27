@@ -1,6 +1,6 @@
 // Project in, answers out. Keeps what the engine already worked out, so that only changes to conductors cost a run.
 
-import { compile, type Compiled, dist, type Issue, mesh, type Mesh, type Project, type Quality, toInput, type UnitSystem, updateBlock, type Vec3, withDetail } from "@app/core";
+import { compile, type Compiled, dist, format, type Instead, type Issue, mesh, type Mesh, type Project, type Quality, toInput, type UnitSystem, updateBlock, type Vec3, withDetail } from "@app/core";
 import { Cancelled, type Engine, type FrequencyResult, ohmsPerMeter } from "@app/engines";
 import { bandOf, designMHz, groundOf, middleOf, sweepOf } from "@app/parts";
 import { type FeedSolution, type PartReading, reflection, solveFeed } from "./circuit.ts";
@@ -47,8 +47,13 @@ export interface Answer {
 export interface Update { issues: Issue[]; answer: Answer | null; done: boolean }
 
 type Known = Map<number, FrequencyResult>;
-interface Flight { frequencies: number[]; patterns: number[]; stop: AbortController; listeners: Set<(f: number) => void>; done: Promise<void> }
+/** Never trades a better pattern for a worse one, or for none. */
+function keep(known: Known, r: FrequencyResult) { if (!known.get(r.f)?.fields || (r.fields && !r.rough)) known.set(r.f, r); }
+interface Flight { frequencies: number[]; patterns: number[]; /** Its pattern stays a rough one. */ rough: boolean; stop: AbortController; listeners: Set<(f: number) => void>; done: Promise<void> }
 const KEEP = 80; // antennas
+const LIGHT = 299.792458;
+/** How thick a conductor can be, in wavelengths. Above `most`, over 10% more power leaves than goes in. Up to `poor`, it's within 3% (research/scripts/thick.ts). */
+const THICK = { poor: 0.08, most: 0.15 };
 
 /** Whether the answer still depends on how finely the conductors are divided. It says nothing about whether the model is like the real antenna. */
 export interface Stability { stable: boolean; reason: string }
@@ -88,9 +93,33 @@ export class Simulator {
     const ground = groundOf(project), c = compile(project, { ground, designMHz: designMHz(project), units });
     if (!c.ok || !c.ports.length) return { c, m: null, issues: c.issues, key: "" };
     const m = mesh(c, ground, bandOf(band).to, quality, withDetail(this.engine.rules, project.detail));
-    const issues = [...c.issues, ...this.engine.review(c, m, ground)];
+    const issues = [...c.issues, ...this.engine.review(c, m, ground), ...[this.unfit(project, band, c, m, units) ?? []].flat()];
     const key = JSON.stringify([m.ground, m.symmetry, m.ports, m.wires.map((w) => [w.segments, w.a, w.b, w.radius, w.conductivity, w.insulation])]);
     return { c, m: issues.some((i) => i.level === "error") ? null : m, issues, key };
+  }
+
+  /**
+   * What is wrong with this band only: the antenna is too large for the engine there, or a conductor is too thick for the short waves. Says so, and
+   * looks for what would work: other bands, or fewer segments.
+   */
+  private unfit(project: Project, band: string, c: Compiled, m: Mesh, units?: UnitSystem): Issue | null {
+    const most = this.engine.capabilities.maxSegments, ground = groundOf(project), label = bandOf(band).label, n = (v: number) => v.toLocaleString("en-US"), short = (b: string) => LIGHT / bandOf(b).to;
+    const thick = c.strands.flatMap((s) => s.pieces.map((q) => ({ block: s.block, d: 2 * q.radius }))).reduce((a, b) => (b.d > a.d ? b : a), { block: "", d: 0 }), share = thick.d / short(band), part = c.names[thick.block] ?? thick.block;
+    if (m.segments <= most && share <= THICK.poor) return null;
+    const size = `${part} is ${units === "feet" || thick.d >= 0.1 ? format(thick.d, "length", units) : `${+(thick.d * 1000).toPrecision(2)} mm`} thick, and that is ${Math.round(share * 100)}% of a wavelength on ${label}`;
+    if (m.segments <= most && share <= THICK.most) return { level: "warn", code: "engine-thick-here", message: `${size}. Results are less exact there.`, block: thick.block, fixes: [] };
+    const fits = (p: Project, b: string) => { const q = p === project ? c : compile(p, { ground, designMHz: designMHz(p) }); return thick.d / short(b) <= THICK.most && mesh(q, ground, bandOf(b).to, "fine", withDetail(this.engine.rules, p.detail)).segments <= most; };
+    const instead: Instead = { band, bands: project.bands.filter((b) => b !== band && fits(project, b)) }, now = project.detail?.segments ?? this.engine.rules.density;
+    const others = instead.bands.map((b) => bandOf(b).label), rest = others.length > 1 ? " The other bands still work." : others.length ? ` ${others[0]} still works.` : "";
+    if (share > THICK.most) return { level: "error", code: "engine-too-thick", message: `${size}. The engine can only handle up to ${THICK.most * 100}%.${rest}`, block: thick.block, instead, fixes: [] };
+    if (project.blocks.some((b) => b.segments) && fits({ ...project, blocks: project.blocks.map((b) => ({ ...b, segments: "" })) }, band)) instead.usual = true;
+    // Fewer segments make every band less exact, so that is only offered if nothing else helps, or if someone asked for more than usual.
+    else if (!instead.bands.length || now > this.engine.rules.density) { const d = [60, 40, 30, 20, 15].find((x) => x < now && x >= this.engine.rules.density / 2 && fits({ ...project, detail: { ...project.detail, segments: x } }, band)); if (d) instead.segments = d; }
+    const long = new Map<string, number>();
+    for (const s of c.strands) if (!s.copies) long.set(s.block, (long.get(s.block) ?? 0) + s.pieces.reduce((sum, q) => sum + dist(q.a, q.b), 0));
+    const [block, metres] = [...long].sort((a, b) => b[1] - a[1])[0] ?? ["", 0], halves = (2 * metres) / short(band);
+    const why = halves >= 20 ? `${c.names[block] ?? block} is about ${n(+halves.toPrecision(2))} half waves long there. That takes ${n(m.segments)} segments` : `It takes ${n(m.segments)} segments`;
+    return { level: "error", code: "engine-too-big", message: `This antenna is too large to calculate on ${label}. ${why}, and the engine can handle ${n(most)}.${rest}`, instead, fixes: [] };
   }
 
   private recall(key: string): Known {
@@ -119,13 +148,12 @@ export class Simulator {
 
     const flights = this.flights.get(key) ?? [];
     this.flights.set(key, flights);
-    const coming = (f: number) => flights.some((x) => !x.stop.signal.aborted && (f === focus ? x.patterns : x.frequencies).includes(f));
+    const coming = (f: number) => flights.some((x) => !x.stop.signal.aborted && (f === focus ? x.patterns.includes(f) && (q.quality === "coarse" || !x.rough) : x.frequencies.includes(f)));
     const missing = wanted.filter((f) => !have(f) && !coming(f)).sort((a, b) => +(b === focus) - +(a === focus));
     if (missing.length) {
-      const flight: Flight = { frequencies: missing, patterns: missing.includes(focus) ? [focus] : [], stop: new AbortController(), listeners: new Set(), done: Promise.resolve() };
+      const flight: Flight = { frequencies: missing, patterns: missing.includes(focus) ? [focus] : [], rough: q.quality === "coarse", stop: new AbortController(), listeners: new Set(), done: Promise.resolve() };
       flight.done = this.engine.run({ mesh: m, ...flight, rough: q.quality === "coarse" ? "only" : "first" }, (r) => {
-        const old = known.get(r.f);
-        if (!old?.fields || (r.fields && !r.rough)) known.set(r.f, r); // never trade a better pattern for a worse one
+        keep(known, r);
         for (const l of flight.listeners) l(r.f);
       }, flight.stop.signal).then(() => {}).finally(() => { flights.splice(flights.indexOf(flight), 1); if (!flights.length) this.flights.delete(key); });
       flights.push(flight);
@@ -158,7 +186,7 @@ export class Simulator {
     const { c, m, key } = this.prepare(project, band, "fine");
     if (!m) return null;
     const known = this.recall(key);
-    if (!known.has(f)) await this.engine.run({ mesh: m, frequencies: [f], patterns: [] }, (r) => known.set(r.f, r), signal);
+    if (!known.has(f)) await this.engine.run({ mesh: m, frequencies: [f], patterns: [] }, (r) => keep(known, r), signal);
     const r = known.get(f);
     return r ? { parts: c.parts, ports: c.ports, y: r.y } : null;
   }

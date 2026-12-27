@@ -32,7 +32,7 @@ export type FromSolver =
 /** An engine that the user added. The name and version are what it said about itself when it last worked. */
 export interface KnownEngine { path: string; name: string; version: string | null }
 
-export interface Settings { engines: KnownEngine[]; /** Path of the one used last, which the app connects to at the start. */ engine?: string; units: UnitSystem; theme: "system" | "light" | "dark"; /** Which bands to offer, and whose sub-bands. */ region: Region; started: boolean; autoUpdate: boolean; /** Used last for opening or saving. Only the main process sets it. */ folder?: string }
+export interface Settings { engines: KnownEngine[]; /** Path of the one used last, which the app connects to at the start. */ engine?: string; units: UnitSystem; theme: "system" | "light" | "dark"; /** Which bands to offer, and whose sub-bands. */ region: Region; /** Size of everything in the window, where 1 is normal. */ zoom: number; started: boolean; autoUpdate: boolean; /** Used last for opening or saving. Only the main process sets it. */ folder?: string }
 
 /** What came of looking for a newer version. More answers follow when there are releases to look for. */
 export interface UpdateCheck { state: "unsupported" }
@@ -45,7 +45,7 @@ export interface Bridge {
   /** Fetches NEC-2 from the internet, unless it is already there, and says where it is. */
   installNec2(): Promise<{ path: string } | { problem: string }>;
   checkUpdates(): Promise<UpdateCheck>;
-  openFile(): Promise<{ path: string; text: string } | null>;
+  openFile(): Promise<{ path: string; text: string } | { problem: string } | null>;
   /** Saves to `path` when it is a file the user already chose, and asks otherwise. */
   saveFile(path: string | null, text: string, name: string): Promise<string | null>;
   exportText(text: string, name: string, extension: string): Promise<string | null>;

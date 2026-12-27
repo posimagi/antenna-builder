@@ -21,10 +21,9 @@ function choose(path?: string) {
   void changeSettings({ engine: path });
 }
 function add({ path, name, version }: EngineInfo) {
-  const { settings: { engines }, project } = get();
+  const { engines } = get().settings;
   void changeSettings({ engines: [...engines.filter((e) => !same(e.path, path)), { path, name, version }] });
   choose(path);
-  if (!engines.length && !project.blocks.length) openDialog("welcome"); // now there is something to do
 }
 function remove(path: string) {
   const { engines, engine } = get().settings;
@@ -82,7 +81,7 @@ export function Engines() {
       {none && !later && !open && !busy && <div className="add-engine">
         <svg viewBox="0 0 48 66" aria-hidden="true"><path d="M24 61V9M8 26 24 8l16 18" /><path d="M24 61V9M8 26 24 8l16 18" /></svg>
         <div role="status"><b>Add an engine</b><p>It does the calculation, so there are no results without one.</p>
-          <div className="actions">{found && <button className="primary" onClick={() => add(found)}>Add {label(found)}</button>}<button className={found ? "" : "primary"} onClick={() => void getNec2()}>Get NEC-2, it's free</button></div><p>You can also <button className="link" onClick={() => { setLater(true); openDialog("welcome"); }}>look around first</button>.</p></div>
+          <div className="actions">{found && <button className="primary" onClick={() => add(found)}>Add {label(found)}</button>}<button className={found ? "" : "primary"} onClick={() => void getNec2()}>Install NEC-2</button></div><p>You can also <button className="link" onClick={() => setLater(true)}>look around first</button>.</p></div>
       </div>}
 
       <div id="engines" popover="auto" ref={menu} className="menu" role="group" aria-label="Engines" onToggle={(e) => { setOpen(e.newState === "open"); if (e.newState === "open") setProblem(""); }}>
@@ -98,10 +97,10 @@ export function Engines() {
         {none && (found ? <div className="found"><p><b>{label(found)}</b> is on this computer.</p><p className="path">{found.path}</p><button className="primary" onClick={() => add(found)}>Add it</button></div>
           : found === undefined && <p>Looking on this computer…</p>)}
         {none && <div className="found"><p><b>NEC-2</b> is free, and suits most antennas above the ground. The app can fetch it from npm, a public software library, and install it for you. That is 0.6 MB.</p>
-          <button className={found ? "" : "primary"} disabled={trying !== null} onClick={() => void getNec2()}>Fetch and install NEC-2</button></div>}
+          <button className={found ? "" : "primary"} disabled={trying !== null} onClick={() => void getNec2()}>Install NEC-2</button></div>}
         {none && <p className="help"><b>NEC-5</b> is more exact, and can calculate buried radials. It is licensed separately by Lawrence Livermore National Laboratory, so this app can't include it.{found ? "" : " If you have it, choose the program file. Its name is usually NEC5CL_x13.exe."}</p>}
         <div className="actions"><button disabled={trying !== null} onClick={() => void browse()}>{engines.length ? "Add another engine" : "Choose the program file"}</button>
-          {engines.length > 0 && !engines.some((e) => /nec2c\.wasm$/i.test(e.path)) && <button disabled={trying !== null} onClick={() => void getNec2()}>Get NEC-2, it's free</button>}
+          {engines.length > 0 && !engines.some((e) => /nec2c\.wasm$/i.test(e.path)) && <button disabled={trying !== null} onClick={() => void getNec2()}>Install NEC-2</button>}
           <span role="status" className={problem ? "wrong" : ""}>{trying === "NEC-2" ? "Fetching NEC-2…" : trying ? `Trying ${trying}…` : problem}</span></div>
       </div>
     </div>

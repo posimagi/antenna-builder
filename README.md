@@ -18,7 +18,7 @@ npm install
 npm start
 ```
 
-The first time, an arrow points to the engine selector at the top right. Get NEC-2 or add NEC-5 there. The app remembers it.
+The first time, an arrow points to the engine selector at the top right. Install NEC-2 or add NEC-5 there. The app remembers it.
 
 Ctrl+C in the terminal closes the app. In a plain Command Prompt, npm itself asks "Terminate batch job" afterward. `node tools/start.mjs` starts the app without
 that question.

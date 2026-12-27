@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Block, compile, type Compiled, parseProject, type Project, ProjectSchema, removeBlock, updateBlock } from "../src/index.ts";
+import { type Block, compile, type Compiled, nearby, parseProject, type Project, ProjectSchema, removeBlock, updateBlock } from "../src/index.ts";
 import { addPart, designMHz, groundOf, type PartId, settle, STARTERS } from "@app/parts";
 
 const run = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
@@ -143,6 +143,22 @@ describe("checks", () => {
     const c = run(updateBlock(starter("inverted-v"), "mast", { height: "3 m" }));
     expect(c.ok).toBe(false);
     expect(codes(c)).toContain("below-ground");
+  });
+  it("finds the same neighbors as a comparison of every pair", () => {
+    let seed = 7; const any = () => (seed = (seed * 48271) % 2147483647) / 2147483647, spot = (): [number, number, number] => [any() * 30, any() * 4, any() * 12];
+    for (const n of [2, 40, 250]) {
+      const all = Array.from({ length: n }, (_, i) => { const a = spot(); return i % 5 ? { a, b: spot() } : { a, b: [a[0], a[1], a[2] + 0.3] as [number, number, number] }; }), found = new Set<string>(), all2 = new Set<string>();
+      nearby(all, 0.1, (i, j) => { expect(i).toBeLessThan(j); found.add(`${i} ${j}`); });
+      const low = (q: (typeof all)[0], k: number) => Math.min(q.a[k], q.b[k]), high = (q: (typeof all)[0], k: number) => Math.max(q.a[k], q.b[k]);
+      all.forEach((p, i) => all.slice(i + 1).forEach((q, k) => { if ([0, 1, 2].every((d) => low(p, d) <= high(q, d) + 0.1 && low(q, d) <= high(p, d) + 0.1)) all2.add(`${i} ${i + 1 + k}`); }));
+      expect([...found].sort()).toEqual([...all2].sort());
+    }
+  });
+  it("refuses a file with far more wire than any engine takes, without working on it for long", () => {
+    const via = Array.from({ length: 100 }, (_, i) => ({ on: "ground", offset: [`${1 + (i % 2) / 100} m`, `${i / 1000} m`, "5 m"] as [string, string, string] }));
+    const wires = Array.from({ length: 300 }, (_, i): Block => ({ id: `w${i}`, type: "wire", from: { on: "ground", offset: ["1 m", "0 m", "5 m"] }, via, to: { on: "ground", offset: ["1 m", "1 m", "5 m"] } })), t = performance.now();
+    const c = run({ ...starter("dipole"), blocks: [...starter("dipole").blocks, ...wires] });
+    expect(c.ok).toBe(false); expect(codes(c)).toContain("too-many"); expect(performance.now() - t).toBeLessThan(5000);
   });
   it("notices wires that cross, and wires that touch", () => {
     const p = starter("dipole");

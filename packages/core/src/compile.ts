@@ -21,8 +21,12 @@ export interface Issue {
   block?: string;
   prop?: string;
   terminal?: string;
+  /** If one band is too much for the engine: what would work. */
+  instead?: Instead;
   fixes: Fix[];
 }
+/** `bands` can be calculated as they are. `segments` for each half wave would be few enough, or the usual number, if parts have one of their own (`usual`). */
+export interface Instead { band: string; bands: string[]; segments?: number; usual?: boolean }
 
 export interface Piece { a: Vec3; b: Vec3; radius: number }
 
@@ -841,10 +845,11 @@ class Compiler {
     if (this.o.ground.kind === "free") return;
     const hubs = [...this.strands.filter((s) => s.copies || this.byId.get(s.block)?.type === "mast").map((s) => s.pieces[0].a), ...this.grounds.map((g) => g.at)];
     const free = this.strands.filter((s) => !s.copies && this.byId.get(s.block)?.type !== "mast");
-    const ends = free.flatMap((s) => s.pieces.flatMap((q) => [q.a, q.b]).map((at) => ({ at, height: this.lying(s) })));
+    const heights = new Map(free.map((s) => [s, this.lying(s)])), most = Math.max(0, ...heights.values());
+    const ends = free.flatMap((s) => s.pieces.flatMap((q) => [q.a, q.b]).filter((at) => at[2] < most + this.same).map((at) => ({ at, height: heights.get(s)! }))); // nothing higher up can lie on the ground
     // Conductors that meet there stay together, so the thickest one decides.
     const height = (v: Vec3) => Math.max(...ends.filter((e) => dist(e.at, v) < this.same).map((e) => e.height));
-    const loose = (v: Vec3) => v[2] > -this.same && v[2] < height(v) - 1e-9 && !hubs.some((h) => dist(h, v) < this.same);
+    const loose = (v: Vec3) => v[2] > -this.same && v[2] < most && v[2] < height(v) - 1e-9 && !hubs.some((h) => dist(h, v) < this.same);
     const lift = (v: Vec3): Vec3 => (loose(v) ? [v[0], v[1], height(v)] : v);
     for (const s of free) {
       if (!s.pieces.some((q) => loose(q.a) || loose(q.b))) continue;
@@ -1185,21 +1190,25 @@ class Compiler {
         this.issue("error", "at-surface", `${this.name(s.block)} lies exactly at ground level, where results mean nothing. Raise it a little.`, { block: s.block });
       }
     }
-    const close = Math.min(0.1, LIGHT / this.o.designMHz / 20), all = this.strands.flatMap((s, i) => s.copies ? [] : s.pieces.map((q) => ({ ...q, i, block: s.block })));
-    for (let x = 0; x < all.length; x++) {
-      for (let y = x + 1; y < all.length; y++) {
-        const p = all[x], q = all[y];
-        if (p.block === q.block) continue;
-        const near = approach(p.a, p.b, q.a, q.b);
-        if (near.d > close) continue;
-        const [a, b] = [this.name(p.block), this.name(q.block)], rod = [p.block, q.block].map((id) => this.byId.get(id)!).find((x) => x.type === "gamma"), ends = this.sharedEnd(p, q);
-        if (ends) {
-          if (ends.along) this.issue("error", "overlap", `${a} and ${b} lie on top of each other.`, { block: q.block });
-        } else if (near.d < p.radius + q.radius + 1e-4) {
-          this.issue("error", "touching", `${a} and ${b} touch where they cross. ${rod ? "Put the rod on another side, or further away." : "Separate them, or tie one to the other there."}`, { block: rod?.id ?? q.block, ...(rod ? { prop: "side" } : {}) });
-        } else if (!rod && !this.isHeld(p.block, q.block)) this.issue("warn", "crossing", `${a} and ${b} pass ${this.show(near.d)} apart. They are treated as not connected.`, { block: q.block });
-      }
-    }
+    const close = Math.min(0.1, LIGHT / this.o.designMHz / 120), all = this.strands.flatMap((s, i) => s.copies ? [] : s.pieces.map((q) => ({ ...q, i, block: s.block })));
+    if (all.length > MOST_PIECES) { this.issue("error", "too-many", `This antenna has ${all.length} straight pieces of conductor, which is more than any engine can calculate.`); return; }
+    // Of several places where the same two parts come close in the same way, the first one is enough. Nobody reads more than a hundred of them.
+    const found = new Map<string, { x: number; y: number; say: () => void }>();
+    nearby(all, close, (x, y) => {
+      const p = all[x], q = all[y];
+      if (found.size >= 100) return false;
+      if (p.block === q.block) return;
+      const near = approach(p.a, p.b, q.a, q.b);
+      if (near.d > close) return;
+      const add = (code: string, say: () => void) => { const key = `${p.block} ${q.block} ${code}`, old = found.get(key); if (!old || x < old.x || (x === old.x && y < old.y)) found.set(key, { x, y, say }); };
+      const [a, b] = [this.name(p.block), this.name(q.block)], rod = [p.block, q.block].map((id) => this.byId.get(id)!).find((r) => r.type === "gamma"), ends = this.sharedEnd(p, q);
+      if (ends) {
+        if (ends.along) add("overlap", () => this.issue("error", "overlap", `${a} and ${b} lie on top of each other.`, { block: q.block }));
+      } else if (near.d < p.radius + q.radius + 1e-4) {
+        add("touching", () => this.issue("error", "touching", `${a} and ${b} touch where they cross. ${rod ? "Put the rod on another side, or further away." : "Separate them, or tie one to the other there."}`, { block: rod?.id ?? q.block, ...(rod ? { prop: "side" } : {}) }));
+      } else if (!rod && !this.isHeld(p.block, q.block)) add("crossing", () => this.issue("warn", "crossing", `${a} and ${b} pass ${this.show(near.d)} apart. They are treated as not connected.`, { block: q.block }));
+    });
+    for (const f of [...found.values()].sort((p, q) => p.x - q.x || p.y - q.y)) f.say();
     for (const b of this.p.blocks) if (b.type === "wire" && this.rails[b.id] && !this.left.has(b.id)) this.checkPath(b);
     this.checkRadials();
   }
@@ -1244,6 +1253,24 @@ class Compiler {
           { block: other.copies ? other.block : ring.block, fixes: tie ? [bondFix("Connect them", tie.block, tie.key)] : [] });
       }
     });
+  }
+}
+
+/** Each piece needs a segment of its own, and no engine takes this many. Checking more could keep the window busy for minutes. */
+const MOST_PIECES = 10_000;
+
+/**
+ * Visits all pairs of pieces whose boxes are within a distance of each other, in no special order, until `visit` gives false. It goes along the axis on which they are spread out
+ * the most, so that a model with thousands of pieces doesn't need millions of comparisons.
+ */
+export function nearby(all: { a: Vec3; b: Vec3 }[], within: number, visit: (i: number, j: number) => void | false) {
+  const box = all.map(({ a, b }) => [0, 1, 2].map((k) => [Math.min(a[k], b[k]), Math.max(a[k], b[k])])), size = (k: number) => box.reduce((m, q) => Math.max(m, q[k][1]), -Infinity) - box.reduce((m, q) => Math.min(m, q[k][0]), Infinity);
+  const main = [0, 1, 2].reduce((m, k) => (size(k) > size(m) ? k : m), 0), order = all.map((_, i) => i).sort((i, j) => box[i][main][0] - box[j][main][0]);
+  for (const [n, i] of order.entries()) {
+    for (let m = n + 1; m < order.length && box[order[m]][main][0] <= box[i][main][1] + within; m++) {
+      const j = order[m];
+      if ([0, 1, 2].every((k) => box[j][k][0] <= box[i][k][1] + within && box[i][k][0] <= box[j][k][1] + within) && visit(Math.min(i, j), Math.max(i, j)) === false) return;
+    }
   }
 }
 

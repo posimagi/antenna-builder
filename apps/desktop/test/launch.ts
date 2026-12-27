@@ -32,7 +32,7 @@ export const test = base.extend<{ app: ElectronApplication; page: Page; folder: 
     const page = await app.firstWindow(), problems: string[] = [];
     page.on("pageerror", (e) => problems.push(String(e)));
     page.on("console", (m) => { if (m.type() === "error") problems.push(m.text()); });
-    await page.locator(engine ? "dialog" : ".add-engine").waitFor(); // with an engine, the app always opens with the sheet of antennas
+    await page.locator(engine ? ".new" : ".add-engine").waitFor(); // the app always opens with the start page
     await use(page);
     if (problems.length) { info.annotations.push({ type: "console", description: problems.join("\n") }); throw new Error(`The app reported errors:\n${problems.join("\n")}`); }
   },

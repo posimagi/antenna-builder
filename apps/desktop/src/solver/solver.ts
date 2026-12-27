@@ -12,8 +12,22 @@ const current: Partial<Record<Channel, AbortController>> = {};
 /** The stability check is only worth finishing while nothing changes. */
 let checking = new AbortController();
 
+/** Questions to the main process, by path. */
+const asked = new Map<string, ((yes: boolean) => void)[]>();
+/** Only starts programs that the user chose or that were found here. The main process knows them, so the interface can't have another one started. */
+async function allowed(path: string): Promise<void> {
+  const yes = await new Promise<boolean>((answer) => {
+    const waiting = asked.get(path);
+    if (waiting) { waiting.push(answer); return; }
+    asked.set(path, [answer]);
+    process.parentPort.postMessage({ t: "may", path });
+  });
+  if (!yes) throw new EngineError("This program wasn't chosen as an engine.");
+}
+
 /** Connects to the engine at this path, or to none. */
 async function useEngine(path?: string) {
+  if (path) await allowed(path);
   const next = path ? openEngine(path, cacheDir) : null;
   const seen = next ? await next.detect() : null;
   await engine?.dispose();
@@ -26,6 +40,7 @@ async function useEngine(path?: string) {
 async function look(path?: string): Promise<EngineInfo | null> {
   const at = path ?? (await findNec5());
   if (!at) return null;
+  if (path) await allowed(path); else process.parentPort.postMessage({ t: "found", path: at });
   const other = openEngine(at, cacheDir);
   try { return await other.detect(); } finally { await other.dispose(); }
 }
@@ -71,7 +86,7 @@ async function handle(m: ToSolver, say: (r: FromSolver) => void) {
     if (m.ch === "main") checking.abort();
     const before = current[m.ch], mine = (current[m.ch] = new AbortController());
     const run = sim.solve(m.q, (u) => {
-      if (!mine.signal.aborted) say({ t: "update", ch: m.ch, id: m.id, done: u.done, answer: u.answer, issues: u.issues.map(({ level, code, message, block, prop, terminal }) => ({ level, code, message, block, prop, terminal })) });
+      if (!mine.signal.aborted) say({ t: "update", ch: m.ch, id: m.id, done: u.done, answer: u.answer, issues: u.issues.map((i) => ({ ...i, fixes: undefined })) });
     }, mine.signal);
     before?.abort(); // after starting the new one, so that they can share engine runs
     try { await run; } catch (e) {
@@ -91,6 +106,7 @@ async function handle(m: ToSolver, say: (r: FromSolver) => void) {
 }
 
 process.parentPort.on("message", (e) => {
+  if (e.data?.t === "may") { const waiting = asked.get(e.data.path) ?? []; asked.delete(e.data.path); for (const answer of waiting) answer(e.data.yes === true); return; }
   if (e.data === "quit") { void Promise.resolve(engine?.dispose()).finally(() => process.exit(0)); return; }
   const port: MessagePortMain = e.ports[0];
   port.on("message", (x) => { void handle(x.data as ToSolver, (r) => port.postMessage(r)); });

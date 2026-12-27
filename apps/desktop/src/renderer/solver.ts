@@ -60,7 +60,7 @@ function hear(m: FromSolver) {
     if (m.path !== wanted) return; // another one was chosen in the meantime
     const s = get(), old = s.answers[s.band];
     // Another engine has other answers. Without one, answers that still fit stay, and the others would never be replaced.
-    set({ engine: m.info, ...(m.info?.ok ? { answers: old ? { [s.band]: old } : {}, fresh: false, stability: null, failure: null } : { busy: false, ...(s.fresh ? {} : { answers: {} }) }) });
+    set({ engine: m.info, ...(m.info?.ok ? { answers: old ? { [s.band]: old } : {}, fresh: false, stability: null, failure: null, unfit: {} } : { busy: false, ...(s.fresh ? {} : { answers: {} }) }) });
     asked.main = asked.back = checked = null;
     tried.project = null;
     next();
@@ -80,12 +80,14 @@ function hear(m: FromSolver) {
     if (m.ch === "main") set({ busy: false, ...(current ? { failure: { message: m.message, raw: m.raw }, answers: {}, fresh: false } : {}) });
   } else {
     a.done = m.done;
+    const bad = current && m.issues.find((i) => i.instead);
+    if (bad) set({ unfit: { ...s.unfit, [a.band]: { word: bad.code === "engine-too-big" ? "too large" : "too thick", why: bad.message } } });
     if (m.ch === "back") { if (m.done && m.answer && current) set({ answers: { ...s.answers, [a.band]: m.answer } }); }
     else {
       const patch: Partial<State> = { busy: !m.done, failure: null, engineIssues: m.issues };
       // Hold the last full picture until the new one has a pattern, so that the charts don't blink.
       if (m.answer?.focus && (current || s.dragging)) { patch.answers = { ...s.answers, [a.band]: m.answer }; patch.fresh = current; }
-      if (!m.answer && m.done && current) { patch.answers = {}; patch.fresh = false; }
+      if (!m.answer && m.done && current) { patch.answers = bad ? Object.fromEntries(Object.entries(s.answers).filter(([b]) => b !== a.band)) : {}; patch.fresh = false; } // the other bands may be fine
       set(patch);
     }
   }
