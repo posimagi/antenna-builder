@@ -8,6 +8,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import type { Focus } from "@app/analysis";
 import type { Compiled, Vec3 } from "@app/core";
 import { format, frontOf } from "@app/core";
+import { standing } from "./posts.ts";
 import { groundOf } from "@app/parts";
 import { logRadius } from "./charts/scale.ts";
 import { Guard } from "./panels/Guard.tsx";
@@ -153,8 +154,13 @@ export function View3d({ hidden }: { hidden: boolean }) {
   const system = useApp((s) => s.settings.units), opened = useApp((s) => s.opened), colors = useColors(), [surface, setSurface] = useState(true), [antenna, setAntenna] = useState(true);
   const pieces = useMemo(() => expand(c), [c]), free = useApp((s) => groundOf(s.project).kind === "free");
 
+  const posts = useMemo(() => {
+    const ends = pieces.flatMap((q) => [q.a, q.b]), middle = [0, 1, 2].map((i) => ends.reduce((n, q) => n + q[i], 0) / (ends.length || 1)) as unknown as Vec3;
+    return c.supports.flatMap((s) => standing(project, c, s, middle).map(([a, b]) => ({ block: s.block, a, b })));
+  }, [pieces, project, c]);
+
   const { center, radius, outline } = useMemo(() => {
-    const pts = [...pieces.flatMap((p) => [p.a, p.b]), ...c.supports.flatMap((s) => [s.a, s.b])];
+    const pts = [...pieces.flatMap((p) => [p.a, p.b]), ...posts.flatMap((s) => [s.a, s.b])];
     if (!pts.length) return { center: [0, 0, 2] as Vec3, radius: 6, outline: [[-6, -6, 0], [6, -6, 0], [-6, 6, 0], [6, 6, 0], [0, 0, 6]] as Vec3[] };
     const lo = [0, 1, 2].map((i) => Math.min(...pts.map((p) => p[i]))), hi = [0, 1, 2].map((i) => Math.max(...pts.map((p) => p[i])));
     const mid = lo.map((l, i) => (l + hi[i]) / 2) as unknown as Vec3;
@@ -165,7 +171,7 @@ export function View3d({ hidden }: { hidden: boolean }) {
       return [size * Math.cos(e) * Math.cos(a), size * Math.cos(e) * Math.sin(a), size * Math.sin(e)];
     }));
     return { center: mid, radius, outline: [...pts, ...room] };
-  }, [pieces, c, free]);
+  }, [pieces, posts, free]);
 
   const front = useMemo((): [number, number] => {
     const boom = project.blocks.find((b) => b.type === "boom" && c.rails[b.id]), pts = boom && c.rails[boom.id].points, z = pts?.[pts.length - 1];
@@ -182,7 +188,7 @@ export function View3d({ hidden }: { hidden: boolean }) {
       g.colors.push(color.r, color.g, color.b, color.r, color.g, color.b);
       out.set(block, g);
     };
-    for (const s of c.supports) add(s.block, s.a, s.b, selected === s.block ? colors.sel : colors.support, selected === s.block ? 4 : 3);
+    for (const s of posts) add(s.block, s.a, s.b, selected === s.block ? colors.sel : colors.support, selected === s.block ? 4 : 3);
     if (current) {
       const tint = new THREE.Color();
       current.amps.forEach((amps, i) => {
@@ -192,7 +198,7 @@ export function View3d({ hidden }: { hidden: boolean }) {
       });
     } else for (const p of pieces) add(p.block, p.a, p.b, selected === p.block ? colors.sel : colors.metal, selected === p.block ? 5.5 : 3);
     return [...out.values()];
-  }, [c, pieces, focus, fresh, colors, selected]);
+  }, [posts, pieces, focus, fresh, colors, selected]);
 
   const grid = useMemo(() => { const unit = system === "feet" ? 0.3048 : 1, raw = (radius * 2.6) / 10 / unit, p = 10 ** Math.floor(Math.log10(raw)), step = (raw / p > 5 ? 10 * p : raw / p > 2 ? 5 * p : raw / p > 1 ? 2 * p : p) * unit; return { step, size: step * 10 }; }, [radius, system]);
   const lines = useMemo(() => { const g = new THREE.GridHelper(grid.size * 2, 20, colors.line, colors.line); g.rotation.x = Math.PI / 2; return g; }, [grid, colors]);

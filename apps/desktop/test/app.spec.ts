@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import { findNec5 } from "../../../packages/engines/src/index.ts";
 import { bandOf, DESIGNS, PARTS } from "../../../packages/parts/src/index.ts";
 import { expect, launch, shot, test } from "./launch.ts";
@@ -88,8 +88,8 @@ test("the power adds up, in the drawing as well, and explanations are only in to
   await open(page, "Dipole");
   await settled(page);
   const watts = async (text: RegExp) => parseFloat(text.exec((await page.locator("svg.diagram .reading").allTextContents()).join(" | "))![1]);
-  const parts = [await watts(/([\d.]+) W radiated/), await watts(/([\d.]+) W resistive losses/), await watts(/([\d.]+) W ground losses/), await watts(/([\d.]+) W lost(?: \||$)/)];
-  expect(parts.reduce((t, w) => t + w, 0)).toBeCloseTo(100, 0);
+  const parts = [await watts(/([\d.]+) W radiated/), await watts(/([\d.]+) W resistive loss/), await watts(/([\d.]+) W ground loss/), await watts(/([\d.]+) W lost(?: \||$)/)];
+  expect(parts.reduce((t, w) => t + w, 0)).toBeCloseTo(100, 0); expect(await watts(/([\d.]+) W feedline loss/)).toBeCloseTo(parts[3], 1);
   expect(Math.round(parts[0])).toBe(await number(page, "Radiated"));
   expect(await number(page, "Best angle")).toBeLessThanOrEqual(60);
   const columns = () => page.locator(".tile").evaluateAll((all) => all.map((t) => t.getBoundingClientRect().left)), before = await columns();
@@ -99,7 +99,7 @@ test("the power adds up, in the drawing as well, and explanations are only in to
   await page.getByRole("tab", { name: "Power" }).click();
   await expect(page.locator(".losses tr", { hasText: "Ground" })).toHaveAttribute("title", /absorbed by the ground/);
   const rows = await page.locator(".losses tr").evaluateAll((all) => all.map((r) => [...r.querySelectorAll("th, td:not(.bar)")].map((c) => c.textContent!)));
-  expect(rows.map((r) => r[0])).toEqual(["Output", "Coax", "Ground losses", "Resistive losses", "Radiated"]);
+  expect(rows.map((r) => r[0])).toEqual(["Output", "Coax loss", "Ground loss", "Resistive loss", "Radiated"]);
   const bars = await page.locator(".losses i").evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.right]; }));
   bars.slice(1, -1).forEach((b, i) => expect(b[1]).toBeCloseTo(i ? bars[i][0] : bars[0][1], 0)); // each loss is taken off the right end of what is left
   expect(bars.at(-1)![0]).toBeCloseTo(bars[0][0], 0); expect(bars.at(-1)![1]).toBeCloseTo(bars.at(-2)![0], 0);
@@ -247,13 +247,51 @@ test("the parts list fits above the settings without scrolling, and neither cove
     return { hidden: parts.scrollHeight - parts.clientHeight, cut, apart: b.top - a.bottom, left: Math.abs(a.left - b.left), beside: c.left - Math.max(a.right, b.right), settings: b.height / (a.height + b.height) };
   });
   const usual = await look();
-  expect(usual).toMatchObject({ hidden: 0, cut: [], left: 0 }); expect(usual.apart).toBeGreaterThan(0); expect(usual.beside).toBeGreaterThan(0); expect(usual.settings).toBeGreaterThan(0.5);
+  expect(usual).toMatchObject({ hidden: 0, cut: [], left: 0 }); expect(usual.apart).toBeGreaterThan(0); expect(usual.beside).toBeGreaterThan(0); expect(usual.settings).toBeGreaterThan(0.45);
   await shot(page, "layout");
   await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1000, 640); });
-  await expect.poll(async () => (await look()).hidden).toBeGreaterThan(0); // the smallest window: the list scrolls, and the settings keep their half
+  await expect.poll(async () => (await look()).hidden).toBeGreaterThan(0); // the smallest window: the list scrolls, and the settings keep their room
   const small = await look();
-  expect(small.cut).toEqual([]); expect(small.settings).toBeGreaterThan(0.5); expect(small.beside).toBeGreaterThan(0);
+  expect(small.cut).toEqual([]); expect(small.settings).toBeGreaterThan(0.4); expect(small.beside).toBeGreaterThan(0);
   await shot(page, "layout-small");
+});
+
+test("panes can be resized, and their sizes and the window's are kept until they are reset", async ({ app, page, folder }) => {
+  const of = (p: Page) => p.evaluate(() => { const r = (q: string) => document.querySelector(q)!.getBoundingClientRect(), app = r(".app"); return { window: [innerWidth, innerHeight], left: r(".left").width, right: r(".results").width, parts: r(".palette").height, view: r(".view").height, checks: r(".checks").height, over: document.querySelector(".app")!.scrollWidth - app.width }; });
+  /** From outside, with its frame, which Windows leaves out after a change of size off the screen. */
+  const outside = (a: ElectronApplication) => a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getNormalBounds());
+  const drag = async (name: string, x: number, y: number) => {
+    const b = (await page.getByRole("separator", { name }).boundingBox())!, at = [b.x + b.width / 2, b.y + b.height / 2];
+    await page.mouse.move(at[0], at[1]); await page.mouse.down(); await page.mouse.move(at[0] + x / 2, at[1] + y / 2); await page.mouse.move(at[0] + x, at[1] + y); await page.mouse.up();
+  };
+  const usual = await of(page); expect(usual.window[0]).toBeGreaterThan(1700);
+  await drag("Width of the parts and settings", 60, 0); await drag("Width of the 3D view and results", -80, 0); await drag("Height of the 3D view", 0, 50); await drag("Height of the parts", 0, -70); await drag("Height of the issues", 0, -40);
+  const mine = await of(page), changes = (a: typeof usual, b: typeof usual) => (["left", "right", "parts", "view", "checks"] as const).map((k) => Math.round(b[k] - a[k]));
+  changes(usual, mine).forEach((x, i) => expect(Math.abs(x - [60, 80, -70, 50, 40][i])).toBeLessThanOrEqual(2));
+  await shot(page, "panes");
+  // With the keyboard, and never so far that something else has no room.
+  const right = page.getByRole("separator", { name: "Width of the 3D view and results" });
+  await right.focus(); await page.keyboard.press("ArrowLeft"); expect((await of(page)).right - mine.right).toBeCloseTo(16, 0); await page.keyboard.press("ArrowRight");
+  await drag("Width of the parts and settings", 3000, 0); const wide = await of(page); expect(wide.over).toBeLessThanOrEqual(0); expect(await page.locator("main").evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThanOrEqual(359);
+  await page.getByRole("separator", { name: "Width of the parts and settings" }).dblclick(); await expect.poll(async () => (await of(page)).left).toBe(usual.left); // only this one
+  expect((await of(page)).right).toBeCloseTo(mine.right, 0);
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1300, 800); });
+  await expect.poll(async () => (await of(page)).window[0]).toBeLessThan(1301);
+  const before = await of(page), size = await outside(app);
+  await app.close();
+
+  const again = await launch(folder), next = await again.firstWindow();
+  await next.locator(".new").waitFor();
+  const after = await of(next); expect(await outside(again)).toEqual(size);
+  changes(before, after).forEach((x) => expect(Math.abs(x)).toBeLessThanOrEqual(20)); // the frame
+  await pick(next, "View", "Reset interface…");
+  const ask = next.getByRole("dialog", { name: "Reset all elements to default sizes?" });
+  await ask.getByRole("button", { name: "Cancel" }).click(); expect(await of(next)).toEqual(after);
+  await pick(next, "View", "Reset interface…"); await shot(next, "reset"); await ask.getByRole("button", { name: "Reset" }).click();
+  await expect(ask).toHaveCount(0); await expect.poll(async () => (await outside(again)).width).toBe(1760);
+  await expect.poll(async () => (await of(next)).left).toBe(usual.left); changes(usual, await of(next)).forEach((x) => expect(Math.abs(x)).toBeLessThanOrEqual(24));
+  await again.close();
+  const saved = JSON.parse(await readFile(join(folder, "data", "settings.local.json"), "utf8")); expect(saved.window).toBeUndefined(); expect(saved.panes).toBeUndefined(); // so that a later default applies
 });
 
 test("a new antenna starts in the drawing's place: a blank slate, a file, or a design for the bands picked", async ({ page }) => {
@@ -475,7 +513,7 @@ test("settings are checked as they are typed, take formulas, and change with the
   await length.press("Enter");
   await expect(page.locator(".trim [role=status]")).toBeEmpty();
   await expect(page.locator(".comes-to").first()).toContainText("10.2");
-  await pick(page, "Config", "Feet");
+  await pick(page, "Config", "Feet and inches");
   await settled(page);
   await shot(page, "feet");
 });
@@ -502,7 +540,7 @@ test("every setting of every part is on one line, in one column, with its explan
     if (column.size > 1) out.push(`the values start at ${[...column].join(", ")}`);
     return [...out, ...[...el.querySelectorAll(".help")].filter((x) => x.textContent && !x.closest(".trim")).map((x) => `visible: ${x.textContent}`)];
   });
-  for (const units of ["Metric", "Feet"]) {
+  for (const units of ["Metric", "Feet and inches"]) {
     await pick(page, "Config", units);
     for (const p of PARTS) {
       await page.locator(".palette").getByRole("button", { name: p.label, exact: true }).click();

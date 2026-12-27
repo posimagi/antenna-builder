@@ -7,7 +7,7 @@ import { evaluate, FormulaError, type Quantity } from "./formula.ts";
 import { INSULATION } from "./materials.ts";
 import { removeLine, turnAround } from "./edits.ts";
 import type { Block, Mount, Project } from "./project.ts";
-import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isBonded, isDriven, isFolded, isLoop, isUpright, plugOf, propSpec, propText, setByOf, SPECS, type Terminal, terminalsOf, wireInputs } from "./specs.ts";
+import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isBonded, isDriven, isFolded, isLoop, isPost, isUpright, plugOf, propSpec, propText, setByOf, SPECS, type Terminal, terminalsOf, wireInputs } from "./specs.ts";
 import { DIMS, format, type Kind, LIGHT, type UnitSystem } from "./units.ts";
 import { add, approach, clean, cross, dist, dot, fromBearing, lerp, norm, reach, rotate, scale, sub, toBearing, UP, type Vec3 } from "./vec.ts";
 import { Groups, outward, sharesReturn, sideOf, terminalsAt, TWO_SIDED } from "./wiring.ts";
@@ -299,7 +299,7 @@ class Compiler {
     for (const w of this.p.blocks) {
       if (w.type !== "wire" || !w.to || setByOf(w) === "supports") continue;
       const s = this.byId.get(w.to.on);
-      if (!s || !["mast", "anchor"].includes(s.type) || (s.mount && s.mount.on !== "ground") || w.from?.on === s.id || w.via?.some((v) => v.on === s.id)) {
+      if (!s || !isPost(s.type) || (s.mount && s.mount.on !== "ground") || w.from?.on === s.id || w.via?.some((v) => v.on === s.id)) {
         this.issue("warn", "fixed-support", `${this.name(w.id)} can't move its far support, so its length follows from where its ends are.`,
           { block: w.id, fixes: [setPropFix("Use the supports as they are", w.id, "setBy", "supports")] });
       } else if (this.mover.has(s.id)) {
@@ -344,7 +344,7 @@ class Compiler {
       }
       throw e;
     }
-    const fallback = on.type === "mast" || on.type === "anchor" ? "top" : on.type === "element" && isUpright(on) ? "base" : on.type === "wire" ? "start" : "center";
+    const fallback = isPost(on.type) ? "top" : on.type === "element" && isUpright(on) ? "base" : on.type === "wire" ? "start" : "center";
     let d = this.placeOn(m.at ?? fallback, r, b, prop);
     if (conducts(on)) { // closer to its end than it is thick is at its end
       const near = Math.max(this.same, Math.min(this.val(on, "diameter") / 2, r.length / 20));
@@ -381,7 +381,7 @@ class Compiler {
 
   private shape(b: Block): Rail {
     switch (b.type) {
-      case "mast": case "anchor": {
+      case "mast": case "tree": case "building": case "anchor": {
         const h = this.val(b, "height");
         const wire = this.mover.get(b.id);
         let at = this.mounted(b, b.mount, "mount").at;

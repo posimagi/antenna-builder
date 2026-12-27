@@ -32,7 +32,10 @@ export type FromSolver =
 /** An engine that the user added. The name and version are what it said about itself when it last worked. */
 export interface KnownEngine { path: string; name: string; version: string | null }
 
-export interface Settings { engines: KnownEngine[]; /** Path of the one used last, which the app connects to at the start. */ engine?: string; units: UnitSystem; theme: "system" | "light" | "dark"; /** Which bands to offer, and whose sub-bands. */ region: Region; /** Size of everything in the window, where 1 is normal. */ zoom: number; started: boolean; autoUpdate: boolean; /** Used last for opening or saving. Only the main process sets it. */ folder?: string }
+/** How large the user made the panes, as shares of the window. The ones that are missing have their default size. */
+export interface Panes { left?: number; right?: number; parts?: number; view?: number; checks?: number }
+
+export interface Settings { panes?: Panes; /** The size of the window and where it was, if the user changed it. */ window?: { width: number; height: number; x?: number; y?: number; maximized?: boolean }; engines: KnownEngine[]; /** Path of the one used last, which the app connects to at the start. */ engine?: string; units: UnitSystem; theme: "system" | "light" | "dark"; /** Which bands to offer, and whose sub-bands. */ region: Region; /** Size of everything in the window, where 1 is normal. */ zoom: number; started: boolean; autoUpdate: boolean; /** Used last for opening or saving. Only the main process sets it. */ folder?: string }
 
 /** What came of looking for a newer version. More answers follow when there are releases to look for. */
 export interface UpdateCheck { state: "unsupported" }
@@ -55,6 +58,8 @@ export interface Bridge {
   /** The solver keeps stopping, so it isn't started again. */
   onSolverGone(run: () => void): void;
   closeNow(): void;
+  /** Back to the size and the place of a new window. */
+  resetWindow(): void;
   /** The same as clicking the close button of the window. */
   exit(): void;
   connectSolver(): void;

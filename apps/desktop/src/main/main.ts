@@ -2,9 +2,10 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { open, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, normalize } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, net, shell, utilityProcess, type UtilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, net, screen, shell, utilityProcess, type UtilityProcess } from "electron";
 import { installNec2 } from "@app/engines";
 import { APP_FOLDER, APP_NAME } from "../shared/name.ts";
+import { LEAST, placeOf, usual } from "./bounds.ts";
 import type { KnownEngine, Settings, UpdateCheck } from "../shared/protocol.ts";
 
 const testing = process.env.APP_TEST === "1"; // tests keep the window off the screen and use their own settings folder
@@ -107,7 +108,7 @@ async function write(path: string, text: string) {
 
 ipcMain.handle("settings", () => readSettings());
 /** What the interface may change. */
-const ITS_OWN = ["engines", "engine", "units", "theme", "region", "zoom", "started", "autoUpdate"] as const;
+const ITS_OWN = ["engines", "engine", "units", "theme", "region", "zoom", "started", "autoUpdate", "panes"] as const;
 ipcMain.handle("save-settings", (_e, patch: Partial<Settings>) => {
   const mine: Partial<Settings> = Object.fromEntries(ITS_OWN.filter((k) => k in patch).map((k) => [k, patch[k]]));
   if (mine.engines) mine.engines = mine.engines.filter((e) => isProgram(e.path));
@@ -164,20 +165,36 @@ ipcMain.handle("install-nec2", () => {
 });
 process.on("message", (m) => { if (m === "close") { if (win) win.close(); else app.quit(); } }); // Ctrl+C in tools/start.mjs
 ipcMain.on("exit", () => win?.close()); // as with its close button, so unsaved changes come up first
+ipcMain.on("reset-window", () => {
+  if (!win) return;
+  win.setFullScreen(false); win.unmaximize();
+  const { width, height } = usual(area());
+  win.setSize(width, height);
+  if (!testing) win.center();
+  opened = shape(win);
+  writeSettings({ window: undefined });
+});
 ipcMain.on("close-now", () => { closing = true; win?.close(); });
 
 // ---------- window ----------
 
+/** The part of the screen that a window can use. Tests always have the same one. */
+const area = () => (testing ? { x: 0, y: 0, width: 1920, height: 1040 } : screen.getPrimaryDisplay().workArea);
+const shape = (w: BrowserWindow) => ({ ...w.getNormalBounds(), ...(w.isMaximized() ? { maximized: true } : {}) });
+/** The window as it was opened. Only one that the user has changed is remembered. */
+let opened: ReturnType<typeof shape> | null = null;
+
 function createWindow() {
+  const { maximized, ...place } = placeOf(readSettings().window, screen.getAllDisplays().map((d) => d.workArea), area());
   const w = new BrowserWindow({
-    width: 1480, height: 920, minWidth: 1000, minHeight: 640, show: false, title: APP_NAME,
+    ...place, minWidth: LEAST.width, minHeight: LEAST.height, show: false, title: APP_NAME,
     ...(testing ? { x: -4000, y: 0, skipTaskbar: true } : {}),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#151a18" : "#f3f4f1",
     webPreferences: { preload: join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, ...(testing ? { backgroundThrottling: false } : {}) },
   });
   win = w;
   w.webContents.on("did-finish-load", zoom);
-  w.once("ready-to-show", () => { if (testing) w.showInactive(); else w.show(); });
+  w.once("ready-to-show", () => { if (testing) w.showInactive(); else if (maximized) w.maximize(); else w.show(); opened = shape(w); });
   const page = join(__dirname, "renderer", "index.html"), dev = process.env.APP_DEV_URL;
   // This window only ever shows the app itself.
   w.webContents.on("will-navigate", (e, url) => { if (!(dev && url.startsWith(dev)) && url !== pathToFileURL(page).href) e.preventDefault(); });
@@ -185,6 +202,8 @@ function createWindow() {
   let stuck = false; // the window can't ask by itself then
   w.on("unresponsive", () => { stuck = true; }); w.on("responsive", () => { stuck = false; }); w.webContents.on("render-process-gone", () => { stuck = true; });
   w.on("close", (e) => {
+    const now = shape(w);
+    if (opened && JSON.stringify(now) !== JSON.stringify(opened)) { opened = now; writeSettings({ window: now }); }
     if (closing || !unsaved || (testing && !process.env.APP_TEST_CLOSE)) return;
     e.preventDefault();
     if (!stuck) { w.webContents.send("closing"); return; }

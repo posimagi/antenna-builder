@@ -1,15 +1,19 @@
-import { format } from "@app/core";
+import { useMemo } from "react";
+import { lengthScale } from "@app/core";
 import { select, useApp } from "../store.ts";
 
-/** The coordinates that nobody had to type. Shown in place of the 3D view. */
+const WAYS = ["North", "West", "Up"];
+
+/** Where every conductor is, in place of the 3D view. Each direction has one unit, for both ends of all conductors. */
 export function Coordinates() {
-  const c = useApp((s) => s.compiled), selected = useApp((s) => s.selected), system = useApp((s) => s.settings.units), f = (v: number) => format(Math.abs(v) < 5e-4 ? 0 : v, "length", system);
+  const c = useApp((s) => s.compiled), selected = useApp((s) => s.selected), system = useApp((s) => s.settings.units);
+  const scales = useMemo(() => WAYS.map((_, k) => lengthScale(c.strands.flatMap((s) => s.pieces.flatMap((p) => [p.a[k], p.b[k]])), system)), [c, system]);
   if (!c.strands.length) return <p className="empty">There are no conductors yet.</p>;
   return (
     <div className="scroll coords" tabIndex={0} role="group" aria-label="Computed coordinates"><table>
       <thead><tr><th rowSpan={2} scope="col">Conductor</th><th colSpan={3} scope="colgroup">From</th><th colSpan={3} scope="colgroup">To</th></tr>
-        <tr>{["From", "To"].flatMap((end) => ["North", "West", "Up"].map((way) => <th key={end + way} scope="col">{way}</th>))}</tr></thead>
+        <tr>{["From", "To"].flatMap((end) => WAYS.map((way, k) => <th key={end + way} scope="col">{way}{scales[k].unit && <span> ({scales[k].unit})</span>}</th>))}</tr></thead>
       <tbody>{c.strands.flatMap((s, i) => s.pieces.map((p, j) => (
-        <tr key={`${i}.${j}`} className={selected === s.block ? "on" : ""} onClick={() => select(s.block)}><td>{c.names[s.block]}{s.copies ? ` (1 of ${s.copies.count})` : ""}</td>{[...p.a, ...p.b].map((v, k) => <td key={k}>{f(v)}</td>)}</tr>)))}</tbody></table></div>
+        <tr key={`${i}.${j}`} className={selected === s.block ? "on" : ""} onClick={() => select(s.block)}><td>{c.names[s.block]}{s.copies ? ` (1 of ${s.copies.count})` : ""}</td>{[...p.a, ...p.b].map((v, k) => <td key={k}>{scales[k % 3].show(v)}</td>)}</tr>)))}</tbody></table></div>
   );
 }

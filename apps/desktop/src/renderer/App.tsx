@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { runKey, ZOOM_STEP } from "./commands.ts";
 import { Diagram } from "./diagram/Diagram.tsx";
 import { Checks } from "./panels/Checks.tsx";
+import { Coordinates } from "./panels/Coordinates.tsx";
 import { Dialogs } from "./panels/Dialogs.tsx";
+import { Divider, sizesOf } from "./panels/Divider.tsx";
 import { Guard } from "./panels/Guard.tsx";
 import { Header } from "./panels/Header.tsx";
 import { Inspector } from "./panels/Inspector.tsx";
@@ -10,12 +12,9 @@ import { NewAntenna } from "./panels/NewAntenna.tsx";
 import { Palette } from "./panels/Palette.tsx";
 import { Results } from "./panels/Results.tsx";
 import { Tip } from "./panels/Tip.tsx";
-import { isUnsaved, MOST_ZOOM, openDialog, select, showDrawing, undo, useApp, zoomDrawing } from "./store.ts";
-import { Coordinates } from "./panels/Coordinates.tsx";
+import { isUnsaved, MOST_ZOOM, openDialog, type Pane, select, showDrawing, undo, useApp, zoomDrawing } from "./store.ts";
 import { camera, View3d } from "./View3d.tsx";
 import { APP_NAME } from "../shared/name.ts";
-
-type Pane = "blocks" | "view" | "results";
 
 function keys(e: KeyboardEvent) {
   if (useApp.getState().dialog || useApp.getState().question) return;
@@ -45,17 +44,17 @@ function Drawing() {
 }
 
 export function App() {
-  const [big, setBig] = useState<Pane | null>(null), [numbers, setNumbers] = useState(false);
+  const big = useApp((s) => s.big), setBig = (big: Pane | null) => useApp.setState({ big }), panes = useApp((s) => s.settings.panes), [numbers, setNumbers] = useState(false);
   const choosing = useApp((s) => s.choosing), empty = useApp((s) => !s.project.blocks.length), zoom = useApp((s) => s.view.zoom);
-  if (choosing && big && big !== "blocks") setBig(null); // it would be out of sight
+  useEffect(() => { if (choosing && big && big !== "blocks") useApp.setState({ big: null }); }, [choosing, big]); // it would be out of sight
   const title = useApp((s) => s.project.name), unsaved = useApp(isUnsaved);
   useEffect(() => { window.addEventListener("keydown", keys); return () => window.removeEventListener("keydown", keys); }, []);
   useEffect(() => window.app.setTitle(`${title} – ${APP_NAME}`, unsaved), [title, unsaved]);
   const enlarge = (pane: Pane, name: string) => <button className="link" aria-label={big === pane ? undefined : `Enlarge ${name}`} onClick={() => setBig(big === pane ? null : pane)}>{big === pane ? "Back to all panes" : "Enlarge"}</button>;
   return (
-    <div className={`app ${big ? `big-${big}` : ""}`}>
+    <div className={`app ${big ? `big-${big}` : ""}`} style={sizesOf(panes)}>
       <Header />
-      <aside className="left"><Palette /><Inspector /></aside>
+      <aside className="left"><Palette /><Inspector /><Divider name="parts" /></aside>
       {choosing ? <main className="blocks" aria-label="New antenna"><h2>New antenna<span className="grow" />{!empty && <button className="link" onClick={showDrawing}>Cancel</button>}</h2><NewAntenna /></main>
         : <main className="blocks" aria-label="Blocks"><h2>Blocks <span className="key"><span><i className="support" />Support</span><span><i className="metal" />Conductor</span><span><i className="elec" />Feed system</span></span><span className="grow" /><Zoom what="the drawing" zoom={zoom} more={() => zoomDrawing(ZOOM_STEP)} less={() => zoomDrawing(1 / ZOOM_STEP)} fit={() => zoomDrawing(0)} />{enlarge("blocks", "the blocks")}</h2><Drawing /></main>}
       <section className="view" aria-label={numbers ? "Computed coordinates" : "3D view"}><h2>{numbers ? "Computed coordinates" : "3D view"}<span className="grow" />
@@ -64,6 +63,7 @@ export function App() {
         <View3d hidden={numbers} />{numbers && <Coordinates />}</section>
       <Results tools={enlarge("results", "the results")} />
       <Checks />
+      <Divider name="left" />{!big && <><Divider name="right" /><Divider name="view" /></>}<Divider name="checks" />
       <Dialogs />
       <Tip />
     </div>

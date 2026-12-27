@@ -38,12 +38,18 @@ input[type=radio]{margin:0 6px 0 0}
 kbd{font:12px/1 "Cascadia Mono",Consolas,monospace;border:1px solid var(--line);border-radius:4px;padding:1px 5px;background:var(--bg)}
 .grow{flex:1}.muted,.help,small{color:var(--muted)}.wrong{color:var(--bad)}
 
-.app{display:grid;height:100%;gap:8px;padding:0 8px 8px;grid-template-columns:300px minmax(420px,1.5fr) minmax(380px,1fr);
-  grid-template-rows:auto minmax(190px,1fr) minmax(300px,1.28fr) auto; /* shares of 1 and up: with less, the browser gives the rest to the header */
+.app{display:grid;height:100%;gap:8px;padding:0 8px 8px;grid-template-columns:var(--left,300px) minmax(var(--middle,420px),1.5fr) var(--right,minmax(380px,1fr));
+  grid-template-rows:auto var(--view,minmax(190px,1fr)) minmax(var(--below,300px),1.28fr) var(--checks,auto); /* shares of 1 and up: with less, the browser gives the rest to the header */
   grid-template-areas:"head head head" "left blocks view" "left blocks res" "left checks checks"}
-.left{grid-area:left;min-height:0;display:grid;gap:8px;grid-template-rows:fit-content(48%) minmax(0,1fr)}
+.left{grid-area:left;min-height:0;display:grid;gap:8px;grid-template-rows:var(--parts,fit-content(max(48%,100% - 248px))) minmax(160px,1fr)}
 .app>section,.app>main,.left>section{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column}
 .app h2{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--muted);padding:7px 10px 4px;flex:none}
+/* The gaps between the panes, which can be dragged. */
+.app[style*="--"]{--middle:360px;--below:250px}
+.divider{position:relative;z-index:2;touch-action:none;height:8px;cursor:row-resize;align-self:start;margin-top:-8px}.divider.sideways{height:auto;width:8px;cursor:col-resize;align-self:stretch;margin:0}
+.for-left{grid-area:left;justify-self:end;margin-right:-8px!important}.for-right{grid-column:view-start;grid-row:view-start/res-end;justify-self:start;margin-left:-8px!important}
+.for-view{grid-area:res}.for-checks{grid-area:checks}.for-parts{grid-row:2;grid-column:1}.left>.inspector{grid-row:2;grid-column:1}
+.divider::after{content:"";position:absolute;inset:2px 0;border-radius:2px}.divider.sideways::after{inset:0 2px}.divider:is(:hover,:active,:focus-visible)::after{background:var(--focus)}.divider:focus-visible{outline:none}
 .big-blocks{grid-template-areas:"head head head" "left blocks blocks" "left blocks blocks" "left checks checks"}
 .big-blocks>.view,.big-blocks>.results{display:none}
 .big-view{grid-template-areas:"head head head" "left view view" "left view view" "left checks checks"}
@@ -190,7 +196,7 @@ pre{font:12px/1.4 "Cascadia Mono",Consolas,monospace;white-space:pre-wrap;margin
 .terminal{display:grid;grid-template-columns:minmax(0,1fr) var(--value);gap:8px;align-items:baseline;margin:5px 0;font-size:13px}.terminal em{color:var(--warn);font-style:normal;font-weight:600}.terminal ul{list-style:none;margin:0;padding:0}.terminal li{display:flex;justify-content:space-between;align-items:baseline}.terminal li button{border:0;background:none;padding:0 6px;min-width:24px;min-height:24px;color:var(--muted)}.terminal select{width:100%;padding-block:2px;color:var(--muted)}.terminal li{padding-left:8px}.terminal li:has(select){padding:0}
 .actions{display:flex;gap:8px;margin-top:14px;align-items:center;flex-wrap:wrap}.danger{color:var(--bad)}
 
-.checks{grid-area:checks;max-height:148px;overflow-y:auto!important;padding:6px;gap:4px}
+.checks{grid-area:checks;max-height:var(--checks-most,148px);overflow-y:auto!important;padding:6px;gap:4px}
 .check{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:4px 8px;border-radius:6px;flex:none}
 .check b{font-size:12.5px}.check button.text{border:0;background:none;padding:0;text-align:left}.check button.text:hover{text-decoration:underline}
 .check.error{background:var(--bad-fill)}.check.error b{color:var(--bad)}.check.warn{background:var(--warn-fill)}.check.warn b{color:var(--warn)}.check.info b,.check.ok{color:var(--muted)}
@@ -205,8 +211,8 @@ dialog::backdrop{background:rgb(0 0 0/.35)}.sheet{padding:16px 20px 20px;display
 :is(.sheet,.engines) p .link{font-size:inherit;padding:0}.sheet a{color:var(--elec)}.legal{max-height:62vh;overflow:auto;background:var(--bg);border-radius:6px;padding:10px 14px;font-size:12.5px;line-height:1.5}.legal p{margin:0 0 8px}.app .legal h2{margin:12px 0 4px;font-size:13px}.legal pre{white-space:pre-wrap;margin:0;font-size:12px}
 .deck{max-height:46vh;overflow:auto;background:var(--bg);border-radius:6px;padding:10px;white-space:pre}.keys td:last-child{text-align:left;white-space:normal}.keys td{padding:5px 6px}
 @media (max-height:960px){.part{padding-block:1px}}
-@media (max-height:720px){.app{grid-template-rows:auto minmax(150px,1fr) minmax(250px,1.28fr) auto}}
-@media (max-width:1240px){.fields{--value:146px}.app{grid-template-columns:270px minmax(360px,1.3fr) minmax(320px,1fr)}.key{font-size:11.5px;gap:0 3px}.key i{width:10px;margin-left:4px}.part{font-size:12px;padding-inline:4px}}
+@media (max-height:720px){.app{grid-template-rows:auto var(--view,minmax(150px,1fr)) minmax(250px,1.28fr) var(--checks,auto)}}
+@media (max-width:1240px){.fields{--value:146px}.app{grid-template-columns:var(--left,270px) minmax(360px,1.3fr) var(--right,minmax(320px,1fr))}.key{font-size:11.5px;gap:0 3px}.key i{width:10px;margin-left:4px}.part{font-size:12px;padding-inline:4px}}
 .unstable{margin:0;padding:0 12px 6px;font-size:12.5px;flex:none}.unstable b{color:var(--bad);font-weight:600}
 .all-bands{width:100%;border-collapse:collapse}.all-bands th,.all-bands td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}.all-bands th{font-weight:500;color:var(--muted);font-size:12.5px}.all-bands tr.on td{font-weight:600}
 input.soil{width:72px}
@@ -227,6 +233,6 @@ input.soil{width:72px}
   .app:not([class*=big-]){grid-template-rows:none;grid-template-areas:"head head" "left blocks" "left view" "left res" "checks checks"}
   .app[class*=big-]{height:100%;grid-template-columns:260px minmax(0,1fr) 0}
   .app:not([class*=big-]) .blocks{height:600px}.app:not([class*=big-]) .view{height:340px}.app:not([class*=big-]) .results{height:560px}
-  .left{grid-template-rows:auto auto;align-content:start}
+  .left{grid-template-rows:auto auto;align-content:start}.divider{display:none}
 }
 @media (max-width:620px){.app:not([class*=big-]){grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "blocks" "left" "view" "res" "checks"}}

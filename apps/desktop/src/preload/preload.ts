@@ -15,6 +15,7 @@ const bridge: Bridge = {
   closeNow: () => ipcRenderer.send("close-now"),
   installNec2: () => ipcRenderer.invoke("install-nec2"),
   exit: () => ipcRenderer.send("exit"),
+  resetWindow: () => ipcRenderer.send("reset-window"),
   connectSolver: () => ipcRenderer.send("connect-solver"),
 };
 contextBridge.exposeInMainWorld("app", bridge);

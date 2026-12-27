@@ -101,8 +101,8 @@ bands: [80m]
 
 parts:
   mast: {type: mast, on: ground, height: 12 m}
-  tree: {type: anchor point, on: ground, north: 15 m, height: 10 m}
-  shed: {type: anchor point, on: ground, north: 20 m, west: 5 m, height: 4 m}
+  tree: {type: tree, on: ground, north: 15 m, height: 10 m}
+  shed: {type: building, on: ground, north: 20 m, west: 5 m, height: 4 m}
 
   vertical:
     type: element

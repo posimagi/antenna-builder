@@ -42,7 +42,7 @@ function SwrChart({ answer, pinned, focus, onFocus }: Shown) {
     o.observe(room.current!);
     return () => o.disconnect();
   }, []);
-  const band = bandOf(answer.band), top = swrTop([...answer.points, ...(pinned?.points ?? [])].flatMap((p) => [p.swr, p.untuned ?? 1]));
+  const band = bandOf(answer.band), values = [...answer.points, ...(pinned?.points ?? [])].flatMap((p) => (p.untuned === undefined ? [p.swr] : [p.swr, p.untuned])), top = swrTop(values), over = values.some((s) => s > top);
   const x = (f: number) => L + ((f - band.from) / (band.to - band.from)) * (W - L - R), y = (s: number) => T + (1 - (Math.min(s, top) - 1) / (top - 1)) * (H - T - B);
   const path = (p: SweepPoint[]) => p.map((q, i) => `${i ? "L" : "M"}${x(q.f).toFixed(1)} ${y(q.swr).toFixed(1)}`).join("");
   const closest = (f: number) => closestTo(answer.points, f);
@@ -58,7 +58,7 @@ function SwrChart({ answer, pinned, focus, onFocus }: Shown) {
     <div className="room" ref={room}><svg ref={svg} viewBox={`0 0 ${W} ${H}`} role="slider" tabIndex={0} aria-label="SWR across the band. Arrow keys move the frequency." aria-valuemin={band.from} aria-valuemax={band.to} aria-valuenow={shown.f} aria-valuetext={`SWR ${swrText(shown.swr)} at ${mhz(shown.f)} MHz`}
       onPointerMove={(e) => setHover(at(e))} onPointerLeave={() => setHover(null)} onPointerDown={(e) => onFocus(at(e))}
       onKeyDown={(e) => { if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); } if (e.key === "ArrowRight") { step(1); e.preventDefault(); } }}>
-      {swrTicks(top).map((t) => <g key={t}><line className="grid" x1={L} x2={W - R} y1={y(t)} y2={y(t)} /><text className="tick" x={L - 7} y={y(t) + 4} textAnchor="end">{t}</text></g>)}
+      {swrTicks(top).map((t) => <g key={t}><line className="grid" x1={L} x2={W - R} y1={y(t)} y2={y(t)} /><text className="tick" x={L - 7} y={y(t) + 4} textAnchor="end">{t}{over && t === top ? "+" : ""}</text></g>)}
       {[0, 0.25, 0.5, 0.75, 1].map((k) => <text key={k} className="tick" x={L + k * (W - L - R)} y={H - 11} textAnchor={k === 0 ? "start" : k === 1 ? "end" : "middle"}>{(band.from + k * span).toFixed(digits)}</text>)}
       <line className="limit" x1={L} x2={W - R} y1={y(2)} y2={y(2)} /><text className="tick" x={W - R} y={y(2) - 5} textAnchor="end">2:1</text>
       {pinned && <path className="series pinned" d={path(pinned.points)} />}

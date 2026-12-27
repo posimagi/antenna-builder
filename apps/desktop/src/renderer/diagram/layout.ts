@@ -3,8 +3,9 @@
 // The front of an antenna on a boom points right. Its elements would be dots from there, so they are turned a little toward the viewer.
 // The feed system runs from left, the antenna, to right, the radio. Only wires and cables cross from one area to another.
 
+import { branches } from "../posts.ts";
 import {
-  type Area, areasOf, type Block, cableAt, type Compiled, frontOf, isBalanced, isBonded, isDriven, isFolded, isLoop, isUpright, isWired, kindOf, mateOf, type Mount, plugOf, type Project, propText, reach, shownTerminals, SPECS, terminalsOf, tiesOf, type Vec3,
+  type Area, areasOf, type Block, cableAt, type Compiled, frontOf, isBalanced, isBonded, isDriven, isFolded, isLoop, isPost, isUpright, isWired, kindOf, mateOf, type Mount, plugOf, type Project, propText, reach, shownTerminals, SPECS, terminalsOf, tiesOf, type Vec3,
 } from "@app/core";
 
 export interface Pt { x: number; y: number }
@@ -16,6 +17,10 @@ export interface Bar {
   block: string;
   kind: "support" | "metal";
   pts: Pt[];
+  /** What is drawn in place of `pts`, if that is something else: the trunk of a tree, or a building with its roof. */
+  drawn?: Pt[];
+  /** The branches of a tree, which end on `pts`. */
+  limbs?: [Pt, Pt][];
   /** Metres from one end of `pts` to the other. */
   length: number;
   width: number;
@@ -61,7 +66,7 @@ export interface Plug extends End { ref: string; block: string; left: number; to
 export interface Line { index: number; a: End; b: End; look: "wire" | "coax" | "ladder"; metal: boolean; /** Whether it passes over other parts. */ over?: boolean }
 export interface Fan { block: string; at: Pt; spread: Pt[]; title: string; sub: string; label: Pt; anchor: "start" | "end" }
 export interface Zone { id: Area; label: string; top: number; bottom: number }
-export interface Scene { width: number; height: number; ground: number; zones: Zone[]; bars: Bar[]; boxes: Box[]; pins: Pin[]; plugs: Plug[]; lines: Line[]; fans: Fan[]; tray: number | null; fronts: Fronts; heights: Heights; /** Where the loss in the ground is written, just below the line: its right end. */ soil: Pt }
+export interface Scene { width: number; height: number; ground: number; zones: Zone[]; bars: Bar[]; boxes: Box[]; pins: Pin[]; plugs: Plug[]; lines: Line[]; fans: Fan[]; tray: number | null; fronts: Fronts; heights: Heights; /** Where the loss in the ground is written, just below the line, and the one in the feedline, at the top of its area: their right ends. */ soil: Pt; feed: Pt }
 
 /** For each boom, whether its front is where distances along it grow (1) or shrink (-1). */
 export type Fronts = Record<string, 1 | -1>;
@@ -93,6 +98,8 @@ export function spread(highest: number, room: number, rules: Apart[]): { heights
   const y = drawn(low);
   return { heights: knots.map((h, i) => [h, y[i]]), tall };
 }
+/** How far the trunk of a tree is from what hangs on it, how much a branch rises, and how far the trunk goes on above the top one. A roof is as wide as it is high. */
+const TREE = { off: 44, rise: 11, over: 10 }, ROOF = 40;
 /** Half of the longest element on a boom, from its middle to the far end. */
 const DEPTH = { x: 34, y: -46 };
 
@@ -126,7 +133,9 @@ const pointOf = (bar: Pick<Bar, "pts" | "length" | "steps">, metres: number): Pt
 };
 
 /** Closest point of a bar to a point on screen: how far away it is, and the distance along the bar in metres. */
-export function project(bar: Pick<Bar, "pts" | "length" | "steps">, p: Pt): { metres: number; away: number; at: Pt } {
+export function project(bar: Pick<Bar, "pts" | "length" | "steps" | "drawn">, p: Pt): { metres: number; away: number; at: Pt } {
+  const beside = (bar.drawn?.[0].x ?? bar.pts[0].x) - bar.pts[0].x; // everything between a trunk and the ends of its branches is the tree
+  if (beside) p = { x: p.x - clamp(p.x - bar.pts[0].x, Math.min(0, beside), Math.max(0, beside)), y: p.y };
   let best = { metres: 0, away: Infinity, at: bar.pts[0] }, before = 0;
   const n = bar.pts.slice(1).map((q, i) => Math.hypot(q.x - bar.pts[i].x, q.y - bar.pts[i].y)), total = n.reduce((a, b) => a + b, 0) || 1;
   bar.pts.slice(1).forEach((q, i) => {
@@ -288,9 +297,24 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   /** Where along a boom the thing that carries it is, from 0 to 1. */
   const hold = (b: Block) => { const n = c.rails[b.id].length; return n ? reach(c.rails[b.id].points, c.places[b.id]) / n : 0; };
   const fronts: Fronts = Object.fromEntries(booms.map((b) => [b.id, o.fronts?.[b.id] ?? frontOf(p, b.id, c.along, c.rails)]));
-  const label = (b: Block) => 52 + 7.4 * Math.max(name(b).length, 7); // supports have their names beside them
-  const lefts = stations.map((b, i): number => (i ? 34 : Math.max(100, label(b)))), rights = stations.map((b, i): number => (i ? Math.max(i === stations.length - 1 ? 100 : 60, label(b)) : 60));
+  const label = (b: Block) => (b.type === "tree" ? TREE.off + 28 : 52) + 7.4 * Math.max(name(b).length, 7); // supports have their names beside them
+  /** Which way a wire that is only tied at one end slopes down. The first one on a support goes to the right, the next one to the left. */
   const free = new Map<string, 1 | -1>();
+  for (const b of inner) if (b.type === "wire" && !b.to && place.has(root(b).id)) free.set(b.id, [...free.keys()].filter((k) => root(byId.get(k)!).id === root(b).id).length % 2 ? -1 : 1);
+  /** The side on which a support has its name, and a tree its trunk or a building its roof. Those face away from what hangs there. */
+  const sides = stations.map((b, i): 1 | -1 => {
+    const usual = i ? 1 : -1;
+    if (b.type !== "tree" && b.type !== "building") return usual;
+    let pull = 0;
+    for (const w of inner) if (w.type === "wire") {
+      const stops = tiesOf(w).map((t) => { const q = byId.get(t.mount.on); return q && place.get(root(q).id); });
+      stops.forEach((s, k) => { if (s === i) for (const z of [stops[k - 1], stops[k + 1]]) pull += Math.sign((z ?? i) - i); });
+      if (root(w).id === b.id) pull += free.get(w.id) ?? 0;
+    }
+    if (inner.some((q) => root(q) === b && q.type === "element" && isUpright(q) && isDriven(q, p))) pull--; // its feedpoint is on the left
+    return pull ? (pull > 0 ? -1 : 1) : usual;
+  });
+  const lefts = stations.map((b, i): number => (sides[i] < 0 ? Math.max(i ? 34 : 100, label(b)) : i ? 34 : 100)), rights = stations.map((b, i): number => (sides[i] > 0 ? Math.max(i === stations.length - 1 ? 100 : 60, label(b)) : 60));
   for (const b of inner) {
     const r = place.get(root(b).id);
     if (r === undefined) continue;
@@ -305,8 +329,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     if (b.type === "element" && isUpright(b)) more(0, 150);
     if (b.type === "element" && parent(b)?.type !== "boom" && isDriven(b, p)) more(76 + LANE.step * inner.filter((q) => q !== b && isDriven(q, p) && root(q) === root(b) && isUpright(q) === isUpright(b)).length, 0);
     if (b.type === "wire" && !b.to) {
-      const used = [...free.keys()].filter((k) => root(byId.get(k)!).id === root(b).id).length, side = used % 2 ? -1 : 1;
-      free.set(b.id, side);
+      const side = free.get(b.id)!;
       more(side > 0 ? 0 : 330, side > 0 ? 330 : 0);
     }
   }
@@ -328,7 +351,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const fanned = (b: Block) => inner.filter((q) => isAcross(q) && q.mount?.on === b.mount?.on && Math.abs((c.along[q.id] ?? 0) - (c.along[b.id] ?? 0)) < 0.3)
     .sort((q, z) => c.rails[z.id].length - c.rails[q.id].length);
   const tops = inner.filter((b) => !["radials", "counterpoise"].includes(b.type)).flatMap((b) => c.rails[b.id].points.map((q) => q[2]));
-  const highest = Math.max(1e-6, ...tops), pad = booms.length ? 162 : 74 + 30 * (Math.max(1, ...inner.filter(isAcross).map((b) => fanned(b).length)) - 1), least = booms.length ? 320 : 270, top = Math.max(0, ...floors.values()) > 1 ? HALF + 62 : pad;
+  const highest = Math.max(1e-6, ...tops), pad = booms.length ? 176 : (inner.some((b) => b.type === "building") ? ROOF + 58 : 74) + 30 * (Math.max(1, ...inner.filter(isAcross).map((b) => fanned(b).length)) - 1), least = booms.length ? 320 : 270, top = Math.max(0, ...floors.values()) > 1 ? HALF + 76 : pad;
   const isLoose = (b: Block) => areas.get(b.id) === "antenna" && !placed(b) && !(SPECS[b.type].family === "feed" && c.places[b.id]);
   const loose = p.blocks.filter(isLoose), perRow = Math.max(1, Math.floor((width - 40) / 184)), wired = loose.some((b) => terminalsOf(b, p).some((t) => isWired(p, t.ref))), looseRow = wired ? 78 : 64, trayHeight = loose.length ? 30 + Math.ceil(loose.length / perRow) * looseRow : 0;
   const under = 48, feedArea = plans.feedline.height ? AIR.above + plans.feedline.height + AIR.below : 60, shackArea = plans.shack.height ? AIR.above + plans.shack.height + 18 : 60;
@@ -382,9 +405,12 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     const rail = c.rails[b.id], base = rail.points[0], last = rail.points[rail.points.length - 1];
     const slide = host && b.type !== "wire" ? { on: up!.id, at } : {};
     switch (b.type) {
-      case "mast": case "anchor": {
-        const i = place.get(b.id) ?? 0, x = xs[i], top = y(last[2]), side = i ? 1 : -1, clear = inner.some((q) => q.type === "radials" && q.mount?.on === b.id) ? 58 : 36;
-        put({ block: b.id, kind: b.metal === true ? "metal" : "support", pts: [{ x, y: y(base[2]) }, { x, y: top }], steps: stepsOf(base, last, rail.length), length: rail.length, width: b.type === "mast" ? 11 : 7, title: name(b), sub: o.show(rail.length), label: { x: x + clear * side, y: ground - 26 }, anchor: i ? "start" : "end" });
+      case "mast": case "tree": case "building": case "anchor": {
+        const i = place.get(b.id) ?? 0, x = xs[i], foot = y(base[2]), top = y(last[2]), side = sides[i] ?? -1, trunk = x + TREE.off * side, clear = b.type === "tree" ? TREE.off + 14 : inner.some((q) => q.type === "radials" && q.mount?.on === b.id) ? 58 : 36;
+        put({ block: b.id, kind: b.metal === true ? "metal" : "support", pts: [{ x, y: foot }, { x, y: top }],
+          ...(b.type === "tree" ? { drawn: [{ x: trunk, y: foot }, { x: trunk, y: top - TREE.over }], limbs: branches(p, c, b.id, last[2]).map((h): [Pt, Pt] => [{ x: trunk, y: Math.min(foot, y(h) + TREE.rise) }, { x, y: y(h) }]) }
+            : b.type === "building" ? { drawn: [{ x, y: foot }, { x, y: top }, { x: x + ROOF * side, y: top - ROOF }] } : {}),
+          steps: stepsOf(base, last, rail.length), length: rail.length, width: b.type === "mast" || b.type === "tree" ? 11 : 7, title: name(b), sub: o.show(rail.length), label: { x: x + clear * side, y: ground - 26 }, anchor: side > 0 ? "start" : "end" });
         break;
       }
       case "boom": {
@@ -393,7 +419,8 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         const fedRight = inner.some((q) => q.mount?.on === b.id && isDriven(q, p) && boomPx * (1 - share((c.along[q.id] ?? 0) / (rail.length || 1))) < 130);
         const by = Math.min(at.y, ground - 110), x0 = at.x - boomPx * share(hold(b)), x1 = x0 + boomPx, n = rail.length, step = [1, 2.5, 5, 10, 20, 50, 100].map((s) => s * 10 ** (Math.floor(Math.log10(n)) - 1)).find((s) => n / s <= 14) ?? n;
         const sub = `${o.show(n)}${b.metal === true ? ", metal" : ""}`, need = Math.max(7.4 * name(b).length, 6.2 * sub.length) + 16;
-        const busy = [[x0, x0], [at.x - 14, at.x + 14], ...inner.filter((q) => q.mount?.on === b.id).map((q) => {
+        const trunk = up?.type === "tree" ? bar.get(up.id)!.drawn![0].x : at.x;
+        const busy = [[x0, x0], [Math.min(at.x, trunk) - 14, Math.max(at.x, trunk) + 14], ...inner.filter((q) => q.mount?.on === b.id).map((q) => {
           const x = x0 + boomPx * share((c.along[q.id] ?? 0) / (n || 1)), more = isUpright(q) || hasStub(q) || inner.some((z) => z.mount?.on === q.id) ? 110 : 0;
           const bent = Math.min((v(q, "bendLength") * boomPx) / n, 150), [back, ahead] = ["back", "forward"].map((k) => (propText(q, "bend") === k ? bent : 0));
           return [x - DEPTH.x - 12 - Math.max(more, back), x + Math.max(isDriven(q, p) ? 130 : 14 + more, ahead)];
@@ -439,9 +466,14 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         };
         const stops = [{ at, tied: true }, ...tiesOf(b).slice(1).filter(({ key }) => key !== "to" || !isLoop(b)).flatMap(({ key, mount }, i) => place(mount, key, i + 1) ?? [])];
         if (!b.to) stops.push({ at: { x: stops[stops.length - 1].at.x + 290 * (free.get(b.id) ?? 1), y: y(last[2]) }, tied: false });
+        /** The end of a branch and the edge of a roof touch the wire that they hold. If they hold two, those need room for their terminals. */
+        const short = (i: number) => {
+          const on = byId.get(tiesOf(b)[i]?.mount.on ?? ""), tie = c.ties.find((t) => t.block === b.id && t.on === on?.id), shared = c.ties.some((t) => t.block !== b.id && t.on === on?.id && Math.abs(t.at[2] - (tie?.at[2] ?? 0)) < 0.3);
+          return shared ? 14 : on?.type === "tree" ? 5 : on?.type === "building" ? 8 : 14;
+        };
         const loop = isLoop(b), pts = stops.map((s, i): Pt => {
           if (loop) return s.at;
-          const next = stops[i ? i - 1 : 1]?.at ?? s.at, joined = isBonded(b, p, i ? "far" : "near"), off = (i === 0 || i === stops.length - 1) && s.tied && !joined ? 14 * Math.sign(next.x - s.at.x) : 0; // the ends stop just short of what holds them
+          const next = stops[i ? i - 1 : 1]?.at ?? s.at, joined = isBonded(b, p, i ? "far" : "near"), off = (i === 0 || i === stops.length - 1) && s.tied && !joined ? short(i) * Math.sign(next.x - s.at.x) : 0; // the ends stop just short of what holds them
           return { x: s.at.x + off, y: s.at.y };
         });
         if (loop) { const to = (q: Pt) => (PAIR.gap / 2) * (Math.sign(q.x - at.x) || 1); pts[0] = { x: at.x + to(pts[1] ?? at), y: at.y }; pts.push({ x: at.x + to(pts[pts.length - 1]), y: at.y }); }
@@ -522,11 +554,13 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         else {
           const f = pointOf(host, c.values[`${b.id}.feed`] ?? host.length / 2);
           const half = PAIR.gap / 2; // beside the conductor, clear of the handle that it is dragged by
-          if (upright) pin(t.ref, { x: f.x - 18, y: f.y - half * side, dx: -1, dy: 0 }, { text: t.spec.short, x: f.x - 9, y: f.y - half * side + (side > 0 ? -14 : 22), anchor: "end" }); // above and below the connector, clear of the lines
+          const beside = (ty: number) => (host.at && Math.abs(ty - 4 - host.at.y) < 17 ? host.at.y + 23 : ty); // a name below the connector goes below that handle too
+          if (upright) pin(t.ref, { x: f.x - 18, y: f.y - half * side, dx: -1, dy: 0 }, { text: t.spec.short, x: f.x - 9, y: side > 0 ? f.y - half * side - 14 : beside(f.y - half * side + 22), anchor: "end" }); // above and below the connector, clear of the lines
           else {
             // The name is beside the connector, or below an arm that slopes down there, unless the lines of another element pass at that place.
-            const x = f.x + half * side, tip = side < 0 === a.x < z.x ? a : z, reach = Math.min(1, (half + 48) / Math.max(1, Math.abs(tip.x - f.x))), low = bars.some((q) => q !== host && q.on === host.on && !!q.at && !!host.at && q.at.y > host.at.y + 1);
-            pin(t.ref, { x, y: f.y + 21, dx: 0, dy: 1 }, tag(x, low ? f.y + 21 : Math.max(f.y + 21, f.y + (tip.y - f.y) * reach + 13)));
+            const x = f.x + half * side, tree = !!host.on && byId.get(host.on)?.type === "tree", tip = (tree || side > 0) === a.x < z.x ? z : a, reach = Math.min(1, (half + (tree ? 84 : 48)) / Math.max(1, Math.abs(tip.x - f.x))), low = bars.some((q) => q !== host && q.on === host.on && !!q.at && !!host.at && q.at.y > host.at.y + 1);
+            const ty = low ? f.y + 21 : Math.max(f.y + 21, f.y + (tip.y - f.y) * reach + 13);
+            pin(t.ref, { x, y: f.y + 21, dx: 0, dy: 1 }, tree ? both(b, side > 0, x, ty) : tag(x, ty)); // a trunk is in the way on one side
           }
         }
       } else {
@@ -726,21 +760,21 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   type Room = ReturnType<typeof textOf>;
   const covered = (t: Room) => routes.some((q) => q.slice(1).some((z, i) => Array.from({ length: 41 }, (_, k) => k / 40).some((f) => { const x = q[i].x + (z.x - q[i].x) * f, py = q[i].y + (z.y - q[i].y) * f; return x > t.left - 8 && x < t.left + t.w + 8 && py > t.top - 4 && py < t.top + t.h + 4; })));
   const meets = (a: Room, b: Room) => a.left < b.left + b.w && b.left < a.left + a.w && a.top < b.top + b.h && b.top < a.top + a.h;
-  for (const b of bars) if (byId.get(b.block)?.type === "mast" && covered(textOf(b))) {
+  for (const b of bars) if (isPost(byId.get(b.block)?.type ?? "") && covered(textOf(b))) {
     const x = b.pts[0].x, off = Math.abs(b.label.x - x), first = b.anchor === "end" ? -1 : 1;
     const found = [0, 30, 60, 90, 120].flatMap((more) => [first, -first].map((s) => ({ label: { x: x + s * (off + more), y: b.label.y }, anchor: s < 0 ? "end" as const : "start" as const })))
       .find((q) => { const t = textOf(b, q.label, q.anchor); return t.left > 4 && !covered(t) && !bars.some((z) => z !== b && z.title && meets(t, textOf(z))); });
     if (found) Object.assign(b, found);
   }
-  const right = Math.max(width, ...boxes.map((b) => b.x + b.w + 16), ...bars.flatMap((b) => b.pts.map((q) => q.x + 20)));
+  const right = Math.max(width, ...boxes.map((b) => b.x + b.w + 16), ...bars.flatMap((b) => [...b.pts, ...(b.drawn ?? [])].map((q) => q.x + 20)));
   const low = Math.max(bottom, ...boxes.map((b) => b.y + b.h + 18)), height = Math.max(low, room.h * (right / room.w));
   zones[2].bottom = height;
-  // The ground's loss goes to the right, or to the first free place from there if radials or lines are in the way.
-  const wide = 142, blocked = (from: number, to: number) => fans.some((f) => f.at.y > ground - 12 && f.at.x - 80 < to && f.label.x + Math.max(6.8 * f.title.length, 5.7 * f.sub.length) > from)
-    || lines.some((l) => [l.a.y, l.b.y].some((q) => q < ground + 24) && [l.a.y, l.b.y].some((q) => q > ground) && Math.min(l.a.x, l.b.x, l.a.via?.x ?? l.a.x, l.b.via?.x ?? l.b.x) - 8 < to && Math.max(l.a.x, l.b.x, l.a.via?.x ?? l.a.x, l.b.via?.x ?? l.b.x) + 8 > from)
-    || boxes.some((b) => b.y < ground + 24 && b.y + b.h > ground && b.x < to && b.x + b.w > from);
-  const open = Array.from({ length: Math.max(1, Math.floor((right - 28 - wide) / 16)) }, (_, i) => right - 14 - 16 * i).find((x) => !blocked(x - wide, x));
-  const soil: Scene["soil"] = { x: open ?? right - 14, y: ground + 18 };
+  // The losses in the ground and in the feedline go to the right, or to the first free place from there if radials or lines are in the way.
+  const wide = 142, blocked = (from: number, to: number, line: number) => fans.some((f) => line === ground && f.at.y > ground - 12 && f.at.x - 80 < to && f.label.x + Math.max(6.8 * f.title.length, 5.7 * f.sub.length) > from)
+    || lines.some((l) => [l.a.y, l.b.y].some((q) => q < line + 24) && [l.a.y, l.b.y].some((q) => q > line) && Math.min(l.a.x, l.b.x, l.a.via?.x ?? l.a.x, l.b.via?.x ?? l.b.x) - 8 < to && Math.max(l.a.x, l.b.x, l.a.via?.x ?? l.a.x, l.b.via?.x ?? l.b.x) + 8 > from)
+    || boxes.some((b) => b.y < line + 24 && b.y + b.h > line && b.x < to && b.x + b.w > from);
+  const spare = (line: number, down: number, start: number): Pt => ({ x: Array.from({ length: Math.max(1, Math.floor((right - start - 14 - wide) / 16)) }, (_, i) => right - 14 - 16 * i).find((x) => !blocked(x - wide, x, line)) ?? right - 14, y: line + down });
+  const soil = spare(ground, 18, 14), feed = spare(zones[1].top, 20, 84); // the name of the area is on the left
   // The names of two terminals on a beam step down where the next element would be in their way.
   for (const { block, tag } of pins) if (tag?.text.includes(", ")) {
     const w = tag.text.length * 5.6, hit = (b: Bar) => b.block !== block && b.pts.slice(1).some((z, i) => Array.from({ length: 25 }, (_, k) => k / 24).some((t) => {
@@ -754,7 +788,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     const half = b.readings[0].length * 2.9, x = b.x + b.w / 2, y = b.y + b.h + 12;
     b.over = pins.some(({ tag }) => { if (!tag) return false; const w = tag.text.length * 5.6, from = tag.anchor === "end" ? tag.x - w : tag.anchor === "middle" ? tag.x - w / 2 : tag.x; return Math.abs(tag.y - y) < 12 && from < x + half + 4 && from + w > x - half - 4; });
   }
-  return { scene: { width: right, height, ground, zones, bars, boxes, pins, plugs, lines, fans, tray, fronts, heights, soil }, lean };
+  return { scene: { width: right, height, ground, zones, bars, boxes, pins, plugs, lines, fans, tray, fronts, heights, soil, feed }, lean };
 }
 
 /** The outline of a conductor at a slant: thick at the near end, and thin at the far one. */

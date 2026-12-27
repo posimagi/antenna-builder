@@ -3,7 +3,7 @@
 // Tubes, spacings, coils, and capacitors change in proportion, so that a beam or a match keeps working. Wire keeps its gauge, and its length makes up
 // for that. Supports get no lower on the higher bands, and on the lower ones no taller than what most people can put up, unless the antenna needs it.
 
-import { type Block, compile, evaluate, LIGHT, type Mount, type Project, SPECS, toInput, usualCoax } from "@app/core";
+import { type Block, compile, evaluate, isPost, LIGHT, type Mount, type Project, SPECS, toInput, usualCoax } from "@app/core";
 import { bandOf, BANDS, CABLES, designMHz, groundOf, middleOf } from "./catalog.ts";
 import { resonantLength } from "./create.ts";
 import { type Starter, STARTERS } from "./starters.ts";
@@ -88,7 +88,7 @@ function fan(p: Project, bands: string[]): Project {
 /** Sets the heights of the supports, and lets sloping wires slope less where they would come too close to the ground. */
 function raise(old: Project, p: Project, k: number): Project {
   if (k === 1) return p;
-  const held = p.blocks.filter((b) => (b.type === "mast" || b.type === "anchor") && b.mount?.on === "ground"), high = (b: Block) => evaluate(String(old.blocks.find((x) => x.id === b.id)!.height), "length");
+  const held = p.blocks.filter((b) => isPost(b.type) && b.mount?.on === "ground"), high = (b: Block) => evaluate(String(old.blocks.find((x) => x.id === b.id)!.height), "length");
   const upright = p.blocks.find((b) => b.type === "element" && b.orientation === "upright" && b.mount?.on === "ground"), up = upright?.mount?.offset?.[2];
   // Where a vertical or a tower stands on the ground, everything above it belongs to the antenna.
   const grounded = (upright && !up) || held.some((b) => b.metal === true), tops = up ? [evaluate(up, "length")] : held.map(high), top = Math.max(...tops), low = Math.min(...tops);

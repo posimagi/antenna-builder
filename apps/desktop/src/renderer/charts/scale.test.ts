@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { logRadius, mhz, powerTable, summarize, swrAt, swrTop } from "./scale.ts";
+import { logRadius, mhz, powerTable, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
 
 describe("the power table", () => {
   const lost = (watts: number[], sky: number) => [...watts.map((w, i) => ({ kind: "part" as const, block: `p${i}`, label: `Part ${i}`, watts: w })), { kind: "radiated" as const, block: null, label: "Radiated", watts: sky }];
@@ -40,6 +40,8 @@ describe("chart arithmetic", () => {
   });
   it("chooses an axis that fits", () => {
     expect(swrTop([1.1, 1.4])).toBe(3); expect(swrTop([1.1, 4])).toBe(5); expect(swrTop([1.1, 40, Infinity])).toBe(10);
+    for (const [low, top] of [[9, 20], [21, 50], [60, 100], [900, 100]]) { expect(swrTop([low, 5000])).toBe(top); expect(swrTicks(top).at(-1)).toBe(top); } // or the curve would lie flat at the top
+    expect(swrTop([])).toBe(3);
   });
   it("draws the strongest direction at the rim and nulls near the middle", () => {
     expect(logRadius(6, 6)).toBe(1); expect(logRadius(-14, 6)).toBeCloseTo(0.31, 1); expect(logRadius(-999, 6)).toBeGreaterThan(0);

@@ -1,12 +1,12 @@
 // Adding a part the way a person would: it lands somewhere sensible, at a workable size, connected to the obvious thing.
 
 import {
-  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, evaluate, FormulaError, frontOf, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, plugOf,
+  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, evaluate, FormulaError, frontOf, isPost, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, plugOf,
   type Project, propText, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock, usualCoax,
 } from "@app/core";
 import { bandOf, designMHz, groundOf, middleOf } from "./catalog.ts";
 
-export type PartId = "mast" | "anchor" | "boom" | "driven" | "parasitic" | "vertical" | "wire" | "radials" | "counterpoise"
+export type PartId = "mast" | "tree" | "building" | "anchor" | "boom" | "driven" | "parasitic" | "vertical" | "wire" | "radials" | "counterpoise"
   | "coil" | "linear" | "trap" | "resistor" | "gamma" | "hairpin" | "feedline" | "transformer" | "choke" | "remote-tuner" | "network" | "stub" | "radio" | "tuner";
 
 export type PartGroup = "Supports" | "Antenna" | "On the antenna" | "Feedline" | "Shack";
@@ -15,7 +15,9 @@ export interface Part { id: PartId; type: BlockType; label: string; group: PartG
 export const PARTS: Part[] = [
   { id: "mast", type: "mast", label: "Mast", group: "Supports", about: "Sets the height of what it carries. Wood, or metal as part of the antenna" },
   { id: "boom", type: "boom", label: "Boom", group: "Supports", about: "Carries elements and sets their spacing" },
-  { id: "anchor", type: "anchor", label: "Anchor point", group: "Supports", about: "A tree, stake, or roof edge" },
+  { id: "tree", type: "tree", label: "Tree", group: "Supports", about: "Holds things at the end of a branch" },
+  { id: "building", type: "building", label: "Building", group: "Supports", about: "Holds things at the edge of its roof" },
+  { id: "anchor", type: "anchor", label: "Anchor point", group: "Supports", about: "A stake, or another fixed point" },
   { id: "driven", type: "element", label: "Driven element", group: "Antenna", about: "Connected to the feedline" },
   { id: "parasitic", type: "element", label: "Parasitic element", group: "Antenna", about: "A reflector or director" },
   { id: "vertical", type: "element", label: "Vertical", group: "Antenna", about: "Stands on the ground or a mast" },
@@ -45,7 +47,7 @@ export interface AddOptions {
   units?: UnitSystem;
 }
 
-const supports = (p: Project) => p.blocks.filter((b) => b.type === "mast" || b.type === "anchor");
+const supports = (p: Project) => p.blocks.filter((b) => isPost(b.type));
 
 /** Distances along a boom that are taken, and the middle of the biggest gap. */
 function freeSpot(p: Project, boom: Block, length: number, along: Record<string, number>): number {
@@ -77,11 +79,11 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
   const small = lam < 6; // VHF and up: thinner tubes, shorter everything
 
   switch (part) {
-    case "mast": case "anchor": {
+    case "mast": case "tree": case "building": case "anchor": {
       const far = supports(p).reduce((m, b) => Math.max(m, c.places[b.id]?.[0] ?? 0), -Infinity);
       const x = Number.isFinite(far) ? far + lam / 2 : 0;
       return put({
-        type: part, height: toInput(part === "mast" ? 10 : 6, "length", o.units),
+        type: part, height: toInput(part === "mast" || part === "tree" ? 10 : 6, "length", o.units),
         mount: { on: "ground", ...(x ? { offset: [toInput(x, "length", o.units), "0 m", "0 m"] } : {}) },
       });
     }
@@ -204,7 +206,7 @@ export function duplicatePart(p: Project, id: string, units?: UnitSystem): { pro
   const mine = c.strands.filter((x) => x.block === id).flatMap((x) => x.pieces), a = mine[0]?.a, z = mine.at(-1)?.b;
   const heading = a && z && Math.hypot(z[0] - a[0], z[1] - a[1]) > 1e-6 ? toBearing([z[0] - a[0], z[1] - a[1], 0]) : c.values[`${id}.heading`] ?? 0;
   const turned = toInput((heading + Math.PI / 2) % (2 * Math.PI), "angle");
-  const on = p.blocks.find((x) => x.id === rest.mount?.on), length = on ? c.values[`${on.id}.${on.type === "mast" || on.type === "anchor" ? "height" : "length"}`] ?? 1 : 0;
+  const on = p.blocks.find((x) => x.id === rest.mount?.on), length = on ? c.values[`${on.id}.${isPost(on.type) ? "height" : "length"}`] ?? 1 : 0;
   const taken = p.blocks.filter((x) => x.mount?.on === on?.id && x.type === rest.type).map((x) => c.along[x.id] ?? 0);
 
   if (rest.type === "wire") {

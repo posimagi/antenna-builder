@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { awg, evaluate, format, FormulaError, placeFrom, placeName, plainUnits, prettyUnits, toInput } from "../src/index.ts";
+import { awg, evaluate, format, FormulaError, lengthScale, placeFrom, placeName, plainUnits, prettyUnits, toInput } from "../src/index.ts";
 
 const len = (s: string, ctx = {}) => evaluate(s, "length", ctx);
 
@@ -69,5 +69,29 @@ describe("field values", () => {
   it("keeps enough of an inch for short elements", () => {
     expect(len(toInput(0.3355, "length", "feet"))).toBeCloseTo(0.3355, 3);
     expect(toInput(0.003175, "length", "feet")).toBe('0.125"');
+  });
+});
+
+describe("one unit for a column of lengths", () => {
+  const all = (values: number[], system: "metric" | "feet" = "metric") => { const s = lengthScale(values, system); return [s.unit, ...values.map(s.show)]; };
+  it("follows the largest value", () => {
+    expect(all([-5.3, 0, 5.3])).toEqual(["m", "\u22125.30", "0.00", "5.30"]);
+    expect(all([-0.165, 0, 0.165, 0.002])).toEqual(["cm", "\u221216.5", "0.0", "16.5", "0.2"]);
+    expect(all([-0.0072, 0.0072])).toEqual(["mm", "\u22127.20", "7.20"]);
+    expect(all([-0.000475, 0, 0.0005])).toEqual(["mm", "\u22120.475", "0.000", "0.500"]);
+    expect(all([0, 0])).toEqual(["m", "0.00", "0.00"]); expect(all([])).toEqual(["m"]);
+  });
+  it("has as many decimals as it takes to tell values apart", () => {
+    expect(all([6, 6])).toEqual(["m", "6.00", "6.00"]);
+    expect(all([6, 6.001])).toEqual(["m", "6.000", "6.001"]);
+    expect(all([0.0008, 10])).toEqual(["m", "0.0008", "10.0000"]);
+    expect(all([6, 6.00002])).toEqual(["m", "6.00000", "6.00002"]);
+    expect(all([0, 10, 10.00002])).toEqual(["m", "0.0000", "10.0000", "10.0000"]); // they are the same for any purpose
+    expect(all([-1e-17, 5])).toEqual(["m", "0.00", "5.00"]);
+  });
+  it("writes feet and inches, or only inches", () => {
+    expect(all([0, 12, -0.02], "feet")).toEqual(["", "0' 0.0\"", "39' 4.4\"", "\u22120' 0.8\""]);
+    expect(all([0.3047999, 0.6], "feet")).toEqual(["", "1' 0.0\"", "1' 11.6\""]); // never 12 inches
+    expect(all([-0.000475, 0.0005], "feet")).toEqual(["", "\u22120.0187\"", "0.0197\""]);
   });
 });

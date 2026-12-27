@@ -149,21 +149,36 @@ const COAX_PLUG: [string, string] = ["pin", "shield"], STUDS: [string, string] =
 const point = (id: string, label: string, required = false): TerminalSpec => ({ id, label, short: label.toLowerCase(), required });
 const arms = (labels: [string, string] = ["Arm 1", "Arm 2"]): TerminalSpec[] => labels.map((label, i) => ({ id: `arm${i + 1}`, label, short: `arm ${i + 1}`, required: true, plug: { id: "feedpoint", label: "Feedpoint" } }));
 
+/** Supports that things hang on, and that never conduct. They only differ in how they are drawn. */
+const FIXED: BlockType[] = ["tree", "building", "anchor"];
+/** Whether it stands on the ground and holds things at a height. */
+export const isPost = (type: string) => type === "mast" || FIXED.includes(type as BlockType);
+const height = (usual: string, help?: string): PropSpec => ({ key: "height", label: "Height", kind: "length", default: usual, min: 1e-4, max: 1000, ...(help ? { help } : {}) });
+
 export const SPECS: Record<BlockType, BlockSpec> = {
   mast: {
     type: "mast", label: "Mast", family: "support", mountsOn: ["ground"],
     about: "Sets the height of what it carries.",
-    props: [{ key: "height", label: "Height", kind: "length", default: "10 m", min: 1e-4, max: 1000 }, ...metalProps("50 mm")],
+    props: [height("10 m"), ...metalProps("50 mm")],
     terminals: () => [],
+  },
+  tree: {
+    type: "tree", label: "Tree", family: "support", mountsOn: ["ground"],
+    about: "Holds things at the end of a branch. It isn't part of the simulation.",
+    props: [height("10 m")], terminals: () => [],
+  },
+  building: {
+    type: "building", label: "Building", family: "support", mountsOn: ["ground"],
+    about: "Holds things at the edge of its roof. It isn't part of the simulation.",
+    props: [height("6 m", "The edge of the roof.")], terminals: () => [],
   },
   anchor: {
     type: "anchor", label: "Anchor point", family: "support", mountsOn: ["ground"],
-    about: "A tree, stake, or roof edge to tie a wire to. It isn't part of the simulation.",
-    props: [{ key: "height", label: "Height", kind: "length", default: "6 m", min: 1e-4, max: 1000 }],
-    terminals: () => [],
+    about: "A stake, or another fixed point. It isn't part of the simulation.",
+    props: [height("6 m")], terminals: () => [],
   },
   boom: {
-    type: "boom", label: "Boom", family: "support", mountsOn: ["mast", "anchor"],
+    type: "boom", label: "Boom", family: "support", mountsOn: ["mast", ...FIXED],
     about: "Sets the spacing of the elements on it.",
     props: [
       { key: "length", label: "Length", kind: "length", default: "5.4 m", min: 1e-4, max: 500 },
@@ -174,7 +189,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     terminals: () => [],
   },
   element: {
-    type: "element", label: "Element", family: "conductor", mountsOn: ["boom", "mast", "ground", "anchor"],
+    type: "element", label: "Element", family: "conductor", mountsOn: ["boom", "mast", "ground", ...FIXED],
     about: "A rod or wire that radiates.",
     props: [
       { key: "length", label: "Length", kind: "length", default: "0.48 * wavelength", min: 1e-4, max: 5000 },
@@ -199,7 +214,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     },
   },
   wire: {
-    type: "wire", label: "Wire", family: "conductor", mountsOn: ["mast", "anchor", "boom", "element", "wire", "ground"],
+    type: "wire", label: "Wire", family: "conductor", mountsOn: ["mast", ...FIXED, "boom", "element", "wire", "ground"],
     about: "A wire between two supports, or from one support to a point you describe.",
     props: [
       { key: "setBy", label: "Defined by", kind: "choice", default: "", help: "The values that you give. The others are computed from them, and a support at the far end moves to fit." },
@@ -228,7 +243,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     terminals: () => [point("hub", "Hub", true)],
   },
   counterpoise: {
-    type: "counterpoise", label: "Counterpoise", family: "conductor", mountsOn: ["wire", "element", "mast", "anchor"],
+    type: "counterpoise", label: "Counterpoise", family: "conductor", mountsOn: ["wire", "element", "mast", ...FIXED],
     about: "A short return wire for an end-fed antenna.",
     props: [
       { key: "length", label: "Length", kind: "length", default: "0.05 * wavelength", min: 1e-4, max: 1000 },
@@ -307,7 +322,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     terminals: (b) => [...plug("antenna", "Antenna side", b.place === "remote" ? STUDS : COAX_PLUG), ...plug("radio", "Radio side", COAX_PLUG)],
   },
   transformer: {
-    type: "transformer", label: "Transformer", family: "feed", mountsOn: ["element", "wire", "mast", "boom", "anchor"],
+    type: "transformer", label: "Transformer", family: "feed", mountsOn: ["element", "wire", "mast", "boom", ...FIXED],
     about: "A balun or unun, which changes the impedance by its ratio.",
     props: [
       { key: "ratio", label: "Ratio", kind: "choice", default: "1:1", choices: ["1:1", "2:1", "4:1", "6:1", "9:1", "49:1", "64:1"].map((r) => [r, r]) },

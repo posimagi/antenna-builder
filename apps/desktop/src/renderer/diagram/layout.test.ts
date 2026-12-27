@@ -9,7 +9,7 @@ const everything = () => PARTS.reduce((p, part) => addPart(p, part.id).project, 
 function sound(p: Project, s: Scene) {
   const drawn = new Set([...s.bars, ...s.boxes, ...s.fans].map((x) => x.block));
   for (const b of p.blocks) expect(drawn, `${b.id} is drawn`).toContain(b.id);
-  const spots = [...s.bars.flatMap((b) => [...b.pts, b.label]), ...s.pins, ...s.boxes.flatMap((b) => [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y + b.h }])];
+  const spots = [...s.bars.flatMap((b) => [...b.pts, ...(b.drawn ?? []), ...(b.limbs ?? []).flat(), b.label]), ...s.pins, ...s.boxes.flatMap((b) => [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y + b.h }])];
   for (const q of spots) {
     expect(Number.isFinite(q.x) && Number.isFinite(q.y)).toBe(true);
     expect(q.x).toBeGreaterThanOrEqual(-1); expect(q.x).toBeLessThanOrEqual(s.width + 1);
@@ -151,12 +151,24 @@ describe("block diagram", () => {
     const names = scene(tight, { w: 660, h: 660 }).bars.filter((b) => b.title).map((b) => b.label.y);
     expect(new Set(names.map(Math.round)).size).toBeGreaterThan(2); // one of them has moved up
     for (const p of [tight, ...STARTERS.map((s) => s.project)]) for (const b of scene(p, { w: 660, h: 660 }).bars) if (b.title) expect(b.label.y, `${p.name}, ${b.title}`).toBeGreaterThanOrEqual(33);
+    // The second line on the right is lower. Nothing at that end comes up to it.
+    const posts = ["tree", "building"].map((type) => parseProject(`format: 2\nbands: [20m]\nparts:\n  a: {type: ${type}, on: ground, height: 12 m}\n  b: {type: ${type}, on: ground, north: 11 m, height: 12 m}\n  w: {type: wire, from: a at top, to: b at top, set by: supports}\n`));
+    for (const p of [tight, ...STARTERS.map((s) => s.project), ...posts]) for (const w of [500, 660, 1100]) {
+      const s = scene(p, { w, h: 660 }), left = s.width - 134;
+      for (const b of s.bars) {
+        const wide = Math.max(b.title.length * 6.8, b.sub.length * 5.8), to = b.label.x + (b.anchor === "start" ? wide : b.anchor === "middle" ? wide / 2 : 0);
+        if (b.title && to > left) expect(b.label.y - 11, `${p.name}, ${b.title}, ${w}`).toBeGreaterThan(38);
+        for (const q of [...(b.drawn ?? b.pts), ...(b.limbs ?? []).flat()]) if (q.x > left) expect(q.y - b.width / 2, `${p.name}, ${b.title}, ${w}`).toBeGreaterThan(38);
+      }
+    }
   });
-  it("has a free place for the loss in the ground", () => {
+  it("has a free place for the losses in the ground and in the feedline", () => {
     for (const { id, project: p } of STARTERS) {
-      const s = scene(p, { w: 900, h: 660 }), right = s.soil.x, left = right - 160, y = s.soil.y;
+      const s = scene(p, { w: 900, h: 660 });
+      for (const { x, y } of [s.soil, s.feed]) for (const l of s.lines) if (Math.min(l.a.y, l.b.y) < y && Math.max(l.a.y, l.b.y) > y) expect(Math.max(l.a.x, l.b.x) < x - 142 || Math.min(l.a.x, l.b.x) > x, `${id}, lines`).toBe(true);
+      expect(s.feed.y).toBeGreaterThan(s.zones[1].top); for (const b of s.boxes) expect(b.y > s.feed.y + 4 || b.y + b.h < s.zones[1].top || b.x > s.feed.x || b.x + b.w < s.feed.x - 142, `${id}, ${b.title}`).toBe(true);
+      const right = s.soil.x, left = right - 160;
       for (const f of s.fans.filter((x) => x.at.y > s.ground - 12)) for (const q of f.spread) expect(q.x < left || q.x > right, `${id}, radials`).toBe(true);
-      for (const l of s.lines) if (Math.min(l.a.y, l.b.y) < y && Math.max(l.a.y, l.b.y) > y) expect(Math.max(l.a.x, l.b.x) < left || Math.min(l.a.x, l.b.x) > right, `${id}, lines`).toBe(true);
     }
   });
   it("shows what isn't mounted in the tray", () => {
@@ -222,6 +234,18 @@ ${parts.trim().split("\n").map((l) => `  ${l.trim()}`).join("\n")}
 connections:
 ${lines.map((l) => `  - ${l}`).join("\n")}
 `);
+  it("draws the trunk of a tree and the roof of a building away from the antenna, with a branch for each thing that hangs there", () => {
+    const of = (parts: string) => parseProject(`format: 2\nbands: [40m]\nparts:\n${parts}`), bar = (s: Scene, id: string) => s.bars.find((b) => b.block === id)!;
+    const s = scene(of("  oak: {type: tree, on: ground, height: 12 m}\n  house: {type: building, on: ground, north: 20 m, height: 6 m}\n  w: {type: wire, from: oak at top, to: house at top, set by: supports}\n  v: {type: wire, from: oak at 7 m, to: house at top, set by: supports}\n"));
+    const [oak, house, w] = ["oak", "house", "w"].map((id) => bar(s, id)), tip = oak.pts[1], corner = house.pts[1];
+    expect(oak.drawn![0].x).toBeLessThan(oak.pts[0].x); expect(oak.limbs).toHaveLength(2);
+    expect(oak.limbs!.at(-1)![1]).toEqual(tip); expect(oak.limbs!.at(-1)![0]).toMatchObject({ x: oak.drawn![0].x });
+    expect(Math.hypot(w.pts[0].x - tip.x, w.pts[0].y - tip.y)).toBeLessThan(8); // nothing else hangs there
+    expect(house.drawn![1]).toEqual(corner); const ridge = house.drawn![2]; expect(ridge.x - corner.x).toBeGreaterThan(20); expect(corner.y - ridge.y).toBeCloseTo(ridge.x - corner.x, 6); // 45 degrees
+    // A part can be dropped on the trunk as well as at the end of a branch.
+    for (const x of [oak.drawn![0].x, oak.pts[0].x]) { const hit = nearest(oak, { x, y: tip.y }); expect(hit.away).toBeLessThan(1); expect(hit.metres).toBeCloseTo(12, 3); }
+    expect(nearest(oak, { x: oak.drawn![0].x - 50, y: tip.y }).away).toBeCloseTo(50, 3);
+  });
   it("shows a folded dipole as two conductors", () => {
     const p = STARTERS.find((x) => x.id === "folded")!.project, bar = (q: Project) => scene(q).bars.find((b) => b.block === "driven")!;
     expect(bar(p)).toMatchObject({ hollow: true, title: "Folded dipole" }); expect(bar(p).sub).toMatch(/, folded$/);
@@ -242,7 +266,7 @@ ${lines.map((l) => `  - ${l}`).join("\n")}
       for (let k = 0; k < 14; k++) {
         const what = any(["add", "add", "connect", "connect", "connect", "remove", "cut"]), all = p.blocks.flatMap((b) => terminalsOf(b, p).map((t) => t.ref)), one = all.length ? any(all) : "", other = all.length ? any(all) : "";
         did.push(what === "connect" ? `${one} to ${other}` : what);
-        if (what === "add") { const rails = p.blocks.filter((b) => ["mast", "boom", "element", "wire"].includes(b.type)); p = addPart(p, any(PARTS).id, rails.length && any([true, false]) ? { target: { on: any(rails).id, at: any(["0 m", "1 m", "3 m"]) } } : {}).project; }
+        if (what === "add") { const rails = p.blocks.filter((b) => ["mast", "tree", "building", "boom", "element", "wire"].includes(b.type)); p = addPart(p, any(PARTS).id, rails.length && any([true, false]) ? { target: { on: any(rails).id, at: any(["0 m", "1 m", "3 m"]) } } : {}).project; }
         else if (what === "connect" && one && canConnect(p, one, other)) p = connect(p, one, other);
         else if (what === "remove" && p.blocks.length > 3) p = removeBlock(p, any(p.blocks).id);
         else if (what === "cut" && p.wires.length) { const w = any(p.wires); p = { ...p, wires: p.wires.filter((x) => x !== w) }; }

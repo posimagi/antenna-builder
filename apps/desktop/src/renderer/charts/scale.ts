@@ -6,12 +6,13 @@ import type { Loss } from "@app/analysis";
 export const logRadius = (gain: number, outer: number) => 0.89 ** ((outer - Math.max(gain, outer - 60)) / 2);
 export const RINGS = [0, -3, -10, -20, -30];
 
-/** Top of an SWR axis that shows what matters: never less than 3, never more than 10. */
+/** Top of an SWR axis that shows what matters: never less than 3, and more than 10 only if nothing would be on the chart otherwise. */
 export const swrTop = (values: number[]) => {
-  const m = Math.max(...values.filter(Number.isFinite), 1);
-  return m <= 2.8 ? 3 : m <= 4.8 ? 5 : 10;
+  const all = values.filter(Number.isFinite), high = Math.max(...all, 1), low = Math.min(...(all.length ? all : [1]));
+  return high <= 2.8 ? 3 : high <= 4.8 ? 5 : low <= 8 ? 10 : low <= 16 ? 20 : low <= 40 ? 50 : 100;
 };
-export const swrTicks = (top: number) => (top === 3 ? [1, 1.5, 2, 2.5, 3] : top === 5 ? [1, 2, 3, 4, 5] : [1, 2, 4, 6, 8, 10]);
+const TICKS: Record<number, number[]> = { 3: [1, 1.5, 2, 2.5, 3], 5: [1, 2, 3, 4, 5], 10: [1, 2, 4, 6, 8, 10], 20: [1, 5, 10, 15, 20], 50: [1, 10, 20, 30, 40, 50], 100: [1, 20, 40, 60, 80, 100] };
+export const swrTicks = (top: number) => TICKS[top];
 
 /** A share as people read it. A little isn't the same as nothing. */
 export const percent = (share: number) => (share > 0 && share < 0.005 ? "under 1%" : `${Math.round(Math.max(0, share) * 100)}%`);

@@ -291,13 +291,13 @@ function assemble(c: Compiled, m: Mesh, known: Known, wanted: number[], focus: n
  * ground is computed one by one. Over real ground, what is left warms the soil. The rows always add up to the power from the radio.
  */
 function powerOf(c: Compiled, s: FeedSolution, f: PatternFigures, wire: number | null, soil: boolean): { figures: PatternFigures; losses: Loss[] } {
-  const parts = Object.entries(s.parts).filter(([, r]) => r.lost > 0).map(([block, r]): Loss => ({ kind: "part", block, label: c.names[block] ?? block, watts: r.lost }));
+  const parts = Object.entries(s.parts).filter(([, r]) => r.lost > 0).map(([block, r]): Loss => ({ kind: "part", block, label: `${c.names[block] ?? block} loss`, watts: r.lost }));
   const sky = Math.max(0, Math.min(f.radiated * s.powerIn, s.powerAntenna - (wire ?? 0))), rest = s.powerIn - sky - (wire ?? 0) - parts.reduce((t, l) => t + l.watts, 0);
   const nth = (l: Loss) => { const i = c.outward.indexOf(l.block!); return i < 0 ? c.outward.length : i; }; // coils and the like are on the antenna, after everything else
   const losses: Loss[] = [
     ...parts.sort((a, b) => nth(a) - nth(b) || b.watts - a.watts),
-    { kind: "ground", block: null, label: wire === null ? "Ground and resistive losses" : "Ground losses", watts: soil ? rest : 0 },
-    { kind: "wire", block: null, label: "Resistive losses", watts: wire ?? 0 },
+    { kind: "ground", block: null, label: wire === null ? "Ground and resistive loss" : "Ground loss", watts: soil ? rest : 0 },
+    { kind: "wire", block: null, label: "Resistive loss", watts: wire ?? 0 },
     { kind: "error", block: null, label: "Not accounted for", watts: soil ? 0 : rest },
   ];
   return { figures: { ...f, radiated: sky / s.powerIn }, losses: [...losses.filter((l) => l.watts > s.powerIn * 5e-4), { kind: "radiated", block: null, label: "Radiated", watts: sky }] };

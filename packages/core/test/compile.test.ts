@@ -24,6 +24,12 @@ describe("placing", () => {
     near(x.a, [2.7, -4.75, 12]);
   });
 
+  it("calculates the same on a tree, a building, or an anchor point as on a mast", () => {
+    const on = (type: string) => { const c = run(parseProject(`format: 2\nbands: [40m]\nparts:\n  a: {type: ${type}, on: ground, height: 12 m}\n  b: {type: ${type}, on: ground, north: 21 m, height: 9 m}\n  w: {type: wire, from: a at top, to: b at 8 m, set by: supports}\n  d: {type: element, on: a at 7 m, length: 10 m, fed: center, orientation: across}\n`)); expect(c.issues.filter((i) => i.level === "error" && i.code !== "no-radio").map((i) => i.block)).toEqual(expect.not.arrayContaining(["a", "b"])); return { pieces: c.strands.map((s) => [s.block, s.pieces]), places: c.places }; };
+    const mast = on("mast"); expect(mast.pieces).not.toHaveLength(0);
+    for (const type of ["tree", "building", "anchor point"]) expect(on(type)).toEqual(mast);
+  });
+
   it("names elements by where they sit", () => {
     let p = starter("yagi");
     expect(run(p).names).toMatchObject({ reflector: "Reflector", driven: "Driven element", director: "Director" });

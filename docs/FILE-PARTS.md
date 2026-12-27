@@ -18,9 +18,33 @@ Can be on: `ground`.
 
 No terminals.
 
+## tree
+
+Holds things at the end of a branch. It isn't part of the simulation.
+
+Can be on: `ground`.
+
+| Setting | What it is | Values | Usual value |
+|---|---|---|---|
+| `height` | Height | length | `10 m` |
+
+No terminals.
+
+## building
+
+Holds things at the edge of its roof. It isn't part of the simulation.
+
+Can be on: `ground`.
+
+| Setting | What it is | Values | Usual value |
+|---|---|---|---|
+| `height` | Height. The edge of the roof. | length | `6 m` |
+
+No terminals.
+
 ## anchor point
 
-A tree, stake, or roof edge to tie a wire to. It isn't part of the simulation.
+A stake, or another fixed point. It isn't part of the simulation.
 
 Can be on: `ground`.
 
@@ -34,7 +58,7 @@ No terminals.
 
 Sets the spacing of the elements on it.
 
-Can be on: a mast, an anchor point.
+Can be on: a mast, a tree, a building, an anchor point.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
@@ -50,7 +74,7 @@ No terminals.
 
 A rod or wire that radiates.
 
-Can be on: a boom, a mast, `ground`, an anchor point.
+Can be on: a boom, a mast, `ground`, a tree, a building, an anchor point.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
@@ -125,7 +149,7 @@ Terminals: `hub`
 
 A short return wire for an end-fed antenna.
 
-Can be on: a wire, an element, a mast, an anchor point.
+Can be on: a wire, an element, a mast, a tree, a building, an anchor point.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
@@ -247,7 +271,7 @@ Terminals:
 
 A balun or unun, which changes the impedance by its ratio.
 
-Can be on: an element, a wire, a mast, a boom, an anchor point.
+Can be on: an element, a wire, a mast, a boom, a tree, a building, an anchor point.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|

@@ -7,7 +7,8 @@ import type { EngineInfo } from "@app/engines";
 import { designMHz, groundOf, settle } from "@app/parts";
 import type { PlainIssue, Settings } from "../shared/protocol.ts";
 
-export type Dialog = "deck" | "add" | "keys" | "report" | "detail" | "about" | "updates" | "disclaimer" | "license" | null;
+export type Pane = "blocks" | "view" | "results";
+export type Dialog = "deck" | "add" | "keys" | "report" | "reset" | "detail" | "about" | "updates" | "disclaimer" | "license" | null;
 
 export interface Pinned {
   label: string;
@@ -48,6 +49,8 @@ export interface State {
   gesture: Project | null;
   /** True while something is being moved, when a quick answer beats a fine one. */
   dragging: boolean;
+  /** The pane that takes the place of the others, if one does. */
+  big: Pane | null;
   dialog: Dialog;
   /** Waits for an answer: save the current antenna, leave it, or stay. */
   question: ((answer: "save" | "leave" | "stay") => void) | null;
@@ -70,7 +73,7 @@ export const MOST_ZOOM = 5;
 export const useApp = create<State>(() => ({
   project: first, compiled: look(first, "metric"), past: [], future: [], saved: first, path: null, selected: null, line: null, band: "20m", focus: undefined,
   answers: {}, fresh: false, busy: false, engineIssues: [], unfit: {}, stability: null, failure: null, engine: undefined,
-  settings: { engines: [], units: "metric", theme: "system", region: "us", zoom: 1, started: true, autoUpdate: false }, pinned: null, gesture: null, dragging: false, dialog: null, question: null, message: null, view: WHOLE, opened: 0, choosing: true,
+  settings: { engines: [], units: "metric", theme: "system", region: "us", zoom: 1, started: true, autoUpdate: false }, pinned: null, gesture: null, dragging: false, big: null, dialog: null, question: null, message: null, view: WHOLE, opened: 0, choosing: true,
 }));
 
 const get = useApp.getState, set = useApp.setState;
@@ -145,6 +148,13 @@ export async function changeSettings(patch: Partial<Settings>) {
   set({ settings: { ...get().settings, ...patch } });
   if (patch.units) set({ compiled: look(get().project, patch.units) });
   try { await window.app.saveSettings(patch); } catch (e) { set({ message: `The settings couldn't be saved. ${e instanceof Error ? e.message : ""}` }); }
+}
+
+/** The panes, the window, and the interface scaling as they are for someone who starts the app for the first time. */
+export async function resetInterface() {
+  set({ big: null, dialog: null });
+  await changeSettings({ panes: undefined, zoom: 1 });
+  window.app.resetWindow();
 }
 
 // ---------- files ----------

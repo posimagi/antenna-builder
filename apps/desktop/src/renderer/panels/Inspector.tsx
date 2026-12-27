@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  bareUnit, type Block, blockNames, cableAt, canConnect, canMatch, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, format, isDriven, isLoop, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
+  bareUnit, type Block, blockNames, cableAt, canConnect, canMatch, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, format, isDriven, isLoop, isPost, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
   propText, setByOf, shownTerminals, SPECS, swapSides, type Terminal, terminalsOf, tiesOf, toInput, turnsFor, updateBlock, wireInputs, wireSetBy,
 } from "@app/core";
 import { bandOf, CABLES, cableOf, designMHz, frequencyIn, groundOf, middleOf, sectionsOf } from "@app/parts";
@@ -98,7 +98,7 @@ function Computed({ label, value, from }: { label: string; value: string; from: 
 }
 
 /** Places with a name on something that carries other parts. */
-const placesOn = (host: Block): string[] => (host.type === "mast" || host.type === "anchor" ? ["top", "base"] : host.type === "feedline" ? [] : host.type === "boom" ? ["start", "center", "end"]
+const placesOn = (host: Block): string[] => (isPost(host.type) ? ["top", "base"] : host.type === "feedline" ? [] : host.type === "boom" ? ["start", "center", "end"]
   : [endIds(host)[0], "center", ...(host.via ?? []).map((_, i) => `bend ${i + 1}`), endIds(host)[1]]);
 /** The usual ones for a setting of a part itself. A third of the way is where an off-center-fed dipole has its feedpoint. */
 const placesFor = (b: Block): string[] => (b.type === "boom" ? ["start", "center", "end"] : b.type === "wire" ? ["center", "33%"] : isUpright(b) ? ["base", "center", "33%"] : ["center", "33%", "end1", "end2"]);
@@ -158,7 +158,7 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
   const host = project.blocks.find((x) => x.id === m?.on), ground = m?.on === "ground", loop = which === "to" && isLoop(b), wire = b.type === "wire";
   const pick = (on: string) => edit((p) => {
     if (!on) return putMount(p, b.id, which, undefined, wire && which === "to" ? { setBy: undefined } : {});
-    const to = p.blocks.find((x) => x.id === on), at = !to ? undefined : on === b.id ? "near" : to.type === "mast" || to.type === "anchor" ? "top" : to.type === "feedline" ? "0.3 m" : to.type === "boom" ? "center" : endIds(to)[0];
+    const to = p.blocks.find((x) => x.id === on), at = !to ? undefined : on === b.id ? "near" : isPost(to.type) ? "top" : to.type === "feedline" ? "0.3 m" : to.type === "boom" ? "center" : endIds(to)[0];
     // A wire tied to a conductor, or radials on a metal mast, are usually meant to be connected to it. A loop is fed at its start or closed there.
     const bonded = on === b.id ? b.fed === true : !!to && conducts(to) && (wire || b.type === "radials" || b.type === "counterpoise") && to.type !== "boom";
     return putMount(p, b.id, which, { on, ...(at ? { at } : {}), ...(bonded ? { bonded } : {}) }, wire && which === "to" ? { setBy: "supports" } : {});
@@ -186,7 +186,7 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
 /** Corners of a wire, each at a support or on another conductor. */
 function Bends({ b }: { b: Block }) {
   const add = () => edit((p) => {
-    const used = new Set(tiesOf(b).map((t) => t.mount.on)), next = p.blocks.find((x) => (x.type === "mast" || x.type === "anchor") && !used.has(x.id));
+    const used = new Set(tiesOf(b).map((t) => t.mount.on)), next = p.blocks.find((x) => isPost(x.type) && !used.has(x.id));
     // Halfway along the last stretch, where it changes nothing until it is moved.
     const [y, z] = useApp.getState().compiled.rails[b.id]?.points.slice(-2) ?? [[0, 0, 5], [10, 0, 5]], middle = [0, 1, 2].map((i) => toInput((y[i] + z[i]) / 2, "length", units())) as [string, string, string];
     return updateBlock(p, b.id, { via: [...(b.via ?? []), next ? { on: next.id, at: "top" } : { on: "ground", offset: middle }] });

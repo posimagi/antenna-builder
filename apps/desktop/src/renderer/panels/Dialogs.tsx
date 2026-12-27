@@ -4,7 +4,7 @@ import { PARTS } from "@app/parts";
 import { MENUS, shown } from "../commands.ts";
 import { insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
-import { changeSettings, type Dialog, edit, exportText, openDialog, useApp } from "../store.ts";
+import { changeSettings, type Dialog, edit, exportText, openDialog, resetInterface, useApp } from "../store.ts";
 import { showEngines } from "./Engines.tsx";
 import { NumberInput } from "./Header.tsx";
 import { APP_NAME, REPOSITORY } from "../../shared/name.ts";
@@ -123,6 +123,9 @@ function Keys() {
   return <Shell title="Keyboard">{<table className="keys"><tbody>{list.map(([k, d]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{d}</td></tr>)}</tbody></table>}</Shell>;
 }
 
+const Reset = () => <Shell title="Reset all elements to default sizes?">
+  <div className="actions"><button className="primary" autoFocus onClick={() => void resetInterface()}>Reset</button><button onClick={() => openDialog(null)}>Cancel</button></div></Shell>;
+
 /** Goes on top of any other dialog. */
 function Leave({ answer }: { answer: (a: "save" | "leave" | "stay") => void }) {
   const name = useApp((s) => s.project.name);
@@ -137,6 +140,6 @@ export function Dialogs() {
   return <><Opened d={d} />{question && <Leave answer={question} />}</>;
 }
 function Opened({ d }: { d: Dialog }) {
-  return d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "report" ? <ReportIssue /> : d === "detail" ? <DetailSettings /> : d === "about" || d === "updates" ? <About checking={d === "updates"} />
+  return d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "report" ? <ReportIssue /> : d === "detail" ? <DetailSettings /> : d === "reset" ? <Reset /> : d === "about" || d === "updates" ? <About checking={d === "updates"} />
     : d === "disclaimer" ? <Legal key={d} title="Disclaimer of warranty and limitation of liability"><Disclaimer /></Legal> : d === "license" ? <Legal key={d} title="GNU General Public License, version 3"><pre>{license}</pre></Legal> : null;
 }

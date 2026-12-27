@@ -107,6 +107,25 @@ export function format(value: number, kind: Kind, system: UnitSystem = "metric")
   }
 }
 
+/**
+ * One way to write a whole column of lengths: the unit that suits the largest, and as many decimals as it takes to tell them apart. The unit
+ * goes above the column, except for feet and inches, which are marked on every value.
+ */
+export function lengthScale(values: number[], system: UnitSystem = "metric"): { unit: string; show: (v: number) => string } {
+  const all = [0, ...values.filter(Number.isFinite)].sort((a, b) => a - b), most = Math.max(-all[0], all[all.length - 1]), same = most * 1e-7;
+  const gap = all.reduce((least, v, i) => (i && v - all[i - 1] > same ? Math.min(least, v - all[i - 1]) : least), Infinity);
+  const own = values.filter(Number.isFinite), range = own.length ? Math.max(...own) - Math.min(...own) : 0;
+  /** Decimals for three digits of the largest value, and for one of the smallest difference, up to `cap`. More only if all values would look the same otherwise. */
+  const decimals = (one: number, base: number, cap: number) => { const need = (d: number) => (d > same && d < Infinity ? Math.ceil(-Math.log10(d / one) - 1e-9) : 0); return Math.max(base, most > 0 ? 2 - Math.floor(Math.log10(most / one)) : 0, Math.min(cap, need(gap)), need(range)); };
+  const write = (v: number, body: (a: number) => string) => { const text = body(Math.abs(v)); return v < 0 && /[1-9]/.test(text) ? `\u2212${text}` : text; };
+  if (system === "feet") {
+    const small = most > 0 && most < FEET, digits = decimals(INCH, small ? 2 : 1, 4), part = 10 ** digits;
+    return { unit: "", show: (v) => write(v, (a) => { const n = Math.round((a / INCH) * part), feet = small ? 0 : Math.floor(n / (12 * part)); return `${small ? "" : `${feet}' `}${((n - feet * 12 * part) / part).toFixed(digits)}"`; }) };
+  }
+  const [unit, one, base, cap] = most > 0 && most < 0.02 ? ["mm", 1e-3, 2, 4] as const : most > 0 && most < 0.5 ? ["cm", 1e-2, 1, 3] as const : ["m", 1, 2, 4] as const, digits = decimals(one, base, cap);
+  return { unit, show: (v) => write(v, (a) => (a / one).toFixed(digits)) };
+}
+
 /** A value for storing in a field: short, exact enough, and typed back in without change. */
 export function toInput(value: number, kind: Kind, system: UnitSystem = "metric"): string {
   if (kind === "length") {
