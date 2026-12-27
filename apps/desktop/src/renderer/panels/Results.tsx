@@ -125,7 +125,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
           <table className="angles" aria-label={`Gain toward ${f.bearing}°, by angle above the horizon`}>
             <thead><tr><th>Angle</th>{[5, 10, 20, 30, 60].map((a) => <th key={a}>{a}°</th>)}</tr></thead>
             <tbody><tr><td>dBi</td>{[5, 10, 20, 30, 60].map((a) => <td key={a}>{db(gainAt(focus.pattern, a, f.bearing))}</td>)}</tr>
-              {old && <tr><td>Change</td>{[5, 10, 20, 30, 60].map((a) => { const d = gainAt(focus.pattern, a, f.bearing) - gainAt(old.pattern, a, f.bearing); return <td key={a}>{d >= 0 ? "+" : "−"}{Math.abs(d).toFixed(1)}</td>; })}</tr>}</tbody></table>
+              {old && <tr><td>Difference</td>{[5, 10, 20, 30, 60].map((a) => { const d = gainAt(focus.pattern, a, f.bearing) - gainAt(old.pattern, a, f.bearing); return <td key={a}>{d >= 0 ? "+" : "−"}{Math.abs(d).toFixed(1)}</td>; })}</tr>}</tbody></table>
         </>}
         {tab === "bands" && <AllBands />}
         {tab === "power" && <>

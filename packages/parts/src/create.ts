@@ -1,7 +1,7 @@
 // Adding a part the way a person would: it lands somewhere sensible, at a workable size, connected to the obvious thing.
 
 import {
-  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, dist, evaluate, FormulaError, frontOf, isLoop, isPost, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, onlyRadials, plugOf, pointAt,
+  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, dist, evaluate, fedEnd, FEET, FormulaError, frontOf, INCH, isLoop, isPost, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, onlyRadials, plugOf, pointAt,
   type Project, propText, removeBlock, setByOf, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock, usualCoax, type Vec3,
 } from "@app/core";
 import { bandOf, designMHz, groundOf, middleOf } from "./catalog.ts";
@@ -58,7 +58,7 @@ function onSupport(p: Project, upright = false): Mount[] {
 /** Places on the ground: in the middle if nothing stands there, and then north of everything that does. Verticals are far enough apart for their radials. */
 function onGround(p: Project, c: ReturnType<typeof compile>, lam: number, units?: UnitSystem): Mount[] {
   const there = p.blocks.filter((b) => (isPost(b.type) || (b.type === "element" && isUpright(b))) && c.places[b.id]).map((b) => c.places[b.id][0]);
-  const at = (north: number, west = 0): Mount => ({ on: "ground", offset: [toInput(north, "length", units), toInput(west, "length", units), toInput(0, "length", units)] });
+  const at = (north: number, west = 0): Mount => ({ on: "ground", offset: [size(north, units), size(west, units), size(0, units)] });
   const far = Math.max(...there), near = Math.min(...there);
   return there.length ? [at(far + lam / 2), at(near - lam / 2), at(far, lam / 2), at(far, -lam / 2)] : [{ on: "ground" }, at(lam / 2)];
 }
@@ -88,18 +88,49 @@ function freeSpot(p: Project, boom: Block, length: number, along: Record<string,
 }
 
 /**
+ * A size the way a person would write it down: to 5 cm, 5 mm, or 1 mm, or to 1", 1/4", or 0.05", and to three digits if it is smaller than that.
+ * `whole` is what it is a part of, such as the length of the boom for a place on it.
+ */
+function size(m: number, units?: UnitSystem, whole = m): string {
+  const one = units === "feet" ? INCH : 1, n = Math.abs(whole) / one, fine = n > 0 ? 10 ** (Math.floor(Math.log10(n)) - 2) : 1;
+  const step = units === "feet" ? (n > 80 ? 1 : n > 8 ? 0.25 : n > 2 ? 0.05 : fine) : n > 2 ? 0.05 : n > 0.2 ? 0.005 : n > 0.05 ? 0.001 : fine;
+  return toInput(Math.round(m / one / step) * step * one, "length", units);
+}
+/** Sizes that are usual in inches, for the ones in millimeters. */
+const IN_INCHES: Record<string, string> = { "50 mm": '2"', "25 mm": '1"', "10 mm": '3/8"', "6 mm": '1/4"', "3 mm": '1/8"' };
+
+/**
  * The length at which a dipole is resonant in free space. Half a wave has about 42.5 ohms of reactance, and how much shorter it must be to lose
  * that depends on its thickness: 48.7% of a wavelength for a 20 m wire dipole, and 48% for one of 25 mm tubing.
  */
 export const resonantLength = (lam: number, diameter: number) => lam * (0.5 - 42.5 / (Math.PI * 120 * (Math.log(lam / diameter) - 1)));
 
+/** The band of a project that a conductor is cut for, going by its length. None if that fits no band, or more than one. */
+function cutFor(p: Project, b: Block, length: number): string | undefined {
+  if (!(length > 0) || p.blocks.some((x) => x.type === "load" && x.mount?.on === b.id)) return undefined; // with coils or traps, the length says little
+  const split = b.fed === true && !fedEnd(b, p) && !isMatched(b, p); // at an end, or through a gamma match, it may be a quarter or a half wave
+  const shares = isLoop(b) ? [1.02] : split || (b.type === "element" && !isUpright(b)) ? [0.48] : b.type === "element" && !isMatched(b, p) ? [0.24] : [0.24, 0.48];
+  const fits = shares.flatMap((k) => p.bands.map((id) => ({ id, off: Math.abs(Math.log((length * middleOf(bandOf(id))) / LIGHT / k)) })).filter((x) => x.off < 0.2).sort((x, y) => x.off - y.off).slice(0, 1));
+  return fits.length === 1 ? fits[0].id : undefined;
+}
+/**
+ * The band to trim or match a part for: the selected one, unless the antenna has conductors for several bands, like a fan dipole. Then it is the one
+ * that this part's conductor is cut for. For any other, a search would ruin it.
+ */
+export function bandFor(p: Project, id: string, values: Record<string, number>, selected: string): string {
+  const part = p.blocks.find((b) => b.id === id), b = part?.type === "gamma" || part?.type === "load" ? p.blocks.find((x) => x.id === part.mount?.on) : part;
+  // Without a length, it isn't in the model: not mounted, for example.
+  const fed = p.blocks.filter((x) => values[`${x.id}.length`] > 0 && ((x.type === "element" && isDriven(x, p)) || (x.type === "wire" && p.wires.some((w) => w.some((t) => t.startsWith(`${x.id}.`))))));
+  const own = (x: Block) => cutFor(p, x, values[`${x.id}.length`]), mine = b && fed.includes(b) ? own(b) : undefined;
+  return mine && fed.some((x) => own(x) !== mine) ? mine : selected;
+}
+
 export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project: Project; id: string } {
   const lam = LIGHT / designMHz(p);
-  /** A share of a wavelength, rounded the way a person would write it down. */
-  const round = (v: number) => { const step = v > 2 ? 0.05 : v > 0.2 ? 0.005 : v > 0.05 ? 0.001 : 10 ** (Math.floor(Math.log10(v)) - 2); return Math.round(v / step) * step; };
-  const L = (k: number) => toInput(round(lam * k), "length", o.units);
+  /** A share of a wavelength. */
+  const L = (k: number) => size(lam * k, o.units), feet = o.units === "feet";
   /** A usual thickness, or a thinner one where that would be thick for the wavelength. */
-  const thick = (usual: string) => (lam < 1 ? toInput(round(lam / 150), "length", o.units) : usual);
+  const thick = (usual: string) => (lam < 1 ? L(1 / 150) : (feet && IN_INCHES[usual]) || usual);
   const c = compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
   const target: Mount | undefined = o.target && { on: o.target.on, at: o.target.at };
   const targetBlock = p.blocks.find((b) => b.id === o.target?.on);
@@ -109,7 +140,7 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
 
   switch (part) {
     case "mast": case "tree": case "building": case "anchor": {
-      return put({ type: part, height: toInput(part === "mast" || part === "tree" ? 10 : 6, "length", o.units), mount: onGround(p, c, lam, o.units)[0] });
+      return put({ type: part, height: part === "mast" || part === "tree" ? (feet ? "33 ft" : "10 m") : feet ? "20 ft" : "6 m", mount: onGround(p, c, lam, o.units)[0] });
     }
     case "boom": {
       const free = supports(p).find((b) => !p.blocks.some((x) => x.mount?.on === b.id));
@@ -121,14 +152,14 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       let mount = target, spot = 0;
       if (!mount && boom) {
         spot = freeSpot(p, boom, c.values[`${boom.id}.length`], c.along);
-        const length = c.values[`${boom.id}.length`], step = length > 1 ? 0.05 : length > 0.1 ? 0.005 : length / 200;
-        mount = { on: boom.id, at: spot >= length ? "end" : spot <= 0 ? "start" : toInput(Math.round(spot / step) * step, "length", o.units) };
+        const length = c.values[`${boom.id}.length`];
+        mount = { on: boom.id, at: spot >= length ? "end" : spot <= 0 ? "start" : size(spot, o.units, length) };
       }
       else if (mount && boom) spot = c.rails[boom.id] ? parseAt(mount.at, c.values[`${boom.id}.length`]) : 0;
       const driven = p.blocks.find((b) => b.type === "element" && b.fed === true && b.mount?.on === mount?.on);
       const lead = driven && c.values[`${driven.id}.length`];
       const diameter = thick(boom ? (small ? "6 mm" : "25 mm") : "#14");
-      const length = part === "driven" || !driven || !lead ? L(resonantLength(lam, evaluate(diameter, "length")) / lam) : toInput(lead * ((spot - (c.along[driven.id] ?? 0)) * (boom ? frontOf(p, boom.id, c.along, c.rails) : 1) < 0 ? 1.05 : 0.94), "length", o.units);
+      const length = part === "driven" || !driven || !lead ? L(resonantLength(lam, evaluate(diameter, "length")) / lam) : size(lead * ((spot - (c.along[driven.id] ?? 0)) * (boom ? frontOf(p, boom.id, c.along, c.rails) : 1) < 0 ? 1.05 : 0.94), o.units);
       const it: NewBlock = {
         type: "element", length, fed: part === "driven", orientation: "across", diameter,
         material: boom ? "aluminum" : "copper", ...(part === "driven" ? { id: p.blocks.some((b) => b.id === "driven") ? undefined : "driven" } : {}),
@@ -157,6 +188,7 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const high = base ? (c.places[base.id]?.[2] ?? 0) > Math.min(0.05, lam / 20) : false;
       const it: NewBlock = {
         type: "radials", count: high ? "4" : "16", length: L(0.24), placement: first ? propText(first, "placement") : high ? "raised" : "buried", ...(first?.droop ? { droop: first.droop } : {}), diameter: thick("#14"),
+        ...(feet && !high && !(first && propText(first, "placement") !== "buried") ? { depth: IN_INCHES["50 mm"] } : {}),
       };
       return wired(addClear(p, (base ? [{ on: base.id, at: "base" }] : [{ on: "ground" }, ...onGround(p, c, lam, o.units)]).map((mount) => ({ ...it, mount }))));
     }
@@ -196,7 +228,7 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const clear = (q: Project) => !compile(q, { ground: groundOf(q), designMHz: designMHz(q) }).issues.some((i) => i.code === "touching" && i.block === r.id), below = updateBlock(r.project, r.id, { side: "below" });
       return { project: takeOver(upright || !clear(below) ? r.project : below, r.id, host), id: r.id };
     }
-    case "hairpin": return wired(put({ type: "stub", length: L(0.03), spacing: thick("50 mm") === "50 mm" ? "50 mm" : L(0.02), diameter: thick("6 mm") }));
+    case "hairpin": return wired(put({ type: "stub", length: L(0.03), spacing: lam < 1 ? L(0.02) : thick("50 mm"), diameter: thick("6 mm") }));
     case "stub": return wired(put({ type: "stub", kind: "shorted", cable: usualCoax(p).cable, length: L(0.1) }));
     case "transformer": {
       const endFed = !p.blocks.some((b) => plugOf(b, p, "feedpoint"));
@@ -208,8 +240,8 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
     case "choke": {
       const line = targetBlock?.type === "feedline" ? targetBlock : p.blocks.find((b) => b.type === "feedline");
       const high = line && c.places[line.id]?.[2], long = Math.min(line ? c.values[`${line.id}.length`] ?? 0 : 0, high && high > 0.6 ? high : Infinity), there = p.blocks.filter((b) => b.mount?.on === line?.id).map((b) => c.along[b.id] ?? 0);
-      const at = there.some((x) => Math.abs(x - 0.3) < 0.1) ? +largestGap(there, long).toFixed(1) : 0.3;
-      return put({ type: "choke", impedance: "5 kohm", ...(line ? { mount: { on: line.id, at: target?.at ?? toInput(at, "length", o.units) } } : {}) });
+      const at = there.some((x) => Math.abs(x - 0.3) < 0.1) ? largestGap(there, long) : feet ? FEET : 0.3;
+      return put({ type: "choke", impedance: "5 kohm", ...(line ? { mount: { on: line.id, at: target?.at ?? size(at, o.units) } } : {}) });
     }
     case "radio": return wired(put({ type: "radio", power: "100 W", impedance: "50 ohm" }));
   }
@@ -264,7 +296,6 @@ export function duplicatePart(p: Project, id: string, units?: UnitSystem): { pro
   const { id: _, name, ...rest } = structuredClone(p.blocks.find((x) => x.id === id)!);
   const c = compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), lam = LIGHT / designMHz(p);
   const copy: NewBlock = { ...rest, ...(name ? { name: `${name.slice(0, 75)} copy` } : {}) };
-  const show = (m: number, step = 0.05) => toInput(Math.round(m / step) * step, "length", units);
   // Across the way it runs now. A wire between supports has no heading of its own.
   const mine = c.strands.filter((x) => x.block === id).flatMap((x) => x.pieces), a = mine[0]?.a, z = mine.at(-1)?.b;
   const heading = a && z && Math.hypot(z[0] - a[0], z[1] - a[1]) > 1e-6 ? toBearing([z[0] - a[0], z[1] - a[1], 0]) : c.values[`${id}.heading`] ?? 0;
@@ -283,10 +314,10 @@ export function duplicatePart(p: Project, id: string, units?: UnitSystem): { pro
   if (rest.type === "radials") { const { mount: _mount, ...loose } = copy; return addBlock(p, loose); }
   if (!rest.mount) return addBlock(p, copy);
   if (rest.mount.on === "ground") {
-    const [x, y] = c.places[id] ?? [0, 0], step = lam / (rest.type === "element" ? 4 : 2), up = rest.mount.offset?.[2] ?? "0 m";
+    const [x, y] = c.places[id] ?? [0, 0], step = lam / (rest.type === "element" ? 4 : 2), up = rest.mount.offset?.[2] ?? size(0, units);
     let north = x + step;
     while (p.blocks.some((b) => b.mount?.on === "ground" && c.places[b.id] && Math.hypot(c.places[b.id][0] - north, c.places[b.id][1] - y) < 0.1)) north += step;
-    return addBlock(p, { ...copy, mount: { ...rest.mount, offset: [show(north), toInput(y, "length", units), up] } });
+    return addBlock(p, { ...copy, mount: { ...rest.mount, offset: [size(north, units), toInput(y, "length", units), up] } });
   }
   if (!on) return addBlock(p, copy);
   if (rest.type === "element" && rest.fed === true && !isUpright(rest as Block) && on.type !== "boom") { // a fan: same height, another direction
@@ -294,7 +325,7 @@ export function duplicatePart(p: Project, id: string, units?: UnitSystem): { pro
     let turn = 0;
     try { turn = evaluate(String(rest.mount.turn ?? "0"), "angle"); } catch { /* a formula: start from zero */ }
     // The second conductors of two folded dipoles would meet under the mast, so the copy hangs lower.
-    const lower = rest.folded === true ? { at: show(Math.max(0.1, (c.along[id] ?? 0) - Math.max(0.5, 5 * (c.values[`${id}.foldSpacing`] ?? 0)))) } : {};
+    const lower = rest.folded === true ? { at: size(Math.max(0.1, (c.along[id] ?? 0) - Math.max(0.5, 5 * (c.values[`${id}.foldSpacing`] ?? 0))), units) } : {};
     return addBlock(p, { ...copy, mount: { ...rest.mount, ...lower, turn: toInput(turn + (there * Math.PI) / 6, "angle") } });
   }
   let at: number;
@@ -303,7 +334,7 @@ export function duplicatePart(p: Project, id: string, units?: UnitSystem): { pro
     const mirror = length - (c.along[id] ?? 0);
     at = taken.some((d) => Math.abs(d - mirror) < 0.03) ? largestGap(taken, length) : mirror;
   } else at = largestGap(taken, length);
-  return addBlock(p, { ...copy, mount: { ...rest.mount, at: show(at, length > 1 ? 0.05 : 0.005) } });
+  return addBlock(p, { ...copy, mount: { ...rest.mount, at: size(at, units, length) } });
 }
 
 const largestGap = (taken: number[], length: number) => {

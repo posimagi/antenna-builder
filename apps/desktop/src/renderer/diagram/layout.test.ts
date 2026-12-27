@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { areasOf, canConnect, compile, connect, emptyProject, format, parseProject, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
 import { addPart, design, DESIGNS, designMHz, groundOf, PARTS, removePart, STARTERS } from "@app/parts";
-import { along, curve, layout, PAIR, project as nearest, type Scene, sideways } from "./layout.ts";
+import { along, curve, layout, PAIR, project as nearest, type Scene, sideways, trace } from "./layout.ts";
 
 const scene = (p: Project, room = { w: 660, h: 660 }, readings?: Record<string, string[]>): Scene => layout(p, compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), { show: (v) => format(v, "length"), room, ...(readings ? { readings } : {}) });
 const everything = () => PARTS.reduce((p, part) => addPart(p, part.id).project, emptyProject());
@@ -42,16 +42,6 @@ function stack(n: number, how: "boom" | "yagi" | "mast", orientation: "across" |
   return parseProject(`format: 2\nname: Stack\nbands: [2m]\nparts:\n${[...parts, "coax: {type: feedline, length: 10 m}", "radio: {type: radio}"].map((x) => `  ${x}`).join("\n")}\nconnections:\n${[...lines, "coax.radio to radio.antenna"].map((x) => `  - ${x}`).join("\n")}\n`);
 }
 /** The points of a path made of straight lines and curves. */
-function points(d: string): { x: number; y: number }[] {
-  const out: { x: number; y: number }[] = [];
-  for (const [, way, rest] of d.matchAll(/([MLQC])([^MLQC]*)/g)) {
-    const n = rest.trim().split(/[ ,]+/).map(Number), q = [...(out.length ? [out[out.length - 1]] : []), ...Array.from({ length: n.length / 2 }, (_, i) => ({ x: n[2 * i], y: n[2 * i + 1] }))];
-    if (way === "M") { out.push(q[q.length - 1]); continue; }
-    for (let k = 1; k <= 20; k++) { let at = q; while (at.length > 1) at = at.slice(1).map((z, i) => ({ x: at[i].x + ((z.x - at[i].x) * k) / 20, y: at[i].y + ((z.y - at[i].y) * k) / 20 })); out.push(at[0]); }
-  }
-  return out;
-}
-
 describe("the shape of wires", () => {
   const made = (id: string, band: string) => design(DESIGNS.find((d) => d.id === id)!, [band]), wire = (s: Scene, id: string) => s.bars.find((b) => b.block === id)!;
   const tall = (pts: { y: number }[]) => Math.max(...pts.map((q) => q.y)) - Math.min(...pts.map((q) => q.y));
@@ -105,7 +95,7 @@ describe("antennas above each other", () => {
       for (const a of texts) for (const b of texts) if (a !== b) expect(clear(a, b, 0), `${a.title} and ${b.title}`).toBe(true);
       // No cable runs through the feedpoint of another antenna, and no two cables cross on their way down.
       for (const l of s.lines) if (l.look === "wire") {
-        const refs = p.wires[l.index], path = points(curve(l.a, l.b));
+        const refs = p.wires[l.index], path = trace(curve(l.a, l.b));
         for (const q of spots) if (!refs.some((r) => r.startsWith(`${q.block}.`))) for (const z of path) expect(z.x > q.left && z.x < q.left + q.w && z.y > q.top && z.y < q.top + q.h, `${refs.join(" to ")} runs through ${q.ref}`).toBe(false);
         for (const t of texts) for (const z of path) expect(z.x > t.left + 2 && z.x < t.left + t.w - 2 && z.y > t.top + 2 && z.y < t.top + t.h - 2, `${refs.join(" to ")} covers ${t.title}`).toBe(false);
       }
@@ -171,6 +161,24 @@ describe("block diagram", () => {
         else { expect(q.y, q.ref).toBeCloseTo(box.y + box.h / 2, 3); expect(q.x, q.ref).toBeCloseTo(q.dx < 0 ? box.x : box.x + box.w, 3); }
       }
       for (const l of s.lines) if (l.look !== "wire" && !l.a.dy && !l.b.dy) expect(l.a.y).toBeCloseTo(l.b.y, 3); // level between two boxes
+    }
+  });
+  it("keeps names off the lines of every design, as they are drawn", () => {
+    for (const d of DESIGNS) for (const bands of [["20m"], ["40m", "20m"], ["40m", "20m", "15m"], ["80m", "40m", "20m", "10m"]]) for (const [w, h] of [[420, 640], [660, 660], [690, 740], [900, 560]]) {
+      const s = scene(design(d, bands), { w, h }), paths = s.lines.map((l) => trace(curve(l.a, l.b)));
+      for (const b of s.bars) if (b.title) {
+        const long = Math.max(b.title.length * 6.4, b.sub.length * 5.5), left = b.anchor === "start" ? b.label.x : b.anchor === "end" ? b.label.x - long : b.label.x - long / 2;
+        for (const path of paths) for (const z of path) expect(z.x > left - 5 && z.x < left + long + 5 && z.y > b.label.y - 11 && z.y < b.label.y + 19, `${d.id} for ${bands.join(", ")}, ${w} by ${h}: a line runs over “${b.title}”`).toBe(false);
+      }
+    }
+  });
+  it("keeps all of a fan dipole above the soil, however many bands it has", () => {
+    const bands = ["160m", "80m", "40m", "20m", "15m", "10m", "6m"];
+    for (let n = 1; n <= bands.length; n++) for (const [w, h] of [[420, 480], [660, 660], [900, 820]]) {
+      const p = design(DESIGNS.find((d) => d.id === "fan")!, bands.slice(0, n)), s = scene(p, { w, h }), fed = s.plugs.filter((q) => p.blocks.find((b) => b.id === q.block)!.type === "element");
+      sound(p, s); expect(fed).toHaveLength(n);
+      for (const q of fed) expect(q.top + q.h, `${q.block} of ${n}, ${w} by ${h}`).toBeLessThan(s.ground);
+      for (const b of s.bars) for (const z of b.pts) expect(z.y, b.block).toBeLessThanOrEqual(s.ground + 1);
     }
   });
   it("keeps the terminal of radials inside the drawing, whatever they are on", () => {
@@ -406,17 +414,7 @@ connections: [radio.antenna.pin to driven.arm1, radio.antenna.shield to driven.a
   const at = (s: Scene, id: string) => s.boxes.find((b) => b.block === id)!;
   const apart = (s: Scene) => { const all = s.boxes.filter((b) => !b.chip); for (const x of all) for (const y of all) if (x !== y) expect(x.x + x.w <= y.x || y.x + y.w <= x.x || x.y + x.h <= y.y || y.y + y.h <= x.y, `${x.block} and ${y.block}`).toBe(true); };
   /** Points along a line as it is drawn. */
-  const points = (d: string) => {
-    const out: { x: number; y: number }[] = [];
-    let now = { x: 0, y: 0 };
-    for (const [, cmd, rest] of d.matchAll(/([MLQC])([^MLQC]*)/g)) {
-      const n = rest.trim().split(/[ ,]+/).map(Number), q = [now, ...Array.from({ length: n.length / 2 }, (_, i) => ({ x: n[2 * i], y: n[2 * i + 1] }))];
-      if (cmd !== "M") for (let t = 0; t <= 1; t += 0.05) { let k = q; while (k.length > 1) k = k.slice(1).map((z, i) => ({ x: k[i].x + (z.x - k[i].x) * t, y: k[i].y + (z.y - k[i].y) * t })); out.push(k[0]); }
-      now = q.at(-1)!;
-    }
-    return out;
-  };
-  const clear = (s: Scene, ids: string[]) => { for (const l of s.lines) for (const q of points(curve(l.a, l.b))) for (const id of ids) { const b = at(s, id); expect(q.x < b.x + 2 || q.x > b.x + b.w - 2 || q.y < b.y + 2 || q.y > b.y + b.h - 2, `line ${l.index} doesn't cross ${id}`).toBe(true); } };
+  const clear = (s: Scene, ids: string[]) => { for (const l of s.lines) for (const q of trace(curve(l.a, l.b))) for (const id of ids) { const b = at(s, id); expect(q.x < b.x + 2 || q.x > b.x + b.w - 2 || q.y < b.y + 2 || q.y > b.y + b.h - 2, `line ${l.index} doesn't cross ${id}`).toBe(true); } };
 
   it("stacks two lines that meet sideways, and runs the lower one's cable around the upper one", () => {
     const p = station("two: {type: feedline, length: 9 m}\none: {type: feedline, length: 5 m}\ntuner: {type: tuner, place: remote}\ncoax: {type: feedline}", [...fed("one", "a"), ...fed("two", "b"), "one.radio to tuner.antenna", "two.radio to tuner.antenna", "coax.antenna to tuner.radio", "coax.radio to radio.antenna"]);

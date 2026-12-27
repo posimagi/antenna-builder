@@ -1,14 +1,14 @@
 // Runs NEC-2 from the development package, so this works everywhere, on GitHub too. The numbers to compare with are NEC-5's, from
-// research/results/nec2-app-2026-12-26.txt.
+// research/results/nec2-app-2026-12-27.txt.
 
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { compile, connect, liftRadialsFix, mesh, removeLine, parseProject, type Project, withDetail } from "@app/core";
+import { compile, connect, liftRadialsFix, mesh, removeLine, parseProject, type Project, updateBlock, withDetail } from "@app/core";
 import { Cancelled, EngineError, type FrequencyResult, gridFor, installNec2, isNec2, NEC2_FILES, NEC2_RULES, Nec2Engine, plan } from "@app/engines";
-import { bandOf, design, DESIGNS, designMHz, groundOf, middleOf, STARTERS } from "@app/parts";
+import { addPart, bandOf, design, DESIGNS, designMHz, groundOf, middleOf, STARTERS } from "@app/parts";
 import { combine, figures, Simulator, solveFeed, type Update } from "../src/index.ts";
 
 const files = join(dirname(fileURLToPath(import.meta.url)), "../../../node_modules/nec2c-wasm/prebuilts"), path = join(files, "nec2c.wasm");
@@ -46,6 +46,20 @@ describe("NEC-2", () => {
   ])("comes close to NEC-5 for the starter %s on %s", async (id, band, re, im, tol) => {
     const { z } = await solve(starter(id), band);
     expect(Math.hypot(z.re - re, z.im - im), `${z.re.toFixed(1)} ${z.im.toFixed(1)}j`).toBeLessThan(tol);
+  });
+
+  it("gets wires right that are longer than a wavelength and near the ground", async () => {
+    // nec2c 1.3.2 says 85 + j840 here. NEC-5's answer, from research/scripts/nec2_far.ts, is 82 - j60.
+    const p = updateBlock(design(DESIGNS.find((d) => d.id === "dipole")!, ["160m"]), "driven", { length: "230.6 m" }), { z } = await solve(p);
+    expect(Math.hypot(z.re - 82, z.im + 60), `${z.re.toFixed(1)} ${z.im.toFixed(1)}j`).toBeLessThan(6);
+  });
+
+  it("gets short segments where a long wire is fed at its end, with any number of wires there, but not for the arms of dipoles", () => {
+    // With a second wire beside it, an end-fed wire is 1.10 from NEC-5 in reflection without them, and 0.25 with them. A fan dipole is 0.036 from it without them, and 0.049 with them.
+    const made = (id: string, ...bands: string[]) => design(DESIGNS.find((d) => d.id === id)!, bands), long = made("efhw", "40m");
+    const more = (p: Project, band: string) => { const { c, ground, m } = prepare(p, band); return m.segments > mesh(c, ground, bandOf(band).to, "fine", { ...NEC2_RULES, ends: 1 }).segments; };
+    expect([more(long, "40m"), more(addPart(long, "wire").project, "40m")]).toEqual([true, true]);
+    expect(["40m", "20m", "15m"].map((band) => more(made("fan", "40m", "20m", "15m"), band))).toEqual([false, false, false]);
   });
 
   it("gives the gain and the power balance that theory asks for", async () => {
@@ -86,6 +100,18 @@ describe("NEC-2", () => {
     expect(codes(lying, "40m")).toContain("engine-lying"); expect(codes(starter("gamma-yagi"), "20m")).toEqual(["engine-rod"]); expect(codes(starter("yagi"), "20m")).toEqual([]);
     const made = (id: string, band: string) => codes(design(DESIGNS.find((d) => d.id === id)!, [band]), band);
     expect(made("gamma-yagi", "160m")).toEqual(["engine-rod"]); expect(made("ground-plane", "20m")).toEqual(["engine-thick"]); // rod and element are nearly as thick on 160 m
+  });
+
+  it("says how far off it can be where thin wire meets thick tubing", () => {
+    // Each of these is measured in research/scripts/nec2_joints.ts.
+    const says = (p: Project, band = p.bands[0]) => { const x = prepare(p, band); expect(x.c.issues.filter((i) => i.level === "error")).toEqual([]); return engine.review(x.c, x.m, x.ground, middleOf(bandOf(band))).map((i) => i.message).join(" "); };
+    const plane = { ...design(DESIGNS.find((d) => d.id === "ground-plane")!, ["40m"]), bands: ["40m", "20m"] };
+    expect(says(plane)).toContain("about 0.5 dB off"); expect(says(plane)).not.toContain("far off"); expect(says(plane, "20m")).toContain("SWR and gain can both be far off."); expect(says(plane, "20m")).not.toContain("0.5 dB");
+    const feed = "  coax: {type: feedline, cable: RG-213, length: 20 m}\n  radio: {type: radio}\nconnections:\n  - coax.radio to radio.antenna\n";
+    const yagi = (rest: string) => parseProject(`name: a\nbands: [20m]\nparts:\n  mast: {type: mast, on: ground, height: 15 m}\n  boom: {type: boom, on: mast at top, length: 5 m, metal: true, diameter: 60 mm}\n  driven: {type: element, on: boom at 2 m, orientation: across, length: 10.1 m, fed: center, diameter: 12 mm}\n  director: {type: element, on: "boom at 5 m, bonded", orientation: across, length: 9.6 m, diameter: 12 mm}\n${rest}${feed}  - coax.antenna.pin to driven.arm1\n  - coax.antenna.shield to driven.arm2\n`);
+    expect(says(yagi(""))).toBe(""); // no current flows from the middle of an element into the boom
+    const tower = (to: string) => parseProject(`name: b\nbands: [80m]\nparts:\n  tower: {type: element, name: Tower, orientation: vertical, on: ground, up: 0.1 m, length: 18 m, diameter: 250 mm}\n  radials: {type: radials, on: ground, up: 0.1 m, count: 8, length: 20 m, placement: raised, diameter: 2 mm}\n  post: {type: anchor point, on: ground, north: 0.8 m, height: 0.3 m}\n  shunt: {type: wire, from: tower at 0 m, via: [post at top], to: "${to}", diameter: 2 mm}\n${feed}  - radials.hub to tower.base\n  - coax.antenna.pin to shunt.near\n  - coax.antenna.shield to radials.hub\n`);
+    for (const to of ["tower at 9 m, bonded", "tower at top, bonded"]) expect(says(tower(to))).toContain("as at Wire and Tower. SWR and gain can both be far off.");
   });
 
   it("calculates right after a job was canceled, even if its answer was already on the way", async () => {
@@ -195,7 +221,7 @@ describe("installing NEC-2", () => {
     await expect(readdir(inside)).rejects.toThrow();
   });
   it("doesn't fetch what is already there", async () => {
-    const inside = join(dir, "there"), folder = join(inside, "nec2c-wasm-0.1.4"); await mkdir(folder, { recursive: true });
+    const inside = join(dir, "there"), folder = join(inside, "nec2c-wasm-0.1.1"); await mkdir(folder, { recursive: true });
     for (const { name } of NEC2_FILES) await cp(join(files, name), join(folder, name));
     expect(await installNec2(inside, () => { throw new Error("not needed"); })).toBe(join(folder, "nec2c.wasm"));
   });

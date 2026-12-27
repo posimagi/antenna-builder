@@ -129,6 +129,8 @@ const AROUND = { off: 46, step: 14 };
 const NAMES = 26;
 /** The same for a line that goes past a feedpoint. */
 const LANE = { off: 16, step: 24 };
+/** How far apart elements at the same place are drawn, and their names. */
+const FAN = { step: 42, name: 30 };
 /** Where something that hangs below a box starts: beside the cable that goes down from its middle. */
 const besides = (w: number) => w / 2 + 27;
 /** Two terminals of one connector: how far apart, how far when what they lead to is farther apart, and the connector around them. */
@@ -384,7 +386,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const fanned = (b: Block) => inner.filter((q) => isAcross(q) && q.mount?.on === b.mount?.on && Math.abs((c.along[q.id] ?? 0) - (c.along[b.id] ?? 0)) < 0.3)
     .sort((q, z) => c.rails[z.id].length - c.rails[q.id].length);
   const tops = inner.filter((b) => !["radials", "counterpoise"].includes(b.type)).flatMap((b) => c.rails[b.id].points.map((q) => q[2]));
-  const highest = Math.max(1e-6, ...tops), pad = booms.length ? 176 : (inner.some((b) => b.type === "building") ? ROOF + 58 : 74) + 30 * (Math.max(1, ...inner.filter(isAcross).map((b) => fanned(b).length)) - 1), least = booms.length ? 320 : 270, top = Math.max(0, ...floors.values()) > 1 ? HALF + 76 : pad;
+  const highest = Math.max(1e-6, ...tops), pad = booms.length ? 176 : (inner.some((b) => b.type === "building") ? ROOF + 58 : 74) + FAN.name * (Math.max(1, ...inner.filter(isAcross).map((b) => fanned(b).length)) - 1), least = booms.length ? 320 : 270, top = Math.max(0, ...floors.values()) > 1 ? HALF + 76 : pad;
   const isLoose = (b: Block) => (b.type === "choke" ? byId.get(b.mount?.on ?? "")?.type !== "feedline" : areas.get(b.id) === "antenna" && !placed(b) && !(SPECS[b.type].family === "feed" && c.places[b.id]));
   const loose = p.blocks.filter(isLoose), perRow = Math.max(1, Math.floor((width - 40) / 184)), wired = loose.some((b) => b.type === "stub" || terminalsOf(b, p).some((t) => isWired(p, t.ref))), looseRow = wired ? 78 : 64, trayHeight = loose.length ? 30 + Math.ceil(loose.length / perRow) * looseRow : 0;
   const rings = inner.filter((b) => b.type === "radials" && propText(b, "placement") !== "raised"), under = 48 + 32 * Math.max(0, ...rings.map((b) => rings.filter((q) => q.mount?.on === b.mount?.on && root(q).id === root(b).id).length - 1)); // one below the other, their names need room
@@ -403,7 +405,12 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       raise(b, z, half + (on.length ? 34 : 24), Math.max(half + 6, on.some((q) => isDriven(q, p)) ? 56 : 24) + (on.some(hasStub) ? 68 : 0));
       if (z > 0) rules.push({ low: 0, high: z, px: 110 });
     } else if (b.type === "element" && held?.type !== "boom") {
-      if (!isUpright(b)) { if (held) raise(b, z, 44, (isDriven(b, p) ? 48 : 16) + (hasStub(b) ? 74 : 0)); continue; }
+      if (!isUpright(b)) {
+        const all = fanned(b), k = Math.max(0, all.indexOf(b)), below = FAN.step * k + (isDriven(b, p) ? 48 : 16) + (hasStub(b) ? 74 : 0);
+        if (held) raise(b, z, 44 + FAN.name * Math.max(0, all.length - 1 - k), below);
+        if (k > 0 && z > 0) rules.push({ low: 0, high: z, px: below + 8 }); // all of a fan dipole is above the soil
+        continue;
+      }
       const [low, high] = [c.rails[b.id].points[0][2], c.rails[b.id].points.at(-1)![2]], fed = isDriven(b, p);
       if (high > low) rules.push({ low: Math.max(0, low), high, px: fed ? 76 : 34 });
       if (held && low > 0) rules.push({ low: 0, high: low, px: 44 });
@@ -490,9 +497,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
           const rod = p.blocks.some((q) => q.type === "gamma" && q.mount?.on === b.id); // it has its name on the right
           put({ block: b.id, kind: "metal", ...hollow, pts: [{ x: at.x, y: y(base[2]) - 8 }, { x: at.x, y: y(last[2]) }], steps: stepsOf(base, last, n), length: n, width: thick, title: name(b), sub: `${o.show(n)}${also}`, label: { x: at.x + (rod ? -16 : 16), y: (y(base[2]) + y(last[2])) / 2 }, anchor: rod ? "end" : "start", ...slide });
         } else {
-          const all = fanned(b), k = Math.max(0, all.indexOf(b)), mid = { x: at.x, y: at.y + 42 * k }, hang = { down: 26, up: -26 }[propText(b, "bend")] ?? 0;
+          const all = fanned(b), k = Math.max(0, all.indexOf(b)), mid = { x: at.x, y: at.y + FAN.step * k }, hang = { down: 26, up: -26 }[propText(b, "bend")] ?? 0;
           const drop = v(b, "droop"), half = Math.max(50, (170 * n) / c.rails[all[0]?.id ?? b.id].length), dx = half * Math.cos(drop), dy = Math.min(half * Math.sin(drop), Math.max(0, ground - mid.y - 12));
-          put({ block: b.id, kind: "metal", ...hollow, pts: [...(hang ? [{ x: mid.x - dx, y: mid.y + dy + hang }] : []), { x: mid.x - dx, y: mid.y + dy }, mid, { x: mid.x + dx, y: mid.y + dy }, ...(hang ? [{ x: mid.x + dx, y: mid.y + dy + hang }] : [])], length: n, width: two ? 16 : 8, title: name(b), sub: `${o.show(n)}${also}`, label: { x: at.x, y: at.y - 30 - 30 * (all.length - 1 - k) }, anchor: "middle", ...slide, ...(host ? { at: mid } : {}) });
+          put({ block: b.id, kind: "metal", ...hollow, pts: [...(hang ? [{ x: mid.x - dx, y: mid.y + dy + hang }] : []), { x: mid.x - dx, y: mid.y + dy }, mid, { x: mid.x + dx, y: mid.y + dy }, ...(hang ? [{ x: mid.x + dx, y: mid.y + dy + hang }] : [])], length: n, width: two ? 16 : 8, title: name(b), sub: `${o.show(n)}${also}`, label: { x: at.x, y: at.y - 30 - FAN.name * (all.length - 1 - k) }, anchor: "middle", ...slide, ...(host ? { at: mid } : {}) });
         }
         break;
       }
@@ -608,7 +615,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
           else {
             // The name is beside the connector, or below an arm that slopes down there. Where the lines of another element pass at that place, it is above the arm.
             const x = f.x + half * side, aside = host.at ? host.at.x - f.x : 0, blocked = !!host.on && byId.get(host.on)?.type === "mast" && Math.abs(aside) > half && Math.abs(aside) < half + 56, tree = !!host.on && byId.get(host.on)?.type === "tree", tip = (tree || side > 0) === a.x < z.x ? z : a, reach = Math.min(1, (half + (tree || blocked ? 84 : 48)) / Math.max(1, Math.abs(tip.x - f.x))), low = bars.some((q) => q !== host && q.on === host.on && !!q.at && !!host.at && q.at.y > host.at.y + 1);
-            const near = Math.min(1, (half + 14) / Math.max(1, Math.abs(tip.x - f.x))), ty = low ? ((tip.y - f.y) * reach > 6 ? f.y + (tip.y - f.y) * near - 9 : f.y + 21) : Math.max(f.y + 21, f.y + (tip.y - f.y) * reach + 13);
+            const near = Math.min(1, (half + 14) / Math.max(1, Math.abs(tip.x - f.x))), ty = low ? ((tip.y - f.y) * reach > 6 ? f.y + (tip.y - f.y) * near - 8 - Math.min(12, host.width) / 2 : f.y + 21) : Math.max(f.y + 21, f.y + (tip.y - f.y) * reach + 13);
             pin(t.ref, { x, y: f.y + 21, dx: 0, dy: 1 }, tree ? both(b, side > 0, x, ty) : blocked ? both(b, side * aside < 0, x, ty, side) : tag(x, ty)); // a trunk or a mast is in the way on one side
           }
         }
@@ -816,9 +823,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     return [{ index, a: u ? { ...q, via: u } : q, b: w ? { ...r, via: w } : r, look: "wire", metal: q.kind === "metal" || r.kind === "metal", ...over }];
   });
   // The name of a mast goes to its other side, farther away from it, or higher up, if something would cover it.
-  const routes = lines.filter((l) => l.look === "wire" || Math.min(l.a.y, l.b.y) < ground).map((l) => [l.a, ...(l.a.via ? [{ x: l.a.via.x, y: l.a.via.level ?? l.a.y }, l.a.via] : []), ...(l.b.via ? [l.b.via, { x: l.b.via.x, y: l.b.via.level ?? l.b.y }] : []), l.b]);
+  const routes = lines.filter((l) => l.look === "wire" || Math.min(l.a.y, l.b.y) < ground).map((l) => trace(curve(l.a, l.b)));
   type Room = ReturnType<typeof textOf>;
-  const covered = (t: Room) => routes.some((q) => q.slice(1).some((z, i) => Array.from({ length: 41 }, (_, k) => k / 40).some((f) => { const x = q[i].x + (z.x - q[i].x) * f, py = q[i].y + (z.y - q[i].y) * f; return x > t.left - 8 && x < t.left + t.w + 8 && py > t.top - 4 && py < t.top + t.h + 4; })));
+  const crosses = (t: Room, q: Pt[], x: number, y: number) => q.some((z) => z.x > t.left - x && z.x < t.left + t.w + x && z.y > t.top - y && z.y < t.top + t.h + y), covered = (t: Room) => routes.some((q) => crosses(t, q, 8, 4));
   const meets = (a: Room, b: Room) => a.left < b.left + b.w && b.left < a.left + a.w && a.top < b.top + b.h && b.top < a.top + a.h;
   const frame = (q: { x: number; y: number; w: number; h: number }): Room => ({ left: q.x, top: q.y, w: q.w, h: q.h }), written = (x: number, y: number, w: number, anchor: Bar["anchor"]): Room => ({ left: anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2, top: y - 9, w, h: 12 });
   const firm = [...boxes.map(frame), ...plugs.map((q) => ({ left: q.left, top: q.top, w: q.w, h: q.h })), ...pins.flatMap(({ tag }) => (tag ? [written(tag.x, tag.y, tag.text.length * 5.6, tag.anchor)] : []))];
@@ -841,7 +848,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     ...boxes.filter((q) => q.aside).map((q) => ({ left: q.x + q.w + 6, top: q.y + 6, w: 96, h: 14 }))]; // what a coil reads
   const hits = (b: Bar, at = b.label, anchor = b.anchor) => {
     const { left, top, w, h } = textOf(b, at, anchor), t = { left: left + 3, top: top + 3, w: w - 6, h: h - 6 };
-    return (left < 4 || left + w > width - 4 || top < 4 ? 3 : 0) + solid.filter((z) => meets(t, z)).length + routes.filter((q) => passes(t, q)).length
+    return (left < 4 || left + w > width - 4 || top < 4 ? 3 : 0) + solid.filter((z) => meets(t, z)).length + routes.filter((q) => crosses(t, q, 0, 0)).length
       + bars.filter((z) => z !== b && ((z.title && meets(t, textOf(z))) || [z.drawn ?? z.pts, ...(z.limbs ?? [])].some((q) => passes(t, q)))).length;
   };
   const elsewhere = (b: Bar): Pick<Bar, "label" | "anchor">[] => {
@@ -890,6 +897,18 @@ export function tapered(b: Pick<Bar, "pts" | "width" | "near">, less = 0): strin
     const w = wide(i + 1), d = Math.hypot(z.x - q.x, z.y - q.y) || 1, u = { x: -(z.y - q.y) / d, y: (z.x - q.x) / d };
     return `${dot}M${q.x + u.x * r} ${q.y + u.y * r}L${z.x + u.x * w} ${z.y + u.y * w}L${z.x - u.x * w} ${z.y - u.y * w}L${q.x - u.x * r} ${q.y - u.y * r}Z`;
   }).join("");
+}
+
+/** Points along a line as it is drawn, close enough together to tell what it runs across. */
+export function trace(d: string): Pt[] {
+  const out: Pt[] = [];
+  for (const [, way, rest] of d.matchAll(/([MLQC])([^MLQC]*)/g)) {
+    const n = rest.trim().split(/[ ,]+/).map(Number), q = [...out.slice(-1), ...Array.from({ length: n.length / 2 }, (_, i) => ({ x: n[2 * i], y: n[2 * i + 1] }))];
+    const steps = way === "M" ? 0 : Math.max(1, Math.ceil(q.slice(1).reduce((s, z, i) => s + Math.hypot(z.x - q[i].x, z.y - q[i].y), 0) / 8));
+    if (!steps) out.push(q[q.length - 1]);
+    for (let k = 1; k <= steps; k++) { let at = q; while (at.length > 1) at = at.slice(1).map((z, i) => ({ x: at[i].x + ((z.x - at[i].x) * k) / steps, y: at[i].y + ((z.y - at[i].y) * k) / steps })); out.push(at[0]); }
+  }
+  return out;
 }
 
 /** A smooth line that leaves each terminal the way it faces, and goes around a box if it must. */

@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  type Block, blockNames, cableAt, canConnect, canMatch, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, format, isDriven, isLoop, isPost, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
+  type Block, blockNames, cableAt, canConnect, canMatch, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, format, INCH, isDriven, isLoop, isPost, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
   propText, setByOf, shownTerminals, SPECS, swapSides, type Terminal, terminalsOf, tiesOf, toInput, turnsFor, updateBlock, wireInputs, wireSetBy, withUnit,
 } from "@app/core";
-import { bandOf, CABLES, cableOf, designMHz, freeEnd, frequencyIn, groundOf, middleOf, sectionsOf } from "@app/parts";
+import { bandFor, bandOf, CABLES, cableOf, designMHz, freeEnd, frequencyIn, groundOf, middleOf, sectionsOf } from "@app/parts";
 import { mhz } from "../charts/scale.ts";
 import { shown } from "../commands.ts";
 import { deleteSelection, duplicateSelection, niceStep, swrText } from "../diagram/Diagram.tsx";
 import { match, trim } from "../solver.ts";
-import { beginGesture, edit, endGesture, setFocus, units, useApp } from "../store.ts";
+import { beginGesture, edit, endGesture, setBand, setFocus, units, useApp } from "../store.ts";
 
 /** What is wrong with a project after a change to one field, if that field is to blame. */
 function complaint(p: Project, block: string, ...props: string[]): string | null {
@@ -119,9 +119,11 @@ function Prop({ b, s }: { b: Block; s: PropSpec }) {
     return <Computed label={s.label} value={format(v ?? NaN, s.kind as Kind, units())} from="Computed from the other values" />;
   }
   if (s.key === "inductance" && coilBySize(b)) return <Computed label={s.label} value={v === undefined ? "–" : format(v, "inductance")} from="Computed from the turns and the size, for one layer." />;
+  // What it is unless someone changes it, in the units of the person who reads it.
+  const usual = b[s.key] === undefined && s.kind === "length" && v !== undefined && units() === "feet" && /^[\d.]+ (mm|cm|m)$/.test(propText(b, s.key)) ? toInput(v, "length", "feet") : propText(b, s.key);
   const step = s.whole ? 1 : s.kind === "length" && v ? niceStep(v, units()) : s.kind === "angle" ? Math.PI / 180 : undefined;
   const place = s.kind === "place";
-  return <Field label={s.label} kind={s.kind as Kind | "place" | "text"} value={propText(b, s.key) || (place && s.key === "feed" ? (b.type === "element" && b.orientation === "upright" ? "base" : "center") : "")} help={s.help} empty={s.empty} computed={v} step={step}
+  return <Field label={s.label} kind={s.kind as Kind | "place" | "text"} value={usual || (place && s.key === "feed" ? (b.type === "element" && b.orientation === "upright" ? "base" : "center") : "")} help={s.help} empty={s.empty} computed={v} step={step}
     places={place ? placesFor(b) : undefined} put={(p, t) => updateBlock(p, b.id, { [s.key]: t || undefined })} check={(p) => complaint(p, b.id, s.key)} />;
 }
 
@@ -133,10 +135,12 @@ function freeze(p: Project, b: Block, setBy: string, values: Record<string, numb
   return updateBlock(p, b.id, patch);
 }
 
+/** A length in inches, to a quarter of one, or an eighth or a sixteenth if it is short. */
+const inInches = (v: number) => { const n = v / INCH, parts = n > 1 ? 4 : n > 0.3 ? 8 : 16; return toInput((Math.max(1, Math.round(n * parts)) / parts) * INCH, "length", "feet"); };
 /** The same coil, given by its inductance or by a size that someone could wind. */
 function rewind(p: Project, b: Block, setBy: string, l = 1e-6): Project {
   if (setBy !== "size") return updateBlock(p, b.id, { setBy: undefined, inductance: toInput(+l.toPrecision(3), "inductance") });
-  const c = coilFor(l), show = (v: number) => (units() === "feet" ? toInput(v, "length", "feet") : `${+(v * 1000).toPrecision(3)} mm`), coilDiameter = show(c.diameter), coilLength = show(+c.length.toPrecision(2)), size = { diameter: evaluate(coilDiameter, "length"), length: evaluate(coilLength, "length"), wire: c.wire };
+  const c = coilFor(l), show = (v: number) => (units() === "feet" ? inInches(v) : `${+(v * 1000).toPrecision(3)} mm`), coilDiameter = show(c.diameter), coilLength = show(+c.length.toPrecision(2)), size = { diameter: evaluate(coilDiameter, "length"), length: evaluate(coilLength, "length"), wire: c.wire };
   return updateBlock(p, b.id, { setBy, turns: String(+turnsFor(l, size).toPrecision(3)), coilDiameter, coilLength, coilWire: c.gauge });
 }
 
@@ -155,7 +159,7 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
   const host = project.blocks.find((x) => x.id === m?.on), ground = m?.on === "ground", loop = which === "to" && isLoop(b), wire = b.type === "wire";
   const pick = (on: string) => edit((p) => {
     if (!on) return wire && which === "to" ? freeEnd(p, b.id, units()) : putMount(p, b.id, which, undefined);
-    const to = p.blocks.find((x) => x.id === on), at = !to ? undefined : on === b.id ? "near" : isPost(to.type) ? "top" : to.type === "feedline" ? "0.3 m" : to.type === "boom" ? "center" : endIds(to)[0];
+    const to = p.blocks.find((x) => x.id === on), at = !to ? undefined : on === b.id ? "near" : isPost(to.type) ? "top" : to.type === "feedline" ? (units() === "feet" ? "1 ft" : "0.3 m") : to.type === "boom" ? "center" : endIds(to)[0];
     // A wire tied to a conductor, or radials on a metal mast, are usually meant to be connected to it. A loop is fed at its start or closed there.
     const bonded = on === b.id ? b.fed === true : !!to && conducts(to) && (wire || b.type === "radials" || b.type === "counterpoise") && to.type !== "boom";
     return putMount(p, b.id, which, { on, ...(at ? { at } : {}), ...(bonded ? { bonded } : {}) }, wire && which === "to" ? { setBy: "supports" } : {});
@@ -241,15 +245,27 @@ function Connections({ b }: { b: Block }) {
   );
 }
 
-/** Which frequency to trim or match for. It is the marked frequency of the results, so the numbers shown always belong to it. */
-function Target({ f, word, onBad }: { f: number; word: string; onBad: (bad: boolean) => void }) {
-  const band = bandOf(useApp((s) => s.band)), region = useApp((s) => s.settings.region), [draft, setDraft] = useState<string | null>(null), [wrong, setWrong] = useState(false), id = useId();
+/**
+ * Which frequency to trim or match a part for: the marked one of the results. For one of several dipoles on other bands than the one shown, it is the
+ * middle of its own band, and that band is selected as soon as it is used. So the numbers shown always belong to it.
+ */
+function useTarget(b: Block) {
+  const [typed, setTyped] = useState<string | null>(null); // the band of a typed frequency, for as long as it is selected
+  const band = useApp((s) => (typed === s.band ? s.band : bandFor(s.project, b.id, s.compiled.values, s.band)));
+  const f = useApp((s) => (s.band === band ? s.focus : undefined) ?? middleOf(bandOf(band)));
+  const go = (to: string, at: number) => { setTyped(to); setBand(to); if (Math.abs(at - (useApp.getState().focus ?? middleOf(bandOf(to)))) > 1e-6) setFocus(at); };
+  return { band, f, go };
+}
+
+/** The frequency as a field, and buttons for the middle of the band and of its sections. */
+function Target({ at: { band: own, f, go }, word, onBad }: { at: ReturnType<typeof useTarget>; word: string; onBad: (bad: boolean) => void }) {
+  const band = bandOf(own), bands = useApp((s) => s.project.bands), region = useApp((s) => s.settings.region), [draft, setDraft] = useState<string | null>(null), [wrong, setWrong] = useState(false), id = useId();
   const mark = (bad: boolean) => { setWrong(bad); onBad(bad); };
-  const pick = (to: number) => { setDraft(null); mark(false); if (Math.abs(to - f) > 1e-6) setFocus(to); };
+  const pick = (to: string, at: number) => { setDraft(null); mark(false); go(to, at); };
   const take = () => {
     if (draft === null) return;
-    const typed = frequencyIn(band, draft);
-    if (typed === null) mark(true); else pick(typed);
+    const to = [own, ...bands].find((x) => frequencyIn(bandOf(x), draft) !== null);
+    if (to) pick(to, frequencyIn(bandOf(to), draft)!); else mark(true);
   };
   const quick = [...sectionsOf(band, region).map((s) => ({ label: s.label, f: middleOf(s), about: `The middle of the ${s.label} section, ${mhz(s.from)} to ${mhz(s.to)} MHz` })), { label: "Mid-band", f: middleOf(band), about: `The middle of the ${band.label} band` }].sort((a, b) => a.f - b.f);
   return <>
@@ -259,21 +275,22 @@ function Target({ f, word, onBad }: { f: number; word: string; onBad: (bad: bool
         onKeyDown={(e) => { if (e.key === "Enter") take(); if (e.key === "Escape" && draft !== null) { setDraft(null); mark(false); e.stopPropagation(); } }} />
       {wrong && <p id={`${id}h`} role="alert" className="wrong">The {band.label} band goes from {mhz(band.from)} to {mhz(band.to)} MHz. Other bands are at the top of the window.</p>}
     </div>
-    <div className="quick" role="group" aria-label={`Frequencies to ${word.toLowerCase()} for`}>{quick.map((q) => <button key={q.label} title={q.about} aria-pressed={Math.abs(q.f - f) < 1e-5} onClick={() => pick(q.f)}>{q.label}<small>{mhz(q.f)}</small></button>)}</div>
+    <div className="quick" role="group" aria-label={`Frequencies to ${word.toLowerCase()} for`}>{quick.map((q) => <button key={q.label} title={q.about} aria-pressed={Math.abs(q.f - f) < 1e-5} onClick={() => pick(own, q.f)}>{q.label}<small>{mhz(q.f)}</small></button>)}</div>
   </>;
 }
 
 interface Found { changes: { block: string; props: Record<string, string> }[]; swr: number; before: number; resonant?: boolean }
 
 /** A button that looks for better values, and says what it changed. */
-function Finder({ word, button, already, find }: { word: string; button: (f: string) => string; already: string; find: () => Promise<Found | null> }) {
+function Finder({ b, word, button, already, find }: { b: Block; word: string; button: (f: string) => string; already: string; find: () => Promise<Found | null> }) {
   const [state, setState] = useState<string | null>(null), [bad, setBad] = useState(false), project = useApp((s) => s.project);
   const missing = useApp((s) => (!s.engine?.ok ? "This needs an engine. Choose one at the top of the window." : !s.compiled.ok ? "First fix the problems below the block diagram." : null));
-  const f = useApp((s) => s.focus ?? middleOf(bandOf(s.band)));
+  const target = useTarget(b), f = target.f;
   const about = useRef<{ project: Project; f: number } | null>(null); // the message holds for this version of the project, at this frequency
   useEffect(() => { if (about.current?.project !== project || about.current.f !== f) setState((t) => (t === "Working…" ? t : null)); }, [project, f]);
   const run = async () => {
     setState("Working…");
+    target.go(target.band, f);
     const now = () => { const s = useApp.getState(); return { project: s.project, f: s.focus ?? middleOf(bandOf(s.band)) }; }, at = now(), names = useApp.getState().compiled.names;
     try {
       const r = await find(), then = now();
@@ -290,7 +307,7 @@ function Finder({ word, button, already, find }: { word: string; button: (f: str
       setState(`${alone && news.length > 1 ? "Both set" : "Set"} to ${prettyUnits(said)}. SWR ${swrText(r.swr)} at ${mhz(at.f)} MHz, was ${swrText(r.before)}.`);
     } catch (e) { setState(e instanceof Error ? e.message : String(e)); }
   };
-  return <div className="trim"><Target f={f} word={word} onBad={setBad} />
+  return <div className="trim"><Target at={target} word={word} onBad={setBad} />
     <button disabled={!!missing || bad || state === "Working…"} onClick={() => void run()}>{button(mhz(f))}</button><p className="help" role="status">{missing ?? state}</p></div>;
 }
 
@@ -298,7 +315,7 @@ function Trim({ b }: { b: Block }) {
   const project = useApp((s) => s.project);
   const feeds = b.type === "element" ? isDriven(b, project) : b.type === "wire" && wireInputs(b).includes("length") && project.wires.some((w) => w.some((t) => t.startsWith(`${b.id}.`)));
   if (!feeds) return null;
-  return <Finder word="Trim" button={(f) => `Trim length for lowest SWR at ${f} MHz`} already="Already at the lowest SWR"
+  return <Finder b={b} word="Trim" button={(f) => `Trim length for lowest SWR at ${f} MHz`} already="Already at the lowest SWR"
     find={async () => { const r = await trim(b.id, "length"); return r && { changes: [{ block: b.id, props: { length: r.value } }], swr: r.swr, before: r.before }; }} />;
 }
 
@@ -307,7 +324,7 @@ function Tune({ b }: { b: Block }) {
   const project = useApp((s) => s.project), kind = propText(b, "kind");
   if (!canMatch(project, b)) return null;
   const what = kind === "linear" ? "length" : kind !== "coil" ? "capacitance" : coilBySize(b) ? "turns" : "inductance";
-  return <Finder word="Tune" button={(f) => `Find ${what} for ${f} MHz`} already="Already at the lowest SWR" find={() => match(b.id)} />;
+  return <Finder b={b} word="Tune" button={(f) => `Find ${what} for ${f} MHz`} already="Already at the lowest SWR" find={() => match(b.id)} />;
 }
 
 /** Matching parts have values that only a search can find. */
@@ -315,7 +332,7 @@ function MatchIt({ b }: { b: Block }) {
   const project = useApp((s) => s.project);
   if (b.type === "load") return <Tune b={b} />;
   if (!["gamma", "stub", "network", "transformer"].includes(b.type) || !project.wires.some((w) => w.some((t) => t.startsWith(`${b.id}.`)))) return null;
-  return <Finder word="Match" button={(f) => `Match it at ${f} MHz`} already="Already at the lowest SWR" find={() => match(b.id)} />;
+  return <Finder b={b} word="Match" button={(f) => `Match it at ${f} MHz`} already="Already at the lowest SWR" find={() => match(b.id)} />;
 }
 
 /** A selected line between two terminals, or a cable between two connectors. */

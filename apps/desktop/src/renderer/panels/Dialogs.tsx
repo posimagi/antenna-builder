@@ -33,7 +33,7 @@ function QuickAdd() {
   return <Shell title="Add a part">
     <input className="search" placeholder="Type a name, such as choke" aria-label="Part name" role="combobox" aria-expanded="true" aria-controls="part-hits" aria-activedescendant={hits[n] && `hit-${hits[n].id}`} value={q} onChange={(e) => { setQ(e.target.value); setI(0); }}
       onKeyDown={(e) => { if (e.key === "ArrowDown") { setI(Math.min(n + 1, hits.length - 1)); e.preventDefault(); } if (e.key === "ArrowUp") { setI(Math.max(n - 1, 0)); e.preventDefault(); } if (e.key === "Enter" && hits[n]) pick(hits[n].id); }} />
-    <ul className="hits" role="listbox" id="part-hits" aria-label="Parts">{hits.map((p, k) => <li key={p.id} id={`hit-${p.id}`} role="option" aria-selected={k === n}><button tabIndex={-1} onClick={() => pick(p.id)}><b>{p.label}</b><span>{p.about}</span></button></li>)}</ul>
+    <ul className="hits" role="listbox" id="part-hits" aria-label="Parts">{hits.map((p, k) => <li key={p.id} id={`hit-${p.id}`} role="option" aria-selected={k === n}><button tabIndex={-1} onClick={() => pick(p.id)}><b>{p.label}</b><span>{p.about}</span></button></li>)}{!hits.length && <li className="none" role="option" aria-disabled="true" aria-selected="false">No part matches “{q}”.</li>}</ul>
   </Shell>;
 }
 

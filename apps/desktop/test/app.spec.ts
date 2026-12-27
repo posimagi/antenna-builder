@@ -1209,9 +1209,9 @@ test.describe("on the first launch", () => {
     await page.getByRole("button", { name: "Install NEC-2" }).click();
     await expect(selector(page)).toHaveClass(/ok/, { timeout: 30_000 }); await expect(selector(page)).toContainText("NEC-2");
     const seen = await app.evaluate(() => (globalThis as never as { seen: { url: string; headers: Record<string, string> }[] }).seen);
-    expect(seen.map((x) => x.url)).toEqual(["https://registry.npmjs.org/nec2c-wasm/-/nec2c-wasm-0.1.4.tgz"]); // one request, with nothing about anyone in it
+    expect(seen.map((x) => x.url)).toEqual(["https://registry.npmjs.org/nec2c-wasm/-/nec2c-wasm-0.1.1.tgz"]); // one request, with nothing about anyone in it
     expect(JSON.stringify(seen[0].headers)).not.toMatch(/K9EO|antenna|cookie/i);
-    expect((await readdir(join(folder, "data", "engines", "nec2c-wasm-0.1.4"))).sort()).toEqual(["LICENSE", "README.md", "THIRD-PARTY-NOTICES.md", "nec2c-wasm-0.1.4.tgz", "nec2c.mjs", "nec2c.wasm"]);
+    expect((await readdir(join(folder, "data", "engines", "nec2c-wasm-0.1.1"))).sort()).toEqual(["LICENSE", "README.md", "THIRD-PARTY-NOTICES.md", "nec2c-wasm-0.1.1.tgz", "nec2c.mjs", "nec2c.wasm"]);
     await open(page, "Yagi");
     await settled(page);
     await expect(page.locator(".results .tiles")).toContainText("11.3");
@@ -1225,6 +1225,18 @@ test.describe("on the first launch", () => {
     await page.locator(".checks").getByRole("button", { name: /^Raise them by/ }).click();
     await settled(page);
     await expect(page.locator(".results .tiles")).toBeVisible();
+
+    // A copy that isn't the right one, such as an older version, can be replaced from the list.
+    await app.close();
+    await writeFile(join(folder, "data", "engines", "nec2c-wasm-0.1.1", "nec2c.wasm"), "damaged");
+    const again = await launch(folder), next = await again.firstWindow();
+    await expect(selector(next)).toHaveClass(/bad/); await expect(selector(next)).toContainText("isn't connected");
+    await selector(next).click(); await expect(menu(next).locator("p.wrong")).toHaveText("The file nec2c.wasm isn't the one that came with NEC-2. Install NEC-2 again.");
+    await shot(next, "nec2-damaged");
+    await menu(next).getByRole("button", { name: "Install NEC-2" }).click();
+    await expect(selector(next)).toHaveClass(/ok/, { timeout: 30_000 });
+    await selector(next).click(); await expect(menu(next).locator("li")).toHaveCount(1); await expect(menu(next).getByRole("button", { name: "Install NEC-2" })).toHaveCount(0);
+    await again.close();
   });
 
   test("a failed download says what is wrong, and leaves nothing behind", async ({ app, page, folder }) => {

@@ -5,10 +5,10 @@ import { readFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Worker } from "node:worker_threads";
-import { type Compiled, dist, type Ground, type Issue, liftFor, LIGHT, type Mesh, type MeshRules, type UnitSystem, type Vec3 } from "@app/core";
+import { type Compiled, dist, type Ground, type Issue, liftFor, LIGHT, type Mesh, type MeshRules, type Piece, type Strand, type UnitSystem, type Vec3 } from "@app/core";
 import { Cancelled, type Engine, EngineError, type EngineInfo, EngineLost, type FrequencyResult, type Job, type RunStats } from "../types.ts";
 import { type Nec2Point, plan, writeNec2 } from "./deck.ts";
-import { NEC2_FILES, NEC2_VERSION } from "./install.ts";
+import { NEC2_FILES, NEC2_VERSION, NEC2_WRONG } from "./install.ts";
 import { parseNec2 } from "./parse.ts";
 
 /**
@@ -63,8 +63,10 @@ export class Nec2Engine implements Engine {
     // Only the files that this app was tested with are ever run.
     for (const { name, sha256 } of NEC2_FILES) {
       const bytes = await readFile(join(dirname(this.path), name)).catch(() => null);
-      if (!bytes) return { ...info, problem: `The file ${name} is missing. Remove this engine from the list, and install NEC-2 again.` };
-      if (createHash("sha256").update(bytes).digest("hex") !== sha256) return { ...info, problem: `The file ${name} isn't the one that came with NEC-2. Remove this engine from the list, and install NEC-2 again.` };
+      if (!bytes) return { ...info, problem: `The file ${name} is missing. Install NEC-2 again.` };
+      const sum = createHash("sha256").update(bytes).digest("hex");
+      if (sum === NEC2_WRONG) return { ...info, version: "(nec2c 1.3.2)", problem: "This version of NEC-2 is wrong for long wires near the ground. Install NEC-2 again." };
+      if (sum !== sha256) return { ...info, problem: `The file ${name} isn't the one that came with NEC-2. Install NEC-2 again.` };
     }
     try {
       const { text } = await this.ask("CE check\nGW 1 11 0 -5 0 0 5 0 0.001\nGE 0\nFR 0 1 0 0 14.1\nEX 0 1 6 0 1 0\nXQ\nEN\n", AbortSignal.timeout(15_000));
@@ -86,9 +88,10 @@ export class Nec2Engine implements Engine {
     if (fold) say("warn", "fold", `NEC-2 isn't exact for linear loading. With ${name(fold.block)}, the SWR can be far off.`, fold.block);
     const rods = new Set(c.strands.filter((s) => s.ends[0].startsWith(`${s.block}.rod`)).map((s) => s.block)); // of any thickness: see "In the app" in nec2-trial.md
     for (const block of rods) say("warn", "rod", `NEC-2 isn't exact for gamma, omega, and T matches. With ${name(block)}, SWR and gain can both be far off.`, block);
-    const worst = thickest(c, rods);
-    if (worst && worst.ratio >= 4) say("warn", "thick", `NEC-2 isn't exact where thin wire meets thick tubing, as at ${worst.a === worst.b ? name(worst.a) : `${name(worst.a)} and ${name(worst.b)}`}. The gain can be about 0.5 dB off. With a shunt-fed tower, SWR and gain can both be far off.`, worst.a);
-    else if (worst && worst.ratio >= 1.2) say("info", "tapered", `NEC-2 isn't exact for tubing of several diameters, as in ${name(worst.a)}. The resonant frequency may be slightly off.`, worst.a);
+    // What it says about rods covers the rest.
+    const met = rods.size ? [] : joints(c, mhz).sort((a, b) => b.ratio - a.ratio), worst = met.find((x) => x.far && x.ratio >= 4) ?? met[0];
+    if (worst?.ratio >= 4) say("warn", "thick", `NEC-2 isn't exact where thin wire meets thick tubing, as at ${worst.a === worst.b ? name(worst.a) : `${name(worst.a)} and ${name(worst.b)}`}. ${worst.far ? "SWR and gain can both be far off." : "The gain can be about 0.5 dB off, and the resonant frequency slightly."}`, worst.a);
+    else if (worst?.ratio >= 1.2) say("info", "tapered", `NEC-2 isn't exact for tubing of several diameters, as in ${name(worst.a)}. The resonant frequency may be slightly off.`, worst.a);
     if (m.segments > 1200) say("info", "slow", `This is a big model (${m.segments.toLocaleString("en-US")} segments), so results take longer.`);
     return out;
   }
@@ -169,15 +172,23 @@ export class Nec2Engine implements Engine {
   }
 }
 
-/** Where the diameters of two conductors that meet differ most, thinner first. Some parts can be left out. */
-function thickest(c: Compiled, without: Set<string>): { a: string; b: string; ratio: number } | null {
-  const ends: { at: Vec3; r: number; block: string }[] = c.strands.filter((s) => !without.has(s.block)).flatMap((s) => s.pieces.flatMap((q) => [{ at: q.a, r: q.radius, block: s.block }, { at: q.b, r: q.radius, block: s.block }]));
-  let worst: { a: string; b: string; ratio: number } | null = null;
+/** A place where conductors of different diameters meet, the thinner one first. `far` is set where NEC-2 can be wrong by a lot. */
+interface Joint { a: string; b: string; ratio: number; far: boolean }
+
+/** All such places that matter. See research/scripts/nec2_joints.ts for how far off NEC-2 is at each kind of them. */
+function joints(c: Compiled, mhz: number): Joint[] {
+  const same = (a: Vec3, b: Vec3) => dist(a, b) < c.same, length = (s: Piece[]) => s.reduce((t, q) => t + dist(q.a, q.b), 0), first = (s: Strand) => s.pieces[0].a, last = (s: Strand) => s.pieces[s.pieces.length - 1].b;
+  const ports = c.ports.map((p) => (p.end ? last : first)(c.strands[p.strand])), fed = (at: Vec3) => ports.some((p) => same(p, at)), live = new Set(c.strands.filter((s) => fed(first(s)) || fed(last(s))).map((s) => s.block));
+  const ends = c.strands.flatMap((s) => s.pieces.flatMap((q, k) => [{ s, at: q.a, r: q.radius, on: length(s.pieces.slice(k)), to: last(s) }, { s, at: q.b, r: q.radius, on: length(s.pieces.slice(0, k + 1)), to: first(s) }])), out: Joint[] = [];
+  /** Is this the middle of a conductor other than the one named? Then no current flows from there into a boom or a mast. */
+  const middle = (at: Vec3, not: string) => { const here = ends.filter((e) => e.s.block !== not && same(e.at, at)); return here.length === 2 && here[0].s.block === here[1].s.block && Math.abs(here[0].on - here[1].on) < 0.05 * here[0].on; };
   ends.forEach((x, i) => {
-    for (const y of ends.slice(i + 1)) if (x.r !== y.r && dist(x.at, y.at) < c.same) {
-      const [a, b] = x.r < y.r ? [x, y] : [y, x], ratio = b.r / a.r;
-      if (!worst || ratio > worst.ratio) worst = { a: a.block, b: b.block, ratio };
+    for (const y of ends.slice(i + 1)) if (x.r !== y.r && same(x.at, y.at)) {
+      const [a, b] = x.r < y.r ? [x, y] : [y, x];
+      if (!live.has(b.s.block) && (middle(a.at, b.s.block) || (a.s.block === b.s.block && middle(a.to, b.s.block)))) continue; // the second is a clamp between the two
+      const through = !fed(a.at) && (fed(a.to) || (live.has(a.s.block) && !live.has(b.s.block))), long = Math.max(length(a.s.pieces), length(b.s.pieces)) > (0.4 * LIGHT) / mhz;
+      out.push({ a: a.s.block, b: b.s.block, ratio: b.r / a.r, far: through || (long && (live.has(a.s.block) || live.has(b.s.block))) });
     }
   });
-  return worst;
+  return out;
 }

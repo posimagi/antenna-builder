@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Block, cableAt, compile, conducts, dist, evaluate, followFeed, LIGHT, mesh, parseProject, ProjectSchema, type Project, removeBlock, removeLine, serializeProject, updateBlock, type Vec3 } from "@app/core";
-import { addPart, bandOf, BANDS, design, DESIGNS, designMHz, duplicatePart, freeEnd, frequencyIn, groundOf, middleOf, removePart, sectionsOf, settle, STARTERS } from "../src/index.ts";
+import { addPart, bandFor, bandOf, BANDS, design, designMHz, DESIGNS, duplicatePart, freeEnd, frequencyIn, groundOf, inFeet, middleOf, PARTS, removePart, sectionsOf, settle, STARTERS } from "../src/index.ts";
 
 const starter = (id: string) => structuredClone(STARTERS.find((s) => s.id === id)!.project);
 const look = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
@@ -178,6 +178,27 @@ describe("adding", () => {
       expect(new Set(p.blocks.filter((b) => b.type === "load").map((b) => b.mount!.on)).size).toBe(1);
       if (s === "yagi") expect(p.blocks.find((b) => b.type === "load")!.mount!.on).toBe("driven");
     }
+  });
+  it("gives everything in feet and inches if those are selected", () => {
+    for (const [id, band] of [["yagi", "20m"], ["vertical", "40m"], ["dipole", "2m"], ["dipole", "23cm"]] as const) for (const part of PARTS) {
+      const base = inFeet(design(DESIGNS.find((d) => d.id === id)!, [band])), r = addPart(base, part.id, { units: "feet" }), b = r.project.blocks.find((x) => x.id === r.id)!;
+      expect(JSON.stringify(b), `${part.id} on ${id}, ${band}`).not.toMatch(/\d ?(mm|cm|m)\b/); expect(errors(r.project).length, part.id).toBeLessThanOrEqual(errors(addPart(base, part.id).project).length);
+    }
+    const yagi = inFeet(design(DESIGNS.find((d) => d.id === "yagi")!, ["20m"])), added = (part: Parameters<typeof addPart>[1]) => { const r = addPart(yagi, part, { units: "feet" }); return r.project.blocks.find((x) => x.id === r.id)!; };
+    expect([added("mast").height, added("driven").length, added("driven").mount!.at, added("gamma").spacing, added("hairpin").spacing, added("choke").mount!.at]).toEqual(["33 ft", `33' 4"`, `5' 5"`, '5"', '2"', "1'"]);
+  });
+  it("knows which band a conductor is cut for, if there are several", () => {
+    const fan = design(DESIGNS.find((d) => d.id === "fan")!, ["40m", "20m", "15m"]), of = (p: Project, id: string, selected: string) => bandFor(p, id, look(p).values, selected);
+    for (const b of fan.blocks.filter((x) => x.type === "element")) for (const shown of fan.bands) expect(of(fan, b.id, shown), `${b.name}, ${shown} shown`).toBe(b.name!.split(" ")[0]);
+    expect(of(fan, "radio", "20m")).toBe("20m");
+    // One conductor, or several for the same band: whatever is shown.
+    const one = { ...design(DESIGNS.find((d) => d.id === "dipole")!, ["20m"]), bands: ["20m", "10m"] }, loose = addPart(one, "driven").project, two = updateBlock(loose, "element", { mount: { on: "mast", at: "top", turn: "45 deg" } });
+    for (const p of [one, loose, two]) for (const shown of p.bands) expect(p.blocks.filter((b) => b.type === "element").map((b) => of(p, b.id, shown))).toEqual(p.blocks.filter((b) => b.type === "element").map(() => shown));
+    // A gamma match goes by the conductor that it is on, and a trap says that its length isn't what counts.
+    const long = fan.blocks.find((b) => b.name === "20m dipole")!.id, gamma = addPart(fan, "gamma", { target: { on: long, at: "center" } });
+    expect(of(gamma.project, gamma.id, "40m")).toBe("20m");
+    const trapped = addPart(fan, "trap", { target: { on: long, at: "25%" } }).project;
+    expect(of(trapped, long, "40m")).toBe("40m");
   });
   it("makes linear loading as long as there is room for, on a side that is free", () => {
     for (const d of DESIGNS) for (const band of ["160m", "20m", "2m", "70cm"]) {

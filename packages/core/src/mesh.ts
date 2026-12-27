@@ -125,14 +125,14 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
   const tip = (s: Strand, end: 0 | 1): Vec3 => (end ? s.pieces[s.pieces.length - 1].b : s.pieces[0].a);
   const ends = c.strands.flatMap((s, i) => ([0, 1] as const).map((end) => ({ i, end, at: tip(s, end) }))), fed = c.ports.map((p) => tip(c.strands[p.strand], p.end));
   /**
-   * Whether this feedpoint is at the end of a long wire: two conductors meet there, one of them is nearly half a wavelength or longer, and they
-   * aren't in a straight line. Both of them count then, since an engine wants segments of the same length on either side.
+   * Whether this feedpoint is at the end of a long wire: one of the conductors that meet there is nearly half a wavelength or longer, and they aren't
+   * the two halves of a straight dipole, or of several dipoles. All of them count then, since an engine wants segments of the same length on every side.
    */
   const endFed = (at: Vec3) => {
-    const met = ends.filter((e) => dist(e.at, at) < c.same).map(({ i, end }) => { const p = c.strands[i].pieces, q = end ? p[p.length - 1] : p[0]; return { s: c.strands[i], way: end ? sub(q.a, q.b) : sub(q.b, q.a) }; });
-    if (met.length !== 2 || met.some((x) => x.s.copies)) return false;
-    const [u, v] = met.map((x) => x.way);
-    return dot(u, v) > -0.99 * norm(u) * norm(v) && met.some(({ s }) => s.pieces.reduce((t, q) => t + dist(q.a, q.b), 0) > (0.4 * LIGHT) / topMHz);
+    const met = ends.filter((e) => dist(e.at, at) < c.same).map(({ i, end }) => { const s = c.strands[i], p = s.pieces, q = end ? p[p.length - 1] : p[0]; return { s, way: end ? sub(q.a, q.b) : sub(q.b, q.a), long: p.reduce((t, x) => t + dist(x.a, x.b), 0) }; });
+    if (met.length < 2 || met.some((x) => x.s.copies) || !met.some((x) => x.long > (0.4 * LIGHT) / topMHz)) return false;
+    const cos = (x: typeof met[number], y: typeof met[number]) => dot(x.way, y.way) / (norm(x.way) * norm(y.way));
+    return met.length === 2 ? cos(met[0], met[1]) > -0.99 : !met.every((x) => met.some((y) => cos(x, y) < 0 && Math.abs(Math.log(x.long / y.long)) < 0.1));
   };
   const share = (i: number, end: 0 | 1) => {
     const s = c.strands[i], at = tip(s, end);

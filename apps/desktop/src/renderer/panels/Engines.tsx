@@ -9,6 +9,7 @@ import { changeSettings, openDialog, useApp } from "../store.ts";
 const get = useApp.getState;
 const label = (e: Pick<KnownEngine, "name" | "version">) => `${e.name} ${e.version ?? "(old build)"}`;
 const same = (a: string, b?: string) => a.toLowerCase() === b?.toLowerCase();
+const isNec2 = (path: string) => /nec2c\.wasm$/i.test(path);
 
 /** Opens the list from anywhere, also from a dialog. */
 export function showEngines() {
@@ -22,7 +23,8 @@ function choose(path?: string) {
 }
 function add({ path, name, version }: EngineInfo) {
   const { engines } = get().settings;
-  void changeSettings({ engines: [...engines.filter((e) => !same(e.path, path)), { path, name, version }] });
+  // There is only one version of NEC-2 that works here, so it takes the place of any other.
+  void changeSettings({ engines: [...engines.filter((e) => !same(e.path, path) && !(isNec2(path) && isNec2(e.path))), { path, name, version }] });
   choose(path);
 }
 function remove(path: string) {
@@ -91,15 +93,15 @@ export function Engines() {
               <b>{label(e)}</b> <span className={state(e) === "not connected" ? "wrong" : "muted"}>{state(e)}</span><span className="path">{e.path}</span></button>
             <button className="x" aria-label={`Remove ${label(e)} from the list`} title="Remove from the list. The program isn't deleted." onClick={() => remove(e.path)}>×</button>
           </li>))}</ul>}
-        {known && engine?.problem && <p className="wrong">{engine.problem}{engine.ok ? "" : " Click the engine to try again."}</p>}
+        {known && engine?.problem && <p className="wrong">{engine.problem}{engine.ok || isNec2(known.path) ? "" : " Click the engine to try again."}</p>}
         {known && engine?.ok && engine.notes.map((n) => <p key={n}>{n}</p>)}
 
         {none && (found ? <div className="found"><p><b>{label(found)}</b> is on this computer.</p><p className="path">{found.path}</p><button className="primary" onClick={() => add(found)}>Add it</button></div>
           : found === undefined && <p>Looking on this computer…</p>)}
-        {none && <p><b>NEC-2:</b> free. <button className="link" disabled={trying !== null} title="0.6 MB, from npm" onClick={() => void getNec2()}>Click here to download and install it.</button></p>}
+        {none && <p><b>NEC-2:</b> free. <button className="link" disabled={trying !== null} title="0.4 MB, from npm" onClick={() => void getNec2()}>Click here to download and install it.</button></p>}
         {none && <p><b>NEC-5:</b> paid, from Lawrence Livermore National Laboratory. If you have it, <button className="link" disabled={trying !== null} title="Choose the program file, which is usually NEC5CL_x13.exe" onClick={() => void browse()}>click here to connect it.</button></p>}
         <div className="actions">{engines.length > 0 && <button disabled={trying !== null} onClick={() => void browse()}>Add another engine</button>}
-          {engines.length > 0 && !engines.some((e) => /nec2c\.wasm$/i.test(e.path)) && <button disabled={trying !== null} onClick={() => void getNec2()}>Install NEC-2</button>}
+          {engines.length > 0 && (!engines.some((e) => isNec2(e.path)) || (known && isNec2(known.path) && engine && !engine.ok)) && <button disabled={trying !== null} onClick={() => void getNec2()}>Install NEC-2</button>}
           <span role="status" className={problem ? "wrong" : ""}>{trying === "NEC-2" ? "Fetching NEC-2…" : trying ? `Trying ${trying}…` : problem}</span></div>
       </div>
     </div>
