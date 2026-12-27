@@ -46,6 +46,7 @@ test("every starter opens and gives results", async ({ page }) => {
     await settled(page);
     expect(await number(page, "SWR"), name).toBeLessThan(name === "Off-center-fed dipole" ? 4 : 2); // shown on its lowest band, where it is never close to 50 ohms
     await expect(page.locator(".check.error, .check.warn")).toHaveCount(0);
+    if (file === "remote-tuner") await expect(page.locator(".chart figcaption span")).toHaveText("SWR 1.00 across the whole band. The dashed line is the SWR on the antenna side of the tuner.");
     await page.waitForTimeout(300);
     await shot(page, file);
   }

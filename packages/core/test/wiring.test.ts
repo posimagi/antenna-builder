@@ -144,6 +144,11 @@ describe("checks of the wiring", () => {
     // Coax and a 1:1 balun work the same both ways.
     expect(check("\n  part: {type: transformer}", ["coax.radio to dipole.feedpoint", "coax.antenna to part.radio", "part.antenna to radio.antenna"])).toEqual([]);
   });
+  it("offer no button for a line that would be a short circuit", () => {
+    const parts = (more: string[]) => wired(`\n  mast: {type: mast, on: ground, height: 8 m}\n  radials: {type: radials, on: mast at top, placement: raised, count: 4, length: 5 m}\n  a: {type: tuner, place: remote}\n  b: {type: tuner}\n  c: {type: tuner}\n  radio: {type: radio}`, more);
+    const p = parts(["a.antenna.return to radials.hub", "radials.hub to b.radio.pin", "b.radio to radio.antenna"]), open = run(p).issues.find((i) => i.message === "Remote tuner: nothing is connected to the radio side.")!;
+    expect(canConnect(p, "a.radio", "b.antenna")).toBe(false); expect(open.fixes.map((f) => f.label)).toEqual(["Connect to Tuner 2"]); expect(open.fixes[0].apply(p)).not.toBe(p);
+  });
   it("don't take a balun that is the other way around for one that uses the shield", () => {
     expect(check("\n  balun: {type: transformer, ratio: 4:1}", ["balun.radio to dipole.feedpoint", "coax.antenna to balun.antenna", "coax.radio to radio.antenna"]).map((i) => i.code)).toEqual(["turned"]);
   });

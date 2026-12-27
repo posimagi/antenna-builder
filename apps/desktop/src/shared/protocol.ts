@@ -27,7 +27,8 @@ export type FromSolver =
   | { t: "engine"; path?: string; info: EngineInfo | null }
   | { t: "update"; ch: Channel; id: number; issues: PlainIssue[]; answer: Answer | null; done: boolean }
   | { t: "failed"; ch: Channel; id: number; message: string; raw: string }
-  | { t: "reply"; id: number; value?: unknown; error?: string };
+  /** `stopped`: it was cut short by something else, so there is no answer. */
+  | { t: "reply"; id: number; value?: unknown; error?: string; stopped?: boolean };
 
 /** An engine that the user added. The name and version are what it said about itself when it last worked. */
 export interface KnownEngine { path: string; name: string; version: string | null }

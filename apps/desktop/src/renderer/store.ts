@@ -153,7 +153,7 @@ export const openDialog = (dialog: Dialog) => set({ dialog });
  */
 export const without = (answers: Record<string, Answer>, band: string) => Object.fromEntries(Object.entries(answers).filter(([b]) => b !== band));
 export const setBand = (band: string) => set((s) => (s.band === band ? {} : { band, focus: undefined, stability: null, fresh: !!s.answers[band], answers: s.fresh ? s.answers : without(s.answers, s.band), message: null }));
-export const setFocus = (f: number) => set({ focus: f, stability: null });
+export const setFocus = (f: number) => set((s) => (s.focus === f ? {} : { focus: f, stability: null }));
 
 export async function changeSettings(patch: Partial<Settings>) {
   set({ settings: { ...get().settings, ...patch } });

@@ -129,12 +129,39 @@ describe("NEC-2", () => {
   it("answers a whole band through the simulator, and stops when it is told to", async () => {
     const sim = new Simulator(engine), seen: Update[] = [];
     await sim.solve({ project: starter("yagi"), band: "20m", quality: "fine" }, (u) => seen.push(u), never);
-    const { answer, done } = seen.at(-1)!;
+    const { answer, done } = seen.at(-1)!; expect(seen[0]).toEqual({ issues: seen.at(-1)!.issues, answer: null, done: false }); // before the engine starts
     expect(done).toBe(true); expect(answer!.focus!.figures.gain).toBeCloseTo(11.3, 0);
     const stop = new AbortController(), m = prepare(starter("off-center"), "10m").m, t0 = performance.now(), run = engine.run({ mesh: m, frequencies: [28.1, 28.2, 28.3, 28.4, 28.5, 28.6, 28.7, 28.8, 28.9, 29], patterns: [28.1] }, () => {}, stop.signal);
     setTimeout(() => stop.abort(), 30);
     await expect(run).rejects.toBeInstanceOf(Cancelled); expect(performance.now() - t0).toBeLessThan(3000); // ten frequencies would take longer
     expect((await solve(starter("dipole"))).z.re).toBeGreaterThan(60); // and it still works
+  });
+
+  it("starts again with what was just stopped, while that is still ending", async () => {
+    const run = engine.run.bind(engine);
+    engine.run = (job, on, signal) => run(job, on, signal).catch(async (e) => { await new Promise((done) => setTimeout(done, 50)); throw e; }); // NEC-5 is a process, which takes a moment to end
+    try {
+      const sim = new Simulator(engine), project = starter("dipole"), q = { band: "20m", quality: "fine" as const }, stop = new AbortController(), all: Update[] = [];
+      const first = expect(sim.solve({ ...q, project }, () => {}, stop.signal)).rejects.toBeInstanceOf(Cancelled);
+      stop.abort(); await first;
+      await sim.solve({ ...q, project: updateBlock(project, "coax", { length: "5 m" }) }, (u) => all.push(u), never);
+      expect(all.at(-1)!.done).toBe(true); expect(all.at(-1)!.answer!.points).toHaveLength(21);
+    } finally { engine.run = run; }
+  });
+
+  it("keeps what is still being calculated, however many antennas come in between", async () => {
+    const run = engine.run.bind(engine), project = starter("dipole"), q = { band: "20m", quality: "coarse" as const }, real = new Map<number, FrequencyResult>(), all: Update[] = [];
+    let go = () => {}, first = true; const held = new Promise<void>((done) => { go = done; }), sim = new Simulator(engine);
+    engine.run = (job, on, signal) => run(job, (r) => { real.set(r.f, r); on(r); }, signal);
+    try {
+      await new Simulator(engine).solve({ ...q, project }, () => {}, never);
+      engine.run = async (job, on) => { if (first) { first = false; await held; } for (const f of job.frequencies) on(real.get(f)!); return { runs: 1, seconds: 0 }; };
+      const slow = sim.solve({ ...q, project }, () => {}, never);
+      for (let i = 0; i < 100; i++) await sim.solve({ ...q, project: updateBlock(project, "mast", { height: `${9 + i / 100} m` }) }, () => {}, never); // as "Match it" does
+      const same = sim.solve({ ...q, project: updateBlock(project, "coax", { length: "5 m" }) }, (u) => all.push(u), never);
+      go(); await slow; await same;
+      expect(all.at(-1)!.answer!.focus).not.toBeNull(); expect(all.at(-1)!.issues).toEqual([]);
+    } finally { engine.run = run; }
   });
 
   it("says so when almost no power reaches the antenna", async () => {

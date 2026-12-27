@@ -56,7 +56,7 @@ export function gaps(w: Wiring): { found: Gap[]; covered: Set<string> } {
   const block = (ref: string) => p.blocks.find((b) => b.id === ref.split(".")[0])!, terminal = (ref: string): Terminal | undefined => terminalsOf(block(ref), p).find((t) => t.ref === ref);
   const free = (ref: string) => !w.hasLine(ref) && !isBonded(block(ref), p, ref.slice(ref.indexOf(".") + 1));
   const say = (c: Open, message: string, fixes: Fix[], also: (string | undefined)[] = [], level: Gap["level"] = "error") => {
-    found.push({ code: "open-terminal", level, message, block: c.b.id, terminal: c.open[0], fixes });
+    found.push({ code: "open-terminal", level, message, block: c.b.id, terminal: c.open[0], fixes: fixes.filter((f) => f.apply(p) !== p) }); // a line that would be a short circuit isn't drawn
     for (const t of [...c.open, ...also]) if (t) covered.add(t);
   };
   /** “the pin”, “arm 1”, or “the return terminal”. */

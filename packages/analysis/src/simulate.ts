@@ -131,7 +131,7 @@ export class Simulator {
     const k = this.known.get(key) ?? new Map();
     this.known.delete(key);
     this.known.set(key, k); // most recent last
-    if (this.known.size > KEEP) this.known.delete(this.known.keys().next().value!);
+    if (this.known.size > KEEP) for (const old of this.known.keys()) if (!this.flights.has(old)) { this.known.delete(old); break; } // never one that is still being calculated
     return k;
   }
 
@@ -152,7 +152,7 @@ export class Simulator {
       emit({ issues: done && !answer.focus ? [NO_ANSWER, ...issues] : done && starved(answer.focus!) ? [NO_POWER, ...issues] : issues, answer, done });
     };
     if (wanted.every(have)) { say(true); return; }
-    if (known.size) say(false);
+    if (known.size) say(false); else emit({ issues, answer: null, done: false }); // what there is to say about the antenna doesn't wait for the engine
 
     const flights = this.flights.get(key) ?? [];
     this.flights.set(key, flights);
@@ -173,7 +173,8 @@ export class Simulator {
       const now = performance.now();
       if (f === focus || now - last > 60) { last = now; say(false); }
     };
-    const mine = flights.filter((x) => x.frequencies.some((f) => wanted.includes(f)));
+    // One that was stopped stays in the list until it has ended, and waiting for it would mean being stopped along with it.
+    const mine = flights.filter((x) => !x.stop.signal.aborted && x.frequencies.some((f) => wanted.includes(f)));
     mine.forEach((x) => x.listeners.add(heard));
     let cancel = () => {};
     try {

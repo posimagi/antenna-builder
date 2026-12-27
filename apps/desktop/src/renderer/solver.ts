@@ -10,6 +10,8 @@ import { type Pinned, type State, useApp, without } from "./store.ts";
 const get = useApp.getState, set = useApp.setState;
 let port: MessagePort | null = null, count = 0;
 const replies = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+/** A question that was cut short by something else. */
+class Stopped extends Error { constructor() { super("The calculation was interrupted. Try again."); } }
 const send = (m: ToSolver) => port?.postMessage(m);
 
 interface Asked { id: number; project: Project; band: string; coarse: boolean; focus?: number; done: boolean }
@@ -33,7 +35,7 @@ function next() {
   if (stale) {
     if (s.dragging && m && !m.done) { waiting = true; return; }
     waiting = false;
-    if (asked.back && !asked.back.done && asked.back.project !== s.project) { send({ t: "stop", ch: "back" }); asked.back = null; tried.project = null; }
+    if (asked.back && !asked.back.done && asked.back.project !== s.project) { send({ t: "stop", ch: "back" }); asked.back = null; }
     set({ busy: true });
     solve("main", s.band);
     return;
@@ -44,16 +46,22 @@ function next() {
   const other = s.project.bands.find((b) => b !== s.band && !s.answers[b] && !tried.bands.has(b));
   if (other) { tried.bands.add(other); solve("back", other); return; }
   // With everything else done, find out how far to trust it.
-  if (checked?.project === s.project && checked.band === s.band && checked.focus === s.focus) return;
-  const mine = (checked = { project: s.project, band: s.band, focus: s.focus });
-  ask<Stability | null>((id) => ({ t: "stability", id, ...mine })).then((stability) => {
-    if (checked !== mine) return;
-    if (!stability) checked = null; // it was cancelled, so ask again once things are quiet
-    const now = get();
-    if (now.project === mine.project && now.band === mine.band && now.focus === mine.focus) set({ stability });
-  }, () => { if (checked === mine) set({ stability: { stable: false, reason: "The check with less detail couldn't be done." } }); });
+  if (s.stability || (checking && fits(checking))) return;
+  const mine = (checking = { project: s.project, band: s.band, focus: s.focus });
+  const rate = (stability: Stability | null) => {
+    if (checking !== mine) return;
+    if (stability || !fits(mine)) checking = null; // without a rating there is nothing to gain from asking again
+    if (fits(mine)) set({ stability });
+  };
+  ask<Stability | null>((id) => ({ t: "stability", id, ...mine })).then(rate, (e) => {
+    if (!(e instanceof Stopped)) rate({ stable: false, reason: "The check with less detail couldn't be done." });
+    else if (checking === mine) { checking = null; next(); } // once things are quiet again
+  });
 }
-let checked: { project: Project; band: string; focus?: number } | null = null;
+interface Checking { project: Project; band: string; focus?: number }
+/** The rating that is on its way. It goes with any change, even one that is undone, so whether there is one is up to the store. */
+let checking: Checking | null = null;
+const fits = (c: Checking) => { const s = get(); return c.project === s.project && c.band === s.band && c.focus === s.focus; };
 
 function hear(m: FromSolver) {
   if (m.t === "engine") {
@@ -61,7 +69,7 @@ function hear(m: FromSolver) {
     const s = get(), old = s.answers[s.band];
     // Another engine has other answers. Without one, answers that still fit stay, and the others would never be replaced.
     set({ engine: m.info, ...(m.info?.ok ? { answers: old ? { [s.band]: old } : {}, fresh: false, stability: null, failure: null, unfit: {} } : { busy: false, ...(s.fresh ? {} : { answers: without(s.answers, s.band) }) }) });
-    asked.main = asked.back = checked = null;
+    asked.main = asked.back = checking = null;
     tried.project = null;
     next();
     return;
@@ -69,7 +77,7 @@ function hear(m: FromSolver) {
   if (m.t === "reply") {
     const r = replies.get(m.id);
     replies.delete(m.id);
-    if (m.error) r?.reject(new Error(m.error)); else r?.resolve(m.value);
+    if (m.stopped) r?.reject(new Stopped()); else if (m.error) r?.reject(new Error(m.error)); else r?.resolve(m.value);
     return;
   }
   const a = asked[m.ch];
@@ -98,8 +106,10 @@ function hear(m: FromSolver) {
 }
 
 let wanted: string | undefined;
-/** Connects to the engine at this path, or to none. */
-/** A dipole to compare with was calculated by the engine before, so it goes. Results that were pinned stay, for comparing the engines. */
+/**
+ * Connects to the engine at this path, or to none. A dipole to compare with was calculated by the engine before, so it goes. Results that were
+ * pinned stay, for comparing the engines.
+ */
 export function connect(path?: string) {
   const dipole = path !== wanted && get().pinned?.word === "dipole";
   wanted = path; set({ engine: undefined, ...(dipole ? { pinned: null } : {}) }); send({ t: "engine", path });
@@ -111,13 +121,14 @@ export function startSolver() {
     if (e.source !== window || e.data !== "solver-port" || !e.ports[0]) return;
     port = e.ports[0];
     port.onmessage = (x) => hear(x.data as FromSolver);
-    for (const r of replies.values()) r.reject(new Error("The calculation was interrupted. Try again."));
+    for (const r of replies.values()) r.reject(new Stopped());
     replies.clear();
-    asked.main = asked.back = checked = null;
+    asked.main = asked.back = checking = null;
     tried.project = null;
     connect(wanted);
   });
   useApp.subscribe((s, was) => {
+    if (s.project !== was.project) tried.project = null; // the results of the other bands went with the change, and don't come back when it is undone
     if (s.project !== was.project || s.band !== was.band || s.focus !== was.focus || s.dragging !== was.dragging) next();
   });
   window.app.connectSolver();

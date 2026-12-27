@@ -101,7 +101,7 @@ async function handle(m: ToSolver, say: (r: FromSolver) => void) {
     say({ t: "reply", id: m.id, value: await answerTo(m, sim) });
   } catch (e) {
     await checkConnection(e, say);
-    say(e instanceof Cancelled ? { t: "reply", id: m.id, value: null } : { t: "reply", id: m.id, error: words(e) });
+    say({ t: "reply", id: m.id, ...(e instanceof Cancelled ? { stopped: true } : { error: words(e) }) });
   }
 }
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { updateBlock } from "@app/core";
 import { STARTERS } from "@app/parts";
 import type { FromSolver, ToSolver } from "../shared/protocol.ts";
-import { beginGesture, edit, endGesture, load, setBand, useApp } from "./store.ts";
+import { beginGesture, edit, endGesture, load, redo, setBand, setFocus, undo, useApp } from "./store.ts";
 
 // The solver process is played by the test, which answers whatever it is sent.
 type Solve = Extract<ToSolver, { t: "solve" }>;
@@ -51,6 +51,12 @@ describe("asking the solver", async () => {
     expect(unfit()["10m"]).toEqual({ word: "unsolvable", why: "Unsolvable." });
     edit((p) => updateBlock(p, "near", { height: "9 m" })); expect(unfit()).toEqual({});
   });
+  it("passes on what there is to say about an antenna before the first result", () => {
+    const m = last("main"), note = { level: "info", code: "engine-slow", message: "This is a big model." } as const;
+    say({ t: "update", ch: "main", id: m.id, issues: [note], answer: null, done: false });
+    expect(useApp.getState()).toMatchObject({ engineIssues: [note], busy: true, fresh: false, answers: {} }); expect(solves("back")).toHaveLength(0);
+    finish(m); expect(useApp.getState()).toMatchObject({ busy: false, fresh: true });
+  });
   it("ignores answers to questions that have been replaced", () => {
     const old = last("main");
     edit((p) => updateBlock(p, "near", { height: "9 m" }));
@@ -71,13 +77,26 @@ describe("asking the solver", async () => {
     const rating = { stable: true, reason: "" }, checks = () => sent.filter((m) => m.t === "stability") as { id: number }[];
     finish(last("main")); finish(last("back")); expect(checks()).toHaveLength(0);
     finish(last("back")); expect(checks()).toHaveLength(1);
-    beginGesture(true); endGesture(); say({ t: "reply", id: checks()[0].id, value: null }); // picked up and put down again
-    await Promise.resolve(); await Promise.resolve();
-    while (!useApp.getState().fresh || useApp.getState().busy) finish(last("main"));
+    beginGesture(true); endGesture(); while (!useApp.getState().fresh || useApp.getState().busy) finish(last("main")); // picked up and put down again
+    expect(checks()).toHaveLength(1);
+    say({ t: "reply", id: checks()[0].id, stopped: true }); await Promise.resolve(); await Promise.resolve(); // this can come before the results or after them
     expect(checks()).toHaveLength(2);
     say({ t: "reply", id: checks()[1].id, value: rating }); await Promise.resolve(); await Promise.resolve();
     expect(useApp.getState().stability).toEqual(rating);
     edit((p) => updateBlock(p, "near", { height: "9 m" })); expect(useApp.getState().stability).toBeNull();
+  });
+  it("asks for everything again when a change is undone, even at once", async () => {
+    const rating = { stable: false, reason: "" }, checks = () => sent.filter((m) => m.t === "stability") as { id: number }[], tick = async () => { await Promise.resolve(); await Promise.resolve(); };
+    const all = async () => { finish(last("main")); finish(last("back")); finish(last("back")); say({ t: "reply", id: checks().at(-1)!.id, value: rating }); await tick(); };
+    const there = () => { const s = useApp.getState(); return [Object.keys(s.answers).length, s.stability]; }, higher = () => edit((p) => updateBlock(p, "near", { height: "9 m" }));
+    await all(); expect(there()).toEqual([3, rating]);
+    for (const [what, change] of [["undo", () => { higher(); undo(); }], ["undo and redo", () => { higher(); undo(); redo(); undo(); }], ["a drag that is taken back", () => { beginGesture(true); higher(); endGesture(false); }]] as const) {
+      change(); expect(there(), what).toEqual([1, null]); await all(); expect(there(), what).toEqual([3, rating]);
+    }
+    setBand("20m"); setBand("40m"); expect(useApp.getState().stability).toBeNull(); finish(last("main")); // looked at another band for a moment
+    say({ t: "reply", id: checks().at(-1)!.id, value: rating }); await tick(); expect(there()).toEqual([3, rating]);
+    setFocus(7.1); finish(last("main")); say({ t: "reply", id: checks().at(-1)!.id, value: rating }); await tick(); expect(there()).toEqual([3, rating]);
+    setFocus(7.1); expect(there()).toEqual([3, rating]); // the frequency that is already selected
   });
   it("compares with a dipole on every band, and drops it if the engine changes on the way", async () => {
     const asks = () => sent.filter((m) => m.t === "answer") as { id: number; q: { band: string } }[], tick = () => new Promise((go) => setTimeout(go, 0));
