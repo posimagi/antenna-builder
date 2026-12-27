@@ -17,9 +17,9 @@ describe("gain at the angles that matter", () => {
     expect(f.dx).toBeCloseTo((8.2 + 8.4 + 8.6 + 8.8 + 9) / 5, 4); // 2, 4, 6, 8, and 10 degrees
     expect(f.nvis).toBeCloseTo([76, 78, 80, 82, 84, 86, 88].reduce((t, up) => t + 10 - (up - 20) / 10, 0) / 7, 4);
   });
-  it("is for long distances up to a best angle of 45 degrees, and for the region above that", () => {
+  it("is for long distances up to a best angle of 60 degrees, and for the region above that", () => {
     const of = (best: number, step: number) => REACH[reach(figures(pattern(beam(best), step)))].label;
-    expect(of(44, 2)).toBe("DX gain"); expect(of(45, 3)).toBe("DX gain"); expect(of(46, 2)).toBe("NVIS gain"); expect(of(90, 2)).toBe("NVIS gain");
+    expect(of(44, 2)).toBe("DX gain"); expect(of(60, 3)).toBe("DX gain"); expect(of(60, 2)).toBe("DX gain"); expect(of(62, 2)).toBe("NVIS gain"); expect(of(90, 2)).toBe("NVIS gain");
   });
   it("is nearly the same from the rough pattern while something is dragged", () => {
     const low = (up: number) => 20 * Math.log10(Math.sin((up * Math.PI) / 60) + 1e-5); // nothing at the horizon, and most at 30 degrees

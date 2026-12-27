@@ -24,7 +24,7 @@ export interface PatternFigures {
 /** Angles above the horizon that matter for long distances, and for the region around the station. */
 export const REACH = { dx: { label: "DX gain", from: 2, to: 10 }, nvis: { label: "NVIS gain", from: 76, to: 88 } } as const;
 /** Which of the two an antenna is made for, going by its best angle. */
-export const reach = (f: PatternFigures): keyof typeof REACH => (f.elevation <= 45 ? "dx" : "nvis");
+export const reach = (f: PatternFigures): keyof typeof REACH => (f.elevation <= 60 ? "dx" : "nvis");
 
 export function combine(r: FrequencyResult, volts: Cx[], powerIn: number): Pattern | null {
   if (!r.fields || !r.grid) return null;

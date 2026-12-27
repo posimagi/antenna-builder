@@ -15,19 +15,19 @@ export interface Cable {
 }
 
 export const CABLES: Cable[] = [
-  { id: "RG-174", label: "RG-174 (thin)", z0: 50, vf: 0.66, k1: 0.8, k2: 0.005, coax: true },
-  { id: "RG-316", label: "RG-316 (thin, PTFE)", z0: 50, vf: 0.695, k1: 0.8, k2: 0.003, coax: true },
+  { id: "RG-174", label: "RG-174, thin", z0: 50, vf: 0.66, k1: 0.8, k2: 0.005, coax: true },
+  { id: "RG-316", label: "RG-316, thin, PTFE", z0: 50, vf: 0.695, k1: 0.8, k2: 0.003, coax: true },
   { id: "RG-58", label: "RG-58", z0: 50, vf: 0.66, k1: 0.334, k2: 0.0043, coax: true },
   { id: "RG-8X", label: "RG-8X", z0: 50, vf: 0.8, k1: 0.276, k2: 0.0027, coax: true },
   { id: "LMR-240", label: "LMR-240", z0: 50, vf: 0.84, k1: 0.2421, k2: 0.00033, coax: true },
   { id: "RG-213", label: "RG-213", z0: 50, vf: 0.66, k1: 0.183, k2: 0.0021, coax: true },
   { id: "LMR-400", label: "LMR-400", z0: 50, vf: 0.85, k1: 0.1223, k2: 0.00026, coax: true },
   { id: "LMR-600", label: "LMR-600", z0: 50, vf: 0.87, k1: 0.0756, k2: 0.00026, coax: true },
-  { id: "RG-6", label: "RG-6 (75 Ω)", z0: 75, vf: 0.82, k1: 0.19, k2: 0.0008, coax: true },
-  { id: "Window line", label: "Window line (450 Ω type)", z0: 400, vf: 0.9, k1: 0.026, k2: 0, coax: false },
-  { id: "TV ribbon line", label: "TV ribbon line (300 Ω)", z0: 300, vf: 0.82, k1: 0.09, k2: 0.0002, coax: false },
-  { id: "Open-wire line", label: "Open-wire line (600 Ω)", z0: 600, vf: 0.95, k1: 0.01, k2: 0, coax: false },
-  { id: "Lossless 50 ohm", label: "Lossless 50 Ω line", z0: 50, vf: 1, k1: 0, k2: 0, coax: true },
+  { id: "RG-6", label: "RG-6, 75 Ω", z0: 75, vf: 0.82, k1: 0.19, k2: 0.0008, coax: true },
+  { id: "Window line", label: "Window line, 450 Ω", z0: 400, vf: 0.9, k1: 0.026, k2: 0, coax: false },
+  { id: "TV ribbon line", label: "TV ribbon, 300 Ω", z0: 300, vf: 0.82, k1: 0.09, k2: 0.0002, coax: false },
+  { id: "Open-wire line", label: "Open wire, 600 Ω", z0: 600, vf: 0.95, k1: 0.01, k2: 0, coax: false },
+  { id: "Lossless 50 ohm", label: "Lossless, 50 Ω", z0: 50, vf: 1, k1: 0, k2: 0, coax: true },
 ];
 export const cableOf = (id: string) => CABLES.find((c) => c.id === id) ?? CABLES.find((c) => c.id === "RG-213")!;
 

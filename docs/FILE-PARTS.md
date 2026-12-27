@@ -269,7 +269,7 @@ Where the power goes in, and where SWR is measured.
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
 | `power` | Power. With an amplifier, this is what comes out of it. | power | `100 W` |
-| `impedance` | Reference impedance. SWR is 1 at this impedance. | resistance | `50 ohm` |
+| `impedance` | Impedance. SWR is 1 at this impedance. | resistance | `50 ohm` |
 
 Terminals: `antenna.pin`, `antenna.shield`
 

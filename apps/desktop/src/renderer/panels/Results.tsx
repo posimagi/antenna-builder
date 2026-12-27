@@ -21,8 +21,8 @@ const GOOD = { swr: 1.5, radiated: 60 };
 const ABOUT = {
   gain: "The strongest direction, compared with an antenna that radiates equally in all directions. All losses after the radio are counted, the coax included.",
   angle: "The angle above the horizon at which the gain is highest.",
-  dx: "Average gain at 2–10° above the horizon, in the direction of the highest gain, when the antenna's main lobe is at 45° or lower.",
-  nvis: "Average gain at 76–88° above the horizon, in the direction of the highest gain, when the antenna's main lobe is above 45°.",
+  dx: "Average gain at 2–10° above the horizon, in the direction of the highest gain, when the antenna's main lobe is at 60° or lower.",
+  nvis: "Average gain at 76–88° above the horizon, in the direction of the highest gain, when the antenna's main lobe is above 60°.",
   back: "The highest gain, compared with the gain in the opposite direction at the same angle above the horizon.",
   radiated: "The part of the radio's power that leaves as radio waves, added up over the whole sky.",
   output: "What the radio delivers. It is a setting of the radio.",
@@ -90,7 +90,7 @@ export function Results({ tools }: { tools: ReactNode }) {
       </div>
       <p className="sr" role="status">{s.fresh && !s.busy ? `Results at ${mhz(focus.f)} megahertz: SWR ${swrText(focus.swr)}, gain ${db(f.gain)} dBi.` : ""}</p>
       <div className="tiles">
-        <Tile label="SWR" value={swrText(focus.swr)} good={+focus.swr.toFixed(2) < GOOD.swr} about={`At the radio, for ${format(answer.z0, "resistance")}.`} note={pin ? `${word} ${swrText(swrAt(pin.points, focus.f))}` : undefined} />
+        <Tile label="SWR" value={focus.swr < 100 ? swrText(focus.swr) : ">100"} good={+focus.swr.toFixed(2) < GOOD.swr} about={`At the radio, for ${format(answer.z0, "resistance")}.`} note={pin ? `${word} ${swrText(swrAt(pin.points, focus.f))}` : undefined} />
         <Tile label="Gain" value={`${db(f.gain)} dBi`} note={old ? `${word} ${db(old.figures.gain)}` : undefined} about={ABOUT.gain} />
         <Tile label="Best angle" value={`${f.elevation}° up`} note={old ? `${word} ${old.figures.elevation}°` : all ? "all around" : `toward ${f.bearing}°`} about={ABOUT.angle} />
         <Tile label={REACH[far].label} value={`${db(f[far])} dBi`} note={old ? `${word} ${db(old.figures[far])}` : undefined} about={ABOUT[far]} />

@@ -6,6 +6,7 @@
   --elec:#1f5f99; --elec-fill:#e2eef8; --soil:#4f7a3a; --warn:#8a4e00; --warn-fill:#fff1d6; --faint:#646f69; --bad:#a32020; --bad-fill:#fde6e3; --good:#2d6a2a;
   --sel:#111; --focus:#1f5f99; --now:#257de0; --pinned:#f47230; --grid:#e4e7e3;
   --alarm:#d93636; /* red in both themes, for white text on it */
+  --arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6'%3E%3Cpath d='M0 0h9L4.5 6z' fill='%235d6862'/%3E%3C/svg%3E");
 }
 @media (prefers-color-scheme:dark){:root{
   color-scheme:dark;
@@ -13,6 +14,7 @@
   --support:#94a19a; --support-fill:#2b332f; --metal:#f0965a; --metal-fill:#3d2a1e; --metal-quiet:#6b4a35; --metal-hot:#ffb27d;
   --elec:#7cb6ea; --elec-fill:#1f3040; --soil:#8dbb74; --warn:#f2b559; --warn-fill:#3b2e17; --faint:#808b85; --bad:#ff9d92; --bad-fill:#452320; --good:#8fd08a;
   --sel:#fff; --focus:#7cb6ea; --now:#338ced; --pinned:#e76624; --grid:#2f3834;
+  --arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6'%3E%3Cpath d='M0 0h9L4.5 6z' fill='%239ba7a0'/%3E%3C/svg%3E");
 }}
 *{box-sizing:border-box}
 html,body,#root{height:100%}
@@ -27,6 +29,8 @@ button.link{border:0;background:none;padding:0 4px;color:var(--elec);font-size:1
 button.link.danger{color:var(--bad)}button.link:hover{background:none}button.link:hover:not(:disabled){text-decoration:underline}
 button.x{border:0;background:none;padding:0 6px;min-width:24px;min-height:24px;color:var(--muted)}
 input,select{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:4px 7px}
+/* Without the look of the system, which starts the text of a list further in than that of a field. */
+select{appearance:none;padding-right:20px;text-overflow:ellipsis;background-image:var(--arrow);background-repeat:no-repeat;background-position:right 7px center}
 input[type=radio]{margin:0 6px 0 0}
 /* What a field stands for while it is empty. The usual name of a part or an antenna looks like any other name until the field is selected, and can then be typed over. */
 ::placeholder{color:var(--faint);opacity:1}:is(.name,.title):not(:focus)::placeholder{color:var(--ink)}
@@ -46,7 +50,7 @@ kbd{font:12px/1 "Cascadia Mono",Consolas,monospace;border:1px solid var(--line);
 .big-view>.blocks,.big-view>.results{display:none}
 .big-results{grid-template-areas:"head head head" "left res res" "left res res" "left checks checks"}
 .big-results>.blocks,.big-results>.view{display:none}
-.big-results .chart svg{max-height:56vh}.big-results .polars{max-width:820px;margin:0 auto}.big-results .tiles{justify-content:flex-start;column-gap:36px}
+.big-results .chart svg{max-height:56vh}.big-results .polars{max-width:820px;margin:0 auto}.big-results .tiles{max-width:820px}
 
 header{grid-area:head;margin:0 -8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:7px}
 header .row{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
@@ -136,9 +140,10 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 
 .results{grid-area:res;container-type:inline-size}.results.stale .tiles,.results.stale .body{opacity:.55}
 .busy{font-weight:400}.busy::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--now);margin-right:6px}
-.tiles{display:grid;grid-template-columns:repeat(6,auto);gap:2px 10px;padding:2px 10px 6px;justify-content:space-between;flex:none}
-@container (max-width:439px){.tiles{grid-template-columns:repeat(3,auto)}}
-.tile{display:flex;flex-direction:column;min-width:0}.tile span{color:var(--muted);font-size:12px}.tile{cursor:help}.losses tr[title],.all-bands small[title]{cursor:help}.tile b{font-size:17px;font-weight:600;white-space:nowrap}.tile .good{color:var(--good)}.tile small{font-size:11.5px}
+/* The columns are as wide as the longest value each of them can hold, so that nothing moves when the values change. */
+.tiles{display:grid;grid-template-columns:minmax(0,56fr) minmax(0,75fr) minmax(0,63fr) minmax(0,75fr) minmax(0,73fr) minmax(0,60fr);gap:2px 6px;padding:2px 10px 6px;flex:none;font-variant-numeric:tabular-nums}
+@container (max-width:439px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.tile{display:flex;flex-direction:column;min-width:0}.tile span{color:var(--muted);font-size:12px}.tile{cursor:help}.losses tr[title],.all-bands small[title]{cursor:help}.tile b{font-size:17px;font-weight:600;white-space:nowrap}.tile .good{color:var(--good)}.tile small{font-size:11.5px;white-space:nowrap}
 /* Tabs over the full width: the open one belongs to what is below it, and the others lie behind. */
 .tabs{display:flex;flex:none;margin-top:4px;border-bottom:1px solid var(--line)}
 .tabs button{flex:1 1 0;min-width:0;padding:6px 4px;border:solid var(--line);border-width:1px 1px 0 0;border-radius:8px 8px 0 0;color:var(--muted);background:var(--bg);white-space:nowrap}
@@ -162,27 +167,27 @@ summary{cursor:pointer;color:var(--muted)}.scroll{overflow:auto;max-height:170px
 .empty{padding:14px 14px;color:var(--muted);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 pre{font:12px/1.4 "Cascadia Mono",Consolas,monospace;white-space:pre-wrap;margin:6px 0;user-select:text}
 
-.fields{overflow-y:auto;padding:3px 10px 12px;flex:1;min-height:0}
-.name{width:100%;font-weight:600;font-size:15px}
+/* Every value is in one column, whatever kind of field it is in: `--value` is its width. */
+.fields{overflow-y:auto;padding:3px 10px 12px;flex:1;min-height:0;--value:154px;line-height:20px /* whole pixels, or the text sits higher in one box than in the next */}
+.name{width:100%;height:32px;font-weight:600;font-size:15px}
 .about{color:var(--muted);font-size:13px;margin:2px 0 8px}
-.field{display:grid;grid-template-columns:minmax(0,1fr) 138px;gap:1px 8px;align-items:center;margin:6px 0}
-/* Lists and long texts take the room they need, so that everything stays on one line. */
-.field.pick-one{grid-template-columns:minmax(66px,1fr) fit-content(205px)}.field.roomy{grid-template-columns:auto minmax(0,1fr)}
-.field label{font-size:13px}.field input,.field select{width:100%;min-width:0}.field.pick-one select{min-width:138px}.field output{font-style:italic;color:var(--muted);text-align:right;font-size:13px}
+.field{display:grid;grid-template-columns:minmax(0,1fr) var(--value);gap:1px 8px;align-items:center;margin:6px 0}
+.field.roomy{grid-template-columns:1fr}
+.field label{font-size:13px;position:relative;top:1px}.field input,.field select{width:100%;min-width:0;height:30px}.field output,.comes-to{padding-left:8px;font-style:italic;color:var(--muted);font-size:13px}
+.field select{padding-block:5px 3px} /* the text of a list sits one pixel higher than that of a field */
 .field [title]{cursor:help}.field input[title]{cursor:text}.field select[title]{cursor:default}
 /* A field with a list of usual values: the list is as wide as the field, which covers all of it but the arrow. */
-.combo{display:grid;border-radius:5px}.combo>*,.combo::after{grid-area:1/1}.field .combo input[aria-invalid]{width:calc(100% - 26px);z-index:1;background:none;border-color:transparent}
-.combo::after{content:"";justify-self:end;align-self:center;width:6.5px;height:6.5px;margin:-4px 7px 0 0;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg);pointer-events:none}
+.combo{display:grid;border-radius:5px}.combo>*{grid-area:1/1}.field .combo input[aria-invalid]{width:calc(100% - 24px);z-index:1;background:none;border-color:transparent;padding-right:0}
 .combo select{color:transparent;forced-color-adjust:none}.combo option{color:var(--ink);background:var(--panel)}.combo:has([aria-invalid=true]) select{border-color:var(--bad)}
 .combo:has(:focus-visible){outline:2px solid var(--focus);outline-offset:1px}.combo :focus-visible{outline:none}
-.field input[aria-invalid=true]{border-color:var(--bad)}.comes-to{grid-column:2;font-size:12px;font-style:italic;color:var(--muted);text-align:right}
+.field input[aria-invalid=true]{border-color:var(--bad)}.comes-to{grid-column:2;font-size:12px}
 .field p{grid-column:1/-1;font-size:12px}.trim p:empty{margin:0}.help{font-size:12.5px}
 .fields h3{font-size:12.5px;color:var(--muted);margin:14px 0 2px;border-top:1px solid var(--line);padding-top:9px}
 .detail{display:flex;flex-direction:column;gap:8px;margin:12px 0}.detail label{display:grid;grid-template-columns:1fr 150px;align-items:center;gap:10px}.detail input,.detail select{width:100%}
 .trim>button{width:100%;padding-inline:4px;font-size:13px}.trim{margin-bottom:8px}.trim>p{margin-top:4px}
-.quick{display:flex;gap:5px;margin:4px 0 6px}.quick button{flex:1;padding:3px 2px;font-size:12px;line-height:1.25}.quick small{display:block;color:var(--muted);font-size:11.5px}.quick button[aria-pressed=true] small{color:inherit}
+.quick{display:flex;gap:5px;margin:4px 0 6px}.quick button{flex:1;padding:3px 2px;font-size:12px;line-height:15px}.quick small{display:block;color:var(--muted);font-size:11.5px}.quick button[aria-pressed=true] small{color:inherit}
 .plug-group{margin:8px 0 10px;padding-left:8px;border-left:2px solid var(--line)}.plug-group h4{display:flex;align-items:baseline;justify-content:space-between;margin:0;font-size:12.5px;font-weight:600}.plug-group h4 em{color:var(--warn);font-style:normal}
-.terminal{display:grid;grid-template-columns:88px 1fr;gap:6px;align-items:baseline;margin:5px 0;font-size:13px}.terminal em{color:var(--warn);font-style:normal;font-weight:600}.terminal ul{list-style:none;margin:0;padding:0}.terminal li{display:flex;justify-content:space-between;align-items:baseline}.terminal li button{border:0;background:none;padding:0 6px;min-width:24px;min-height:24px;color:var(--muted)}.terminal select{width:100%;padding:2px 4px;color:var(--muted)}
+.terminal{display:grid;grid-template-columns:minmax(0,1fr) var(--value);gap:8px;align-items:baseline;margin:5px 0;font-size:13px}.terminal em{color:var(--warn);font-style:normal;font-weight:600}.terminal ul{list-style:none;margin:0;padding:0}.terminal li{display:flex;justify-content:space-between;align-items:baseline}.terminal li button{border:0;background:none;padding:0 6px;min-width:24px;min-height:24px;color:var(--muted)}.terminal select{width:100%;padding-block:2px;color:var(--muted)}.terminal li{padding-left:8px}.terminal li:has(select){padding:0}
 .actions{display:flex;gap:8px;margin-top:14px;align-items:center;flex-wrap:wrap}.danger{color:var(--bad)}
 
 .checks{grid-area:checks;max-height:148px;overflow-y:auto!important;padding:6px;gap:4px}
@@ -201,7 +206,7 @@ dialog::backdrop{background:rgb(0 0 0/.35)}.sheet{padding:16px 20px 20px;display
 .deck{max-height:46vh;overflow:auto;background:var(--bg);border-radius:6px;padding:10px;white-space:pre}.keys td:last-child{text-align:left;white-space:normal}.keys td{padding:5px 6px}
 @media (max-height:960px){.part{padding-block:1px}}
 @media (max-height:720px){.app{grid-template-rows:auto minmax(150px,1fr) minmax(250px,1.28fr) auto}}
-@media (max-width:1240px){.field.pick-one{grid-template-columns:minmax(60px,1fr) fit-content(180px)!important}.field.pick-one select{min-width:116px}.field.roomy{grid-template-columns:auto minmax(0,1fr)!important}.app{grid-template-columns:270px minmax(360px,1.3fr) minmax(320px,1fr)}.key{font-size:11.5px;gap:0 3px}.key i{width:10px;margin-left:4px}.part{font-size:12px;padding-inline:4px}.field{grid-template-columns:minmax(0,1fr) 116px}}
+@media (max-width:1240px){.fields{--value:146px}.app{grid-template-columns:270px minmax(360px,1.3fr) minmax(320px,1fr)}.key{font-size:11.5px;gap:0 3px}.key i{width:10px;margin-left:4px}.part{font-size:12px;padding-inline:4px}}
 .unstable{margin:0;padding:0 12px 6px;font-size:12.5px;flex:none}.unstable b{color:var(--bad);font-weight:600}
 .all-bands{width:100%;border-collapse:collapse}.all-bands th,.all-bands td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}.all-bands th{font-weight:500;color:var(--muted);font-size:12.5px}.all-bands tr.on td{font-weight:600}
 input.soil{width:72px}

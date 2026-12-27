@@ -91,7 +91,8 @@ test("the power adds up, in the drawing as well, and explanations are only in to
   const parts = [await watts(/([\d.]+) W radiated/), await watts(/([\d.]+) W resistive losses/), await watts(/([\d.]+) W ground losses/), await watts(/([\d.]+) W lost(?: \||$)/)];
   expect(parts.reduce((t, w) => t + w, 0)).toBeCloseTo(100, 0);
   expect(Math.round(parts[0])).toBe(await number(page, "Radiated"));
-  expect(await number(page, "Best angle")).toBeLessThanOrEqual(45);
+  expect(await number(page, "Best angle")).toBeLessThanOrEqual(60);
+  const columns = () => page.locator(".tile").evaluateAll((all) => all.map((t) => t.getBoundingClientRect().left)), before = await columns();
   expect(await number(page, "DX gain")).toBeLessThan(await number(page, "Gain"));
   await expect(tileOf(page, "DX gain")).toHaveAttribute("title", /^Average gain at 2–10° above the horizon/);
   await expect(page.locator(".results")).not.toContainText("Average");
@@ -108,8 +109,10 @@ test("the power adds up, in the drawing as well, and explanations are only in to
   await shot(page, "power");
   await open(page, "Inverted V");
   await settled(page);
-  expect(await number(page, "Best angle")).toBeGreaterThan(45);
+  expect(await number(page, "Best angle")).toBeGreaterThan(60);
   await expect(tileOf(page, "NVIS gain")).toBeVisible(); await expect(tileOf(page, "DX gain")).toHaveCount(0);
+  await expect(tileOf(page, "NVIS gain")).toHaveAttribute("title", /main lobe is above 60°/);
+  expect(await columns()).toEqual(before); // other numbers don't move them
   await shot(page, "nvis");
 });
 
@@ -477,20 +480,26 @@ test("settings are checked as they are typed, take formulas, and change with the
   await shot(page, "feet");
 });
 
-test("every setting of every part is on one line, with its explanation in a tooltip", async ({ page }) => {
+test("every setting of every part is on one line, in one column, with its explanation in a tooltip", async ({ page }) => {
   await open(page, "Yagi"); await settled(page);
   const side = page.getByRole("region", { name: "Selected part" });
   const look = () => side.evaluate((el) => {
-    const out: string[] = [], pen = document.createElement("canvas").getContext("2d")!;
+    const out: string[] = [], pen = document.createElement("canvas").getContext("2d")!, column = new Set<string>();
     for (const f of el.querySelectorAll(".field")) {
       const l = f.querySelector("label")!, c = f.querySelector<HTMLElement>(":scope > :is(input,select,output), .combo > input")!, a = l.getBoundingClientRect(), b = c.getBoundingClientRect(), s = getComputedStyle(c);
       if (a.height > 22) out.push(`${l.textContent} takes two lines`);
-      if (Math.abs(a.top + a.height / 2 - b.top - b.height / 2) > 4) out.push(`${l.textContent} isn't beside its value`);
+      if (f.matches(".roomy")) { if (Math.abs(a.left - b.left) > 0.1) out.push(`${l.textContent} isn't above its value`); } // long texts have a line to themselves
+      else {
+        if (Math.abs(a.top + a.height / 2 - b.top - b.height / 2) > 2) out.push(`${l.textContent} isn't beside its value`);
+        column.add(`${Math.round((b.left + parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth)) * 10) / 10}`); // where the text starts
+      }
+      if (c.matches("input, select") && b.height !== 30) out.push(`${l.textContent} is ${b.height} high`);
       pen.font = `${s.fontSize} ${s.fontFamily}`;
       const text = c instanceof HTMLSelectElement ? c.selectedOptions[0].text : c instanceof HTMLInputElement ? c.value : "";
       if (pen.measureText(text).width + (c instanceof HTMLSelectElement ? 30 : 16) > b.width) out.push(`${l.textContent} is cut off: ${text}`);
       if (l.title !== c.title) out.push(`${l.textContent} has two explanations`);
     }
+    if (column.size > 1) out.push(`the values start at ${[...column].join(", ")}`);
     return [...out, ...[...el.querySelectorAll(".help")].filter((x) => x.textContent && !x.closest(".trim")).map((x) => `visible: ${x.textContent}`)];
   });
   for (const units of ["Metric", "Feet"]) {

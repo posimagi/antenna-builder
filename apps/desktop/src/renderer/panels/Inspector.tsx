@@ -85,7 +85,7 @@ function Field({ label, value, kind, help, computed, step, put, check, places, e
 function Choice({ label, value, options, onPick, help }: { label: string; value: string; options: [string, string][]; onPick: (v: string) => void; help?: string }) {
   const id = useId();
   return (
-    <div className="field pick-one"><label htmlFor={id} title={help}>{label}</label>
+    <div className="field"><label htmlFor={id} title={help}>{label}</label>
       <select id={id} value={value} title={help} onChange={(e) => onPick(e.target.value)}>{!options.some(([v]) => v === value) && <option value={value}>{value || "–"}</option>}{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
     </div>
   );

@@ -321,7 +321,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     about: "Where the power goes in, and where SWR is measured.",
     props: [
       { key: "power", label: "Power", kind: "power", default: "100 W", min: 0.001, max: 1e6, help: "With an amplifier, this is what comes out of it." },
-      { key: "impedance", label: "Reference impedance", kind: "resistance", default: "50 ohm", min: 1, max: 5000, help: "SWR is 1 at this impedance." },
+      { key: "impedance", label: "Impedance", kind: "resistance", default: "50 ohm", min: 1, max: 5000, help: "SWR is 1 at this impedance." },
     ],
     terminals: () => plug("antenna", "Antenna jack", COAX_PLUG),
   },
