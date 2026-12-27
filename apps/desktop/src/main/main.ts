@@ -201,7 +201,8 @@ else {
   void app.whenReady().then(() => {
     if (!existsSync(join(__dirname, "renderer", "index.html")) && !process.env.APP_DEV_URL) { dialog.showErrorBox(APP_NAME, "The app hasn't been built. Run: npm run build"); app.quit(); return; }
     nativeTheme.themeSource = readSettings().theme;
-    Menu.setApplicationMenu(null); // the menu bar is part of the page, where it follows the theme
+    // The menu bar is part of the page, where it follows the theme. But on a Mac, copying and pasting only work with a menu that has them.
+    Menu.setApplicationMenu(process.platform === "darwin" ? Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }]) : null);
     createWindow();
   });
   app.on("window-all-closed", () => app.quit());

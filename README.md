@@ -5,23 +5,23 @@ the app shows its SWR, pattern, and losses. The calculation is done by NEC-2 or 
 
 **This is an early version.** The name is tentative.
 
-## What you need
+## Getting started
 
-- Windows 11, and [Node.js](https://nodejs.org) 24 or later
-- An engine for the calculation. The app offers to fetch **NEC-2** for you. It is free, and suits most antennas above the ground. **NEC-5** is more exact and can calculate
-  buried radials. It is licensed separately by Lawrence Livermore National Laboratory and isn't included
-
-## Starting it
+There are no finished downloads yet. With [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org) 24 or later, this builds the app and opens it:
 
 ```
+git clone https://github.com/posimagi/antenna-builder.git
+cd antenna-builder
 npm install
 npm start
 ```
 
-The first time, an arrow points to the engine selector at the top right. Install NEC-2 or add NEC-5 there. The app remembers it.
+**[INSTALL.md](INSTALL.md) has the steps for Windows, macOS, and Linux,** and what to do if something goes wrong.
 
-Ctrl+C in the terminal closes the app. In a plain Command Prompt, npm itself asks "Terminate batch job" afterward. `node tools/start.mjs` starts the app without
-that question.
+The app needs an engine for the calculation, and an arrow shows where to add one. **NEC-2** is free, suits most antennas above the ground, and is fetched by the app
+if you ask for it. **NEC-5** is more exact and can calculate buried radials. It is licensed separately by Lawrence Livermore National Laboratory and isn't included.
+
+## Files
 
 Antennas are saved as readable YAML files, described in [docs/FILE-FORMAT.md](docs/FILE-FORMAT.md). They can also be calculated without the app:
 
@@ -31,7 +31,7 @@ npm run cli -- my-antenna.yaml
 
 NEC-2 is [nec2c](https://github.com/charlieh0tel/nec2-js) by Neoklis Kyriazis (5B4AZ), compiled to WebAssembly by the project nec2c-wasm.
 
-`CLAUDE.md` describes the code, and `docs/PLAN.md` the plan.
+[CLAUDE.md](CLAUDE.md) describes the code, and [docs/PLAN.md](docs/PLAN.md) the plan.
 
 ## License
 

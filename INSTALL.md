@@ -1,0 +1,78 @@
+# Building from source
+
+There are no finished downloads yet, so for now the app is built on your own computer. That takes a few minutes the first time.
+
+| System | State |
+|---|---|
+| Windows 11 | Used and tested all the time |
+| Linux | Builds, opens, and calculates with NEC-2 on Ubuntu 26.04 |
+| macOS | Not tried yet. These steps should work, and reports are welcome |
+
+## 1. Get Git and Node.js
+
+The app needs [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org) 24 or later. `node --version` shows what you have.
+
+- **Windows:** use the installers from both sites.
+- **macOS:** use the installer from nodejs.org, or `brew install git node` with Homebrew.
+- **Linux:** Git comes with your distribution. Its Node.js is often older than 24. If so, use a download from nodejs.org.
+
+## 2. Build and start the app
+
+The same on every system, in a terminal:
+
+```
+git clone https://github.com/posimagi/antenna-builder.git
+cd antenna-builder
+npm install
+npm start
+```
+
+The first start also downloads Electron, which is about 120 MB. After that, `npm start` is all it takes. Ctrl+C in the terminal closes the app.
+
+## 3. Add an engine
+
+The app needs an engine for the calculation. An arrow points to the engine selector at the top right.
+
+- **NEC-2** is free. Choose "Install NEC-2", and the app fetches it. It has been tried on Windows and Linux.
+- **NEC-5** has to be licensed from Lawrence Livermore National Laboratory. Choose the program file, which is usually called `NEC5CL_x13.exe`. It has only been tried on
+  Windows.
+
+## Getting a newer version
+
+```
+git pull
+npm install
+npm start
+```
+
+Your settings and antennas stay. Antennas are where you saved them, and the settings are in a folder called `antenna-builder`:
+
+| System | Folder |
+|---|---|
+| Windows | `%APPDATA%\antenna-builder` |
+| macOS | `~/Library/Application Support/antenna-builder` |
+| Linux | `~/.config/antenna-builder` |
+
+## If something goes wrong
+
+| What you see | What helps |
+|---|---|
+| `npm` isn't found | Open a new terminal after installing Node.js |
+| Syntax errors, or `Unsupported engine` | Node.js is older than 24 |
+| "The packages aren't installed yet" | Run `npm install` first |
+| "If Electron is missing" | Run `node node_modules/electron/install.js` |
+| Windows asks "Terminate batch job (Y/N)?" after Ctrl+C | That question comes from npm. `node tools/start.mjs` starts the app without it |
+| Linux: "The SUID sandbox helper binary was found, but is not configured correctly" | Ubuntu 24.04 and later block the sandbox of programs that they don't know. Run `sudo chown root node_modules/electron/dist/chrome-sandbox`, and then `sudo chmod 4755 node_modules/electron/dist/chrome-sandbox` |
+| Linux: "error while loading shared libraries" | Install the library that the message names |
+| "The 3D view requires WebGL" | Update the graphics driver. The rest of the app works without it |
+| WSL: "the project has to be in a Windows folder" | In WSL, `npm start` opens the app on the Windows side, so clone the project into a folder under `/mnt/c`, and use the Node.js of Windows for `npm install` |
+
+## Checking your changes
+
+| Command | What it does |
+|---|---|
+| `npm run check` | Types, style, and all tests without the app. Tests that need NEC-5 are skipped where it isn't found |
+| `npm run test:app` | Drives the real app. Needs NEC-5 on Windows |
+| `npm run cli -- dipole` | Calculates a ready-made design or an antenna file without the app |
+
+`CLAUDE.md` describes how the code is laid out.
