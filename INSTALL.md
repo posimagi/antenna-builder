@@ -46,12 +46,12 @@ npm install
 npm start
 ```
 
-Your settings and antennas stay. Antennas are where you saved them, and the settings are in a folder called `antenna-builder`:
+Your settings and antennas stay. Antennas are where you saved them, and the settings are in this folder:
 
 | System | Folder |
 |---|---|
-| Windows | `%APPDATA%\antenna-builder` |
-| macOS | `~/Library/Application Support/antenna-builder` |
+| Windows | `%APPDATA%\Antenna Builder` |
+| macOS | `~/Library/Application Support/Antenna Builder` |
 | Linux | `~/.config/antenna-builder` |
 
 ## If something goes wrong

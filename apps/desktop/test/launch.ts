@@ -16,7 +16,7 @@ export function launch(folder: string) {
 /** `engine` is the one in the list at the start. Without it the list is empty, as on the first launch. */
 export const test = base.extend<{ app: ElectronApplication; page: Page; folder: string; engine: string | null }>({
   // eslint-disable-next-line no-empty-pattern
-  folder: async ({}, use) => { const d = await mkdtemp(join(tmpdir(), "antenna-builder-test-")); await use(d); await rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); },
+  folder: async ({}, use) => { const d = await mkdtemp(join(tmpdir(), "Antenna Builder test ")); await use(d); await rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); },
   // eslint-disable-next-line no-empty-pattern
   engine: async ({}, use) => { await use(await findNec5()); },
   app: async ({ folder, engine }, use) => {

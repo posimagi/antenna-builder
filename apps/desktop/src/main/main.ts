@@ -3,16 +3,17 @@ import { open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, normalize } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, screen, shell, utilityProcess, type UtilityProcess } from "electron";
-import { APP_FOLDER, APP_NAME } from "../shared/name.ts";
+import { APP_NAME } from "../shared/name.ts";
 import { LEAST, placeOf, usual } from "./bounds.ts";
 import { included, withNec2 } from "./engines.ts";
+import { ownFolder, SETTINGS } from "./folder.ts";
 import type { KnownEngine, License, Settings, UpdateCheck } from "../shared/protocol.ts";
 
 const testing = process.env.APP_TEST === "1"; // tests keep the window off the screen and use their own settings folder
 app.setName(APP_NAME);
 /** Windows picks the drawing for each size from its own kind of file. */
 const ICON = join(__dirname, process.platform === "win32" ? "icon.ico" : "icon.png");
-app.setPath("userData", process.env.APP_DATA ?? join(app.getPath("appData"), APP_FOLDER));
+app.setPath("userData", process.env.APP_DATA ?? ownFolder(app.getPath("appData")));
 
 let win: BrowserWindow | null = null, solver: UtilityProcess | null = null, unsaved = false, closing = false, quitting = false;
 /** Files the user picked in a dialog. The interface can't write anywhere else. */
@@ -28,7 +29,7 @@ const exits: number[] = [];
 // ---------- settings ----------
 
 const defaults: Settings = { engines: [], units: "metric", theme: "system", region: "us", zoom: 1, started: false, autoUpdate: false };
-const settingsFile = () => join(app.getPath("userData"), "settings.local.json");
+const settingsFile = () => join(app.getPath("userData"), SETTINGS);
 let settings: Settings | null = null;
 
 function readSettings(): Settings {
