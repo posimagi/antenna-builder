@@ -57,7 +57,7 @@ test("every starter opens and gives results", async ({ page }) => {
   await shot(page, "yagi-power");
 });
 
-test("the 3D view starts with the antenna and its pattern, and can show the coordinates instead", async ({ app, page }) => {
+test("the 3D view starts with the antenna and its pattern, and the dimensions are in a tab beside it", async ({ app, page }) => {
   await open(page, "Three-element Yagi");
   await settled(page);
   const view = page.locator("section.view"), button = (name: string) => view.getByRole("button", { name, exact: true });
@@ -78,11 +78,13 @@ test("the 3D view starts with the antenna and its pattern, and can show the coor
   await expect(view.locator(".amps")).toHaveCount(0); // no wires, so no scale for their colors
   await button("Show antenna").click(); expect(await apart(await picture(), both)).toBeLessThan(10);
 
-  await button("Computed coordinates").click();
+  const tab = (name: string) => view.getByRole("tab", { name, exact: true });
+  await expect(view.getByRole("tab")).toHaveText(["3D view", "Dimensions"]); await expect(tab("3D view")).toHaveAttribute("aria-selected", "true");
+  await tab("Dimensions").click(); await expect(view.getByRole("tabpanel", { name: "Dimensions" })).toBeVisible(); await expect(view.getByRole("group", { name: "Zoom of the 3D view" })).toHaveCount(0);
   await expect(view.locator("canvas")).toBeHidden(); await expect(view.getByRole("table")).toBeVisible(); await expect(view.getByRole("cell", { name: "Reflector" }).first()).toBeVisible();
-  await shot(page, "view-coordinates");
-  await button("3D view").click();
-  await expect(view.getByRole("table")).toHaveCount(0); expect(await apart(await picture(), both)).toBeLessThan(10); // seen from the same side as before
+  await shot(page, "view-dimensions");
+  await page.keyboard.press("ArrowLeft"); await expect(tab("3D view")).toBeFocused();
+  await expect(view.getByRole("table")).toHaveCount(0); await tab("3D view").blur(); expect(await apart(await picture(), both)).toBeLessThan(10); // seen from the same side as before
 });
 
 test("the drawing says which way is to the right, and shows supports on their own side", async ({ page }) => {

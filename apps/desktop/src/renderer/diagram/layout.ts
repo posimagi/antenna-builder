@@ -340,6 +340,8 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     if (b.type === "boom") return ahead([n, w]) < 0.9998 * far ? `, toward ${degrees(n, w)}°` : "";
     return ahead([n, w]) < 0.9998 * far ? `, broadside toward ${degrees(-w, n)}°` : "";
   };
+  /** How far along its support a boom or a horizontal element is, from the start of that support: the foot of a mast. */
+  const upAt = (b: Block): string => { const q = parent(b); return q && c.rails[q.id] ? `, at ${o.show(c.along[b.id] ?? reach(c.rails[q.id].points, c.places[b.id]))}` : ""; };
   /** The size of something that stands on the ground, and how far in front of the drawing's plane or behind it that is, because left and right don't show it. */
   const sizeOf = (b: Block): string => {
     const q = c.places[b.id], off = q && through ? away(q) - away(through) : 0, across = q && through ? ahead(q) - ahead(through) : 0, s = Math.sign(off);
@@ -492,23 +494,28 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         break;
       }
       case "boom": {
-        // Its name goes below it, into the first gap that is wide enough. If there is none, it goes farther down, at the end where no feedline comes down.
+        // Its name goes below it, into the first gap that is wide enough, or below the near ends of the elements, where only the mast and feedlines are in the way.
+        // If there is no room there either, it goes farther down, at the end where no feedline comes down.
         const way = fronts[b.id], share = (d: number) => (way > 0 ? d : 1 - d);
         const fedRight = inner.some((q) => q.mount?.on === b.id && isDriven(q, p) && boomPx * (1 - share((c.along[q.id] ?? 0) / (rail.length || 1))) < 130);
         const by = Math.min(at.y, ground - 110), x0 = at.x - boomPx * share(hold(b)), x1 = x0 + boomPx, n = rail.length, step = [1, 2.5, 5, 10, 20, 50, 100].map((s) => s * 10 ** (Math.floor(Math.log10(n)) - 1)).find((s) => n / s <= 14) ?? n;
-        const sub = `${o.show(n)}${b.metal === true ? ", metal" : ""}${elsewhereTo(b)}`, need = Math.max(7.4 * brief(name(b)).length, 6.2 * sub.length) + 16;
+        const sub = `${o.show(n)}${upAt(b)}${b.metal === true ? ", metal" : ""}${elsewhereTo(b)}`, need = Math.max(7.4 * brief(name(b)).length, 6.2 * sub.length) + 16;
         const trunk = up?.type === "tree" ? bar.get(up.id)!.drawn![0].x : at.x;
         const busy = [[x0, x0], [Math.min(at.x, trunk) - 14, Math.max(at.x, trunk) + 14], ...inner.filter((q) => q.mount?.on === b.id).map((q) => {
           const x = x0 + boomPx * share((c.along[q.id] ?? 0) / (n || 1)), more = isUpright(q) || hasStub(q) || inner.some((z) => z.mount?.on === q.id) ? 110 : 0;
           const bent = Math.min((v(q, "bendLength") * boomPx) / n, 150), [back, ahead] = ["back", "forward"].map((k) => (propText(q, "bend") === k ? bent : 0));
           return [x - DEPTH.x - 12 - Math.max(more, back), x + Math.max(isDriven(q, p) ? 130 : 14 + more, ahead)];
-        }), [x1, x1]].sort((q, r) => q[0] - r[0]);
-        let end = x0, spot: number | null = null;
-        for (const [from, to] of busy) { if (spot === null && from - end >= need) spot = (end + from) / 2; end = Math.max(end, to); }
+        }), [x1, x1]];
+        const lower = [[x0 - deep.x, x0 - deep.x], busy[1], ...inner.filter((q) => q.mount?.on === b.id).flatMap((q) => {
+          const x = x0 + boomPx * share((c.along[q.id] ?? 0) / (n || 1)), more = isUpright(q) || inner.some((z) => z.mount?.on === q.id);
+          return more || propText(q, "bend") === "down" ? [[x - deep.x - 122, x + 130]] : isDriven(q, p) ? [[x - 46, x + (hasStub(q) ? 175 : PAIR.gap + 22)]] : []; // a hairpin or a stub hangs on the right
+        }), [x1, x1]];
+        const gap = (all: number[][]) => { let end = all[0][0]; for (const [from, to] of [...all].sort((q, r) => q[0] - r[0])) { if (from - end >= need) return (end + from) / 2; end = Math.max(end, to); } return null; };
+        const high = gap(busy), spot = high ?? gap(lower), below = high === null ? 22 - deep.y : 24, foot = Math.min(at.x, trunk) - 14 - need, past = Math.max(at.x, trunk) + 14 + need;
         put({
           block: b.id, kind: b.metal === true ? "metal" : "support", pts: way > 0 ? [{ x: x0, y: by }, { x: x1, y: by }] : [{ x: x1, y: by }, { x: x0, y: by }], length: n, width: 11, title: name(b),
           sub, ...(stacked(b) ? { label: { x: fedRight ? x0 - 18 : x1 + 18, y: by + (fedRight ? -18 : 14) }, anchor: fedRight ? "end" as const : "start" as const } // beside its end, where no element is in the way
-            : spot !== null ? { label: { x: spot, y: by + 24 }, anchor: "middle" as const } : { label: { x: fedRight ? x0 : x1, y: by + 92 }, anchor: fedRight ? "start" as const : "end" as const }), ...slide,
+            : spot !== null ? { label: { x: spot, y: by + below }, anchor: "middle" as const } : { label: { x: fedRight ? Math.min(x0, foot) : Math.max(x1, past), y: by + 92 }, anchor: fedRight ? "start" as const : "end" as const }), ...slide,
           ticks: Array.from({ length: Math.floor(n / step + 1e-6) + 1 }, (_, i) => ({ x: (way > 0 ? x0 : x1) + (way * boomPx * i * step) / n, y: by })),
         });
         break;
@@ -532,7 +539,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         } else {
           const all = fanned(b), k = Math.max(0, all.indexOf(b)), mid = { x: at.x, y: at.y + FAN.step * k }, hang = { down: 26, up: -26 }[propText(b, "bend")] ?? 0;
           const drop = v(b, "droop"), half = Math.max(50, (170 * n) / c.rails[all[0]?.id ?? b.id].length), dx = half * Math.cos(drop), dy = Math.min(half * Math.sin(drop), Math.max(0, ground - mid.y - 12));
-          put({ block: b.id, kind: "metal", ...hollow, pts: [...(hang ? [{ x: mid.x - dx, y: mid.y + dy + hang }] : []), { x: mid.x - dx, y: mid.y + dy }, mid, { x: mid.x + dx, y: mid.y + dy }, ...(hang ? [{ x: mid.x + dx, y: mid.y + dy + hang }] : [])], length: n, width: two ? 16 : 8, title: name(b), sub: `${o.show(n)}${also}${elsewhereTo(b)}`, label: { x: at.x, y: at.y - 30 - FAN.name * (all.length - 1 - k) }, anchor: "middle", ...slide, ...(host ? { at: mid } : {}) });
+          put({ block: b.id, kind: "metal", ...hollow, pts: [...(hang ? [{ x: mid.x - dx, y: mid.y + dy + hang }] : []), { x: mid.x - dx, y: mid.y + dy }, mid, { x: mid.x + dx, y: mid.y + dy }, ...(hang ? [{ x: mid.x + dx, y: mid.y + dy + hang }] : [])], length: n, width: two ? 16 : 8, title: name(b), sub: `${o.show(n)}${upAt(b)}${also}${elsewhereTo(b)}`, label: { x: at.x, y: at.y - 30 - FAN.name * (all.length - 1 - k) }, anchor: "middle", ...slide, ...(host ? { at: mid } : {}) });
         }
         break;
       }

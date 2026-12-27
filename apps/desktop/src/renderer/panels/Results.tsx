@@ -10,6 +10,7 @@ import { swrText } from "../diagram/Diagram.tsx";
 import { showEngines } from "./Engines.tsx";
 import { compareWithDipole } from "../solver.ts";
 import { openDialog, setBand, setFocus, useApp } from "../store.ts";
+import { Tabs } from "./Tabs.tsx";
 
 /** The steps of a pattern can be as fine as a quarter of a degree. */
 const angle = (n: number) => String(+n.toFixed(1));
@@ -80,14 +81,6 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
   }
   const f = focus.figures, word = s.pinned?.word, pin = s.pinned?.answers[s.band], old = pin?.focus, all = f.beamwidth === null && f.frontToBack < 1.5;
   const { grid } = focus.pattern, free = grid.dTheta * (grid.thetas - 1) > 90, high = f.elevation > 70 && !free, side = high ? 30 : f.elevation, outer = Math.max(f.gain, old?.figures.gain ?? -99), far = reach(f);
-  /** Arrow keys go from tab to tab, as everywhere else. */
-  const step = (e: React.KeyboardEvent<HTMLButtonElement>) => {
-    const all = [...e.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>("[role=tab]")], at = all.indexOf(e.currentTarget), to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: all.length - 1 }[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    const next = all[(to + all.length) % all.length];
-    next.focus(); next.click();
-  };
   return (
     <section className={`results ${s.fresh ? "" : "stale"}`} role={role} aria-label="Results" aria-busy={s.busy}>
       <h2>Results at {mhz(focus.f)} MHz {s.busy && <span className="busy">calculating {answer.points.length} of {answer.expected}</span>}
@@ -110,9 +103,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
         <Tile label="Radiated" value={`${Math.round(f.radiated * 100)}%`} note={old ? `${word} ${Math.round(old.figures.radiated * 100)}%` : undefined} good={Math.round(f.radiated * 100) > GOOD.radiated} about={ABOUT.radiated} />
       </div>
       {s.stability && !s.stability.stable && <p className="unstable" role="alert"><b>⚠ This calculation isn't stable.</b> {s.stability.reason}</p>}
-      <div className="tabs" role="tablist">
-        {([["swr", "SWR"], ["pattern", "Pattern"], ["power", "Power"], ...(s.project.bands.length > 1 ? [["bands", "All bands"]] : [])] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" id={`tab-${k}`} aria-selected={tab === k} aria-controls="tab-panel" tabIndex={tab === k ? 0 : -1} onClick={() => setTab(k)} onKeyDown={step}>{l}</button>)}
-      </div>
+      <Tabs label="Results" panel="tab-panel" now={tab} onPick={setTab} all={[["swr", "SWR"], ["pattern", "Pattern"], ["power", "Power"], ...(s.project.bands.length > 1 ? [["bands", "All bands"] as const] : [])]} />
       {s.pinned && <div className="legend">{((tab === "swr" && !table) || tab === "pattern") && <><span><i className="now" />Now</span><span><i className="pinned" />{s.pinned.word === "was" ? "Pinned" : s.pinned.label[0].toUpperCase() + s.pinned.label.slice(1)}</span></>}{!pin && <em>{s.pinned.word === "dipole" ? "No results for the dipole on this band yet." : "The pinned version has no results for this band."}</em>}
         {old && Math.abs(old.f - focus.f) > 1e-6 && <em>Its gain and pattern are for {mhz(old.f)} MHz.</em>}</div>}
       <div className={`body ${tab}`} role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`} tabIndex={0}>

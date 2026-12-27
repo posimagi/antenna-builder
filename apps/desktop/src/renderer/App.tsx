@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { runKey, shown, ZOOM_STEP } from "./commands.ts";
 import { Diagram } from "./diagram/Diagram.tsx";
 import { Checks } from "./panels/Checks.tsx";
-import { Coordinates } from "./panels/Coordinates.tsx";
 import { Dialogs } from "./panels/Dialogs.tsx";
+import { Dimensions } from "./panels/Dimensions.tsx";
 import { Divider, sizesOf } from "./panels/Divider.tsx";
 import { Guard } from "./panels/Guard.tsx";
 import { Header } from "./panels/Header.tsx";
@@ -11,6 +11,7 @@ import { Inspector } from "./panels/Inspector.tsx";
 import { NewAntenna } from "./panels/NewAntenna.tsx";
 import { Palette } from "./panels/Palette.tsx";
 import { Results } from "./panels/Results.tsx";
+import { Tabs } from "./panels/Tabs.tsx";
 import { Tip } from "./panels/Tip.tsx";
 import { isUnsaved, openDialog, type Pane, select, showDrawing, undo, useApp, zoomDrawing } from "./store.ts";
 import { camera, View3d } from "./View3d.tsx";
@@ -47,7 +48,7 @@ function Drawing() {
 }
 
 export function App() {
-  const big = useApp((s) => s.big), setBig = (big: Pane | null) => useApp.setState({ big }), panes = useApp((s) => s.settings.panes), [numbers, setNumbers] = useState(false);
+  const big = useApp((s) => s.big), setBig = (big: Pane | null) => useApp.setState({ big }), panes = useApp((s) => s.settings.panes), [shape, setShape] = useState<"view" | "dimensions">("view");
   const choosing = useApp((s) => s.choosing), empty = useApp((s) => !s.project.blocks.length), zoom = useApp((s) => s.view.zoom);
   useEffect(() => { if (choosing && big && big !== "blocks") useApp.setState({ big: null }); }, [choosing, big]); // it would be out of sight
   // The keyboard goes on in the drawing when the start page is left.
@@ -63,10 +64,10 @@ export function App() {
       <aside className="left"><Palette /><Inspector /><Divider name="parts" /></aside>
       {choosing ? <main className="blocks" aria-label="New antenna"><h2>New antenna<span className="grow" />{!empty && <button className="link" onClick={showDrawing}>Cancel</button>}</h2><NewAntenna /></main>
         : <main className="blocks" aria-label="Blocks" ref={main} tabIndex={-1}><h2>Blocks <span className="key"><span><i className="support" />Support</span><span><i className="metal" />Conductor</span><span><i className="elec" />Feed system</span></span><span className="grow" /><Zoom what="the drawing" zoom={zoom} more={() => zoomDrawing(ZOOM_STEP)} less={() => zoomDrawing(1 / ZOOM_STEP)} fit={() => zoomDrawing(0)} />{enlarge("blocks", "the blocks")}</h2><Drawing /></main>}
-      <section className="view" role={big === "view" ? "main" : undefined} aria-label={numbers ? "Computed coordinates" : "3D view"}><h2>{numbers ? "Computed coordinates" : "3D view"}<span className="grow" />
-        <button className="swap" onClick={() => setNumbers(!numbers)}>{numbers ? "3D view" : "Computed coordinates"}</button>
-        {!numbers && <Zoom what="the 3D view" more={() => camera.current?.("+")} less={() => camera.current?.("-")} fit={() => camera.current?.("0")} />}{enlarge("view", numbers ? "the coordinates" : "the 3D view")}</h2>
-        <View3d hidden={numbers} />{numbers && <Coordinates />}</section>
+      <section className="view" role={big === "view" ? "main" : undefined} aria-label="3D view and dimensions"><div className="tab-row">
+        <Tabs label="Antenna" panel="view-panel" now={shape} onPick={setShape} all={[["view", "3D view"], ["dimensions", "Dimensions"]]} /><span className="grow" />
+        {shape === "view" && <Zoom what="the 3D view" more={() => camera.current?.("+")} less={() => camera.current?.("-")} fit={() => camera.current?.("0")} />}{enlarge("view", shape === "view" ? "the 3D view" : "the dimensions")}</div>
+        <div className="panel" role="tabpanel" id="view-panel" aria-labelledby={`tab-${shape}`}><View3d hidden={shape !== "view"} />{shape === "dimensions" && <Dimensions />}</div></section>
       <Results main={big === "results"} tools={enlarge("results", "the results")} />
       <Checks />
       <div className="dividers" role="region" aria-label="Sizes of the panes"><Divider name="left" />{!big && <><Divider name="right" /><Divider name="view" /></>}<Divider name="checks" /></div>

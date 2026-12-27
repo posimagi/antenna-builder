@@ -104,6 +104,13 @@ describe("left and right", () => {
     const two = addPart(made("yagi"), "boom", { target: { on: "mast", at: "8 m" } }), other = two.project.blocks.find((b) => b.id === two.id)!; expect(sub(two.project, two.id)).not.toContain("toward");
     expect(sub(updateBlock(two.project, other.id, { heading: "120 deg" }), two.id)).toMatch(/, toward 120°$/);
   });
+  it("says how far up its support a dipole or a boom is, from the foot of the support", () => {
+    const sub = (p: Project, type: string) => scene(p).bars.find((b) => b.block === p.blocks.find((x) => x.type === type)!.id)!.sub, m = (v: number) => format(v, "length");
+    const p = made("dipole"), mast = p.blocks.find((b) => b.type === "mast")!, el = p.blocks.find((b) => b.type === "element")!, half = updateBlock(p, el.id, { mount: { ...el.mount!, at: "50%" } });
+    expect(sub(p, "element")).toMatch(/, at 10\.00 m$/); expect(sub(half, "element")).toMatch(/^\S+ m, at 5\.00 m$/);
+    expect(sub(updateBlock(half, mast.id, { mount: { on: "ground", offset: ["0 m", "0 m", "3 m"] } }), "element")).toMatch(/, at 5\.00 m$/); // not from the ground
+    expect(sub(made("yagi"), "boom")).toBe(`${m(5.4)}, at ${m(12)}`); expect(sub(updateBlock(made("yagi"), "boom", { metal: true }), "boom")).toBe(`${m(5.4)}, at ${m(12)}, metal`);
+  });
   it("puts a support where it is dropped", () => {
     const p = made("delta"), c0 = compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), order = scene(p).posts.map((q) => q.block), north = (q: Project, id: string) => compile(q, { ground: groundOf(q), designMHz: designMHz(q) }).places[id][0];
     expect(order).toEqual(["south", "apex", "north"]);

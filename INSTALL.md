@@ -6,7 +6,7 @@ There are no finished downloads yet, so for now the app is built on your own com
 |---|---|
 | Windows 10 and later | Used and tested all the time on Windows 11 |
 | Linux | Builds, opens, and calculates with NEC-2 on Ubuntu 26.04 |
-| macOS 13 and later | Not tried yet. These steps should work, and reports are welcome |
+| macOS 13 and later | Builds and runs on a Mac with Apple Silicon. Not tried on one with an Intel processor |
 
 ## 1. Get Git and Node.js
 
@@ -63,6 +63,7 @@ Your settings and antennas stay. Antennas are where you saved them, and the sett
 | Windows asks "Terminate batch job (Y/N)?" after Ctrl+C | That question comes from npm. `node tools/start.mjs` starts the app without it |
 | Linux: "The SUID sandbox helper binary was found, but is not configured correctly" | Ubuntu 24.04 and later block the sandbox of programs that they don't know. Run `sudo chown root node_modules/electron/dist/chrome-sandbox`, and then `sudo chmod 4755 node_modules/electron/dist/chrome-sandbox` |
 | Linux: "error while loading shared libraries" | Install the library that the message names |
+| macOS: "sandbox_extension_issue_file failed for …/Electron Helper.app/Contents/Resources: 1 (Operation not permitted)" in the terminal | Nothing has to be done as long as the app works. [Another app with the same Electron](https://github.com/johnny4young/puntovivo/pull/746) gets this message on macOS 27, and works as well |
 | "The 3D view requires WebGL" | Update the graphics driver. The rest of the app works without it |
 | WSL: "the project has to be in a Windows folder" | In WSL, `npm start` opens the app on the Windows side, so clone the project into a folder under `/mnt/c`, and use the Node.js of Windows for `npm install` |
 

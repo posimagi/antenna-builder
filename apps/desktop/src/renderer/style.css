@@ -136,6 +136,9 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 .pin.bare circle{fill:var(--panel);stroke:var(--elec);stroke-width:2}.pin.metal.bare circle{stroke:var(--metal)}
 .pin.open circle{fill:var(--warn-fill);stroke:var(--warn);stroke-width:2.6}.pin.target circle:not(.hit){stroke:var(--now);stroke-width:4}.pin.dim{opacity:.3}.pin:hover circle:not(.hit){stroke:var(--sel)}
 
+/* Tabs in place of a heading, with buttons beside them. */
+.tab-row{display:flex;align-items:center;gap:8px;flex:none;padding-right:10px;border-bottom:1px solid var(--line)}.tab-row .tabs{align-self:stretch;margin:0;border:0}.tab-row .tabs button{flex:none;margin-bottom:-1px;padding:7px 16px 6px}.tab-row .tabs button:first-child{border-left-width:0}.tab-row .tabs button:last-child{border-right-width:1px}.tab-row .link{flex:none;white-space:nowrap}
+.view .panel{flex:1;min-height:0;display:flex;flex-direction:column}
 /* In a narrow pane, the zoom buttons move from its header into the picture. */
 .view{grid-area:view;position:relative;container-type:inline-size}@container (max-width:430px){.view .zoom{position:absolute;right:8px;top:38px;margin:0;z-index:1}}
 .view3d{flex:1;min-height:0;position:relative}.view3d[hidden],.view:has(.view3d .empty) :is(.zoom,.overlay){display:none}.swap{flex:none;margin:-4px 0;padding:0 8px;font-size:12.5px;line-height:22px;white-space:nowrap}.view3d canvas{outline:none}
