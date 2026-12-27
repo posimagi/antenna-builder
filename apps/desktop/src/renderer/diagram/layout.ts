@@ -46,6 +46,8 @@ export interface Box {
   top: number;
   /** Small, and on something else. `over` puts what it reads above it. */
   chip?: boolean; over?: boolean; loose?: boolean;
+  /** Whether what it reads goes to its right, because a conductor runs down through it. */
+  aside?: boolean;
   /** Where its text starts, and how much room there is. */
   text?: { x: number; y: number; w: number };
   /** Where the SWR on each side is written. */
@@ -355,9 +357,10 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     .sort((q, z) => c.rails[z.id].length - c.rails[q.id].length);
   const tops = inner.filter((b) => !["radials", "counterpoise"].includes(b.type)).flatMap((b) => c.rails[b.id].points.map((q) => q[2]));
   const highest = Math.max(1e-6, ...tops), pad = booms.length ? 176 : (inner.some((b) => b.type === "building") ? ROOF + 58 : 74) + 30 * (Math.max(1, ...inner.filter(isAcross).map((b) => fanned(b).length)) - 1), least = booms.length ? 320 : 270, top = Math.max(0, ...floors.values()) > 1 ? HALF + 76 : pad;
-  const isLoose = (b: Block) => areas.get(b.id) === "antenna" && !placed(b) && !(SPECS[b.type].family === "feed" && c.places[b.id]);
-  const loose = p.blocks.filter(isLoose), perRow = Math.max(1, Math.floor((width - 40) / 184)), wired = loose.some((b) => terminalsOf(b, p).some((t) => isWired(p, t.ref))), looseRow = wired ? 78 : 64, trayHeight = loose.length ? 30 + Math.ceil(loose.length / perRow) * looseRow : 0;
-  const under = 48, feedArea = plans.feedline.height ? AIR.above + plans.feedline.height + AIR.below : 60, shackArea = plans.shack.height ? AIR.above + plans.shack.height + 18 : 60;
+  const isLoose = (b: Block) => (b.type === "choke" ? byId.get(b.mount?.on ?? "")?.type !== "feedline" : areas.get(b.id) === "antenna" && !placed(b) && !(SPECS[b.type].family === "feed" && c.places[b.id]));
+  const loose = p.blocks.filter(isLoose), perRow = Math.max(1, Math.floor((width - 40) / 184)), wired = loose.some((b) => b.type === "stub" || terminalsOf(b, p).some((t) => isWired(p, t.ref))), looseRow = wired ? 78 : 64, trayHeight = loose.length ? 30 + Math.ceil(loose.length / perRow) * looseRow : 0;
+  const rings = inner.filter((b) => b.type === "radials" && propText(b, "placement") !== "raised"), under = 48 + 32 * Math.max(0, ...rings.map((b) => rings.filter((q) => q.mount?.on === b.mount?.on && root(q).id === root(b).id).length - 1)); // one below the other, their names need room
+  const feedArea = plans.feedline.height ? AIR.above + plans.feedline.height + AIR.below : 60, shackArea = plans.shack.height ? AIR.above + plans.shack.height + 18 : 60;
   const space = clamp(room.h * (width / room.w) - feedArea - shackArea - under - trayHeight, least, 760);
 
   // ---------- heights ----------
@@ -545,8 +548,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     for (const t of shownTerminals(b, p)) {
       const id = t.spec.id;
       if (fan) {
-        const side = parent(b) && isUpright(parent(b)!) && parent(b)!.type === "element" ? 1 : -1;
-        pin(t.ref, { x: fan.at.x + PAIR.gap * side, y: fan.at.y + 5, dx: 0, dy: 1 }, { text: t.spec.short, x: fan.at.x + (PAIR.gap + 11) * side, y: fan.at.y + 22, anchor: side > 0 ? "start" : "end" });
+        const nth = fans.filter((f) => f.at.x === fan.at.x && Math.abs(f.at.y - fan.at.y) < 30).indexOf(fan), side = (parent(b) && isUpright(parent(b)!) && parent(b)!.type === "element" ? 1 : -1) * [1, -1, 2, -2][nth % 4]; // several on one base
+        if (isBonded(b, p, id) && !isWired(p, t.ref)) continue; // it is connected already
+        pin(t.ref, { x: fan.at.x + PAIR.gap * side, y: fan.at.y + 5, dx: 0, dy: 1 }, { text: t.spec.short, x: fan.at.x + PAIR.gap * side + 11 * Math.sign(side), y: fan.at.y + 22, anchor: side > 0 ? "start" : "end" });
       }
       if (!host) continue;
       const a = host.pts[0], z = host.pts[host.pts.length - 1], upright = Math.abs(z.x - a.x) < 4 && host.pts.length === 2;
@@ -593,7 +597,10 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       const w = clamp(name(b).length * 6.4 + 10, 76, 104);
       // On a driven element of a beam it goes beside it, clear of the feedpoint.
       if (h.on && byId.get(h.on)?.type === "boom" && isDriven(host, p)) { const side = at.y < h.at!.y ? -1 : 1; chip(b, at.x - 8 - w, h.at!.y + side * Math.max(44, Math.abs(at.y - h.at!.y)) - 13, w); }
-      else chip(b, at.x - w / 2, at.y - 13, w);
+      else if (isUpright(host) && host.type === "element") { // clear of the name of its base
+        chip(b, at.x - w / 2, (terminalsOf(host, p).some((t) => t.spec.id === "base") ? Math.min(at.y, h.pts[0].y - 30) : at.y) - 13, w);
+        boxes[boxes.length - 1].aside = true;
+      } else chip(b, at.x - w / 2, at.y - 13, w);
     } else if (b.type === "gamma") {
       const host = b.mount && bar.get(b.mount.on), at = b.mount && spot(b.mount.on, c.along[b.id] ?? 0);
       if (!host || !at) continue;
@@ -621,10 +628,12 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       addPlug(b, "radio", [rod, element], off.x && tee && !slant ? { dx: 1, dy: 0 } : { dx: 0, dy: 1 }, "elec");
     }
   }
-  for (const b of p.blocks.filter((q) => q.type === "stub" && areas.get(q.id) === "antenna")) { // below the feedpoint it goes across, and to the right of its lines
+  for (const b of p.blocks.filter((q) => q.type === "stub" && areas.get(q.id) === "antenna" && !isLoose(q))) { // below the feedpoint it goes across, and to the right of its lines
     const refs = plugOf(b, p, "across")!, near = pins.find((q) => q.ref === partner(refs[0])) ?? pins.find((q) => q.ref === partner(refs[1])) ?? pins.find((q) => q.ref.endsWith(".arm2"));
     const twins = boxes.filter((q) => q.chip && byId.get(q.block)?.type === "stub").length, w = 92, h = 36, most = ground + under - h - 4;
-    const x = Math.min(near ? Math.max(...pins.filter((q) => q.block === near.block).map((q) => q.x)) + 26 : width, width - w - 18), y0 = Math.min(near ? near.y + 62 + 54 * twins : ground - 70, most);
+    const fan = near && fans.find((f) => Math.abs(f.at.x - near.x) < 60 && Math.abs(f.at.y - ground) < 12 && near.y > ground - 40); // beside the radials, whose name makes room for it
+    if (fan) { fan.label.x = fan.at.x - 84; fan.anchor = "end"; }
+    const x = Math.min(fan ? fan.at.x + 84 : near ? Math.max(...pins.filter((q) => q.block === near.block).map((q) => q.x)) + 26 : width, width - w - 18), y0 = Math.min(near ? near.y + 62 + 54 * twins : ground - 70, most);
     chip(b, x, y0, w, h);
     plug(b, "across", { x: x + w / 2, y: y0, dx: 0, dy: -1 }, false);
   }
@@ -635,8 +644,10 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   loose.forEach((b, i) => {
     const box = { block: b.id, kind: SPECS[b.type].family === "feed" ? "elec" as const : "metal" as const, x: 20 + (i % perRow) * 184, y: tray! + 12 + Math.floor(i / perRow) * looseRow, w: BOX.w, h: looseRow - 14, title: name(b), sub: "drag onto a support", top: 0, loose: true };
     if (b.type === "gamma" || b.type === "load") box.sub = "drag onto a conductor";
+    if (b.type === "choke") box.sub = "drag onto a feedline";
+    if (b.type === "stub") box.sub = isWired(p, `${b.id}.across`) ? "feedpoint not mounted" : "connect to a feedpoint";
     boxes.push(box);
-    terminalsOf(b, p).filter((t) => isWired(p, t.ref)).forEach((t, k, all) => pin(t.ref, { x: box.x + box.w / 2 + PAIR.gap * (k - (all.length - 1) / 2), y: box.y + box.h, dx: 0, dy: 1 })); // only lines that are already there
+    terminalsOf(b, p).filter((t) => b.type === "stub" || isWired(p, t.ref)).forEach((t, k, all) => pin(t.ref, { x: box.x + box.w / 2 + PAIR.gap * (k - (all.length - 1) / 2), y: box.y + box.h, dx: 0, dy: 1 })); // only lines that are already there
     for (const id of new Set(terminalsOf(b, p).flatMap((t) => t.spec.plug?.id ?? []))) addPlug(b, id, plugOf(b, p, id)!, { dx: 0, dy: 1 }, box.kind);
   });
   bottom += trayHeight;
@@ -711,6 +722,13 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     bottom = low + (id === "shack" ? 18 : AIR.below);
     zones.push({ id, label, top, bottom });
     for (const job of jobs) job();
+    // Chokes on a coax leave room for the SWR that is written at its sides.
+    for (const it of boxes) {
+      const own = it.chip ? [] : boxes.filter((q) => q.chip && byId.get(q.block)?.type === "choke" && byId.get(q.block)?.mount?.on === it.block), marks = Object.values(it.sides ?? {}).filter((m) => m.turned), step = BOX.mark - 4;
+      if (!own.length || !marks.length) continue;
+      const from = it.x + 14 + (marks.some((m) => m.x < it.x + it.w / 2) ? step : 0), each = Math.min(100, (it.w - 28 - step * marks.length) / own.length);
+      own.forEach((q, k) => { q.x = from + k * each; q.w = each - 4; });
+    }
   };
   draw("feedline", "Feedline");
   draw("shack", "Shack");
@@ -721,11 +739,6 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     const lands = box.x + box.w / 2, leaves = pins.filter((q) => q.wired && q.dy > 0 && q.y < ground && q.block !== b.block).map((q) => q.x), x = b.pts[0].x;
     if (((lands < x - 16 && leaves.some((q) => Math.abs(q - lands) > PAIR.widest / 2 + 4)) || (lands < x - 10 && lands > x - 130)) && xs.length === 1) { b.label = { x: x + (x - b.label.x), y: b.label.y }; b.anchor = "start"; }
   }
-  // Chokes that aren't on a feedline yet
-  p.blocks.filter((b) => b.type === "choke" && !boxes.some((q) => q.block === b.id)).forEach((b, i) => {
-    const z = zones[1];
-    boxes.push({ block: b.id, kind: "elec", x: width - BOX.w - 24 - i * 20, y: z.top + AIR.above + i * 20, w: BOX.w, h: BOX.h, title: name(b), sub: "drag onto a feedline", top: 0, loose: true });
-  });
 
   // ---------- lines ----------
   /** Roughly the room that the name of a bar takes. */
@@ -773,11 +786,27 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       .find((q) => { const t = textOf(b, q.label, q.anchor); return t.left > 4 && !covered(t) && !bars.some((z) => z !== b && z.title && meets(t, textOf(z))); });
     if (found) Object.assign(b, found);
   }
-  // The name of a vertical goes above or below a coil that would cover it.
+  // A name that something lies on goes to a better place along its conductor, if there is one.
+  const frame = (q: { x: number; y: number; w: number; h: number }): Room => ({ left: q.x, top: q.y, w: q.w, h: q.h }), written = (x: number, y: number, w: number, anchor: Bar["anchor"]): Room => ({ left: anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2, top: y - 9, w, h: 12 });
+  const solid = [...boxes.map(frame), ...plugs.map((q) => ({ left: q.left, top: q.top, w: q.w, h: q.h })), ...pins.flatMap(({ tag }) => (tag ? [written(tag.x, tag.y, tag.text.length * 5.6, tag.anchor)] : [])), ...fans.map((f) => ({ ...written(f.label.x, f.label.y, Math.max(f.title.length * 6.8, f.sub.length * 5.8), f.anchor), h: 29 })),
+    ...boxes.filter((q) => q.aside).map((q) => ({ left: q.x + q.w + 6, top: q.y + 6, w: 96, h: 14 }))]; // what a coil reads
+  const passes = (t: Room, q: Pt[]) => q.slice(1).some((z, i) => Array.from({ length: 41 }, (_, k) => k / 40).some((f) => { const x = q[i].x + (z.x - q[i].x) * f, py = q[i].y + (z.y - q[i].y) * f; return x > t.left && x < t.left + t.w && py > t.top && py < t.top + t.h; }));
+  const hits = (b: Bar, at = b.label, anchor = b.anchor) => {
+    const { left, top, w, h } = textOf(b, at, anchor), t = { left: left + 3, top: top + 3, w: w - 6, h: h - 6 };
+    return (left < 4 || left + w > width - 4 || top < 4 ? 3 : 0) + solid.filter((z) => meets(t, z)).length + routes.filter((q) => passes(t, q)).length
+      + bars.filter((z) => z !== b && ((z.title && meets(t, textOf(z))) || [z.drawn ?? z.pts, ...(z.limbs ?? [])].some((q) => passes(t, q)))).length;
+  };
+  const elsewhere = (b: Bar): Pick<Bar, "label" | "anchor">[] => {
+    const q = byId.get(b.block)!, [a, z] = [b.pts[0], b.pts[b.pts.length - 1]], put = (x: number, y: number, anchor: Bar["anchor"] = "middle") => ({ label: { x, y }, anchor });
+    if (q.type === "element" && isUpright(q)) return [0.5, 0.7, 0.3, 0.88, 0.12].flatMap((f) => { const y = a.y + (z.y - a.y) * f; return [put(a.x + 16, y, "start"), put(a.x - 16, y, "end")]; });
+    if (q.type === "wire" && b.pts.length === 2 && !isLoop(q)) return [0.5, 0.3, 0.7, 0.16, 0.84].flatMap((f) => { const at = along(b.pts, f), t = Math.sign((z.y - a.y) * (z.x - a.x)) || 1; return Math.abs(z.y - a.y) < 0.12 * Math.abs(z.x - a.x) ? [put(at.x, at.y - 32), put(at.x, at.y + 22)] : [put(at.x + 14 * t, at.y - 22, t > 0 ? "start" : "end"), put(at.x - 14 * t, at.y + 16, t > 0 ? "end" : "start")]; });
+    if (q.type !== "element" || b.near || !b.at) return [];
+    const { x, y } = b.at, arm = (s: number, f: number) => { const tip = s > 0 === a.x < z.x ? z : a; return { x: x + (tip.x - x) * f, y: y + (tip.y - y) * f }; };
+    return [put(x - 16, b.label.y, "end"), put(x + 16, b.label.y, "start"), ...[0.6, 0.85].flatMap((f) => [-1, 1].flatMap((s) => { const m = arm(s, f); return [put(m.x, m.y - 26), put(m.x, m.y + 24)]; }))];
+  };
   for (const b of bars) {
-    const t = textOf(b), over = b.title && b.anchor !== "middle" && boxes.find((q) => meets(t, { left: q.x, top: q.y, w: q.w, h: q.h })), [top, foot] = [Math.min(...b.pts.map((q) => q.y)), Math.max(...b.pts.map((q) => q.y))];
-    const free = over && [over.y - 24, over.y + over.h + 34].find((y) => y - 11 > top && y + 18 < foot && !boxes.some((q) => meets(textOf(b, { x: b.label.x, y }), { left: q.x, top: q.y, w: q.w, h: q.h })));
-    if (free) b.label = { x: b.label.x, y: free };
+    let least = b.title ? hits(b) : 0;
+    for (const q of least ? elsewhere(b) : []) { const n = hits(b, q.label, q.anchor); if (n < least) { Object.assign(b, q); least = n; } if (!least) break; }
   }
   const right = Math.max(width, ...boxes.map((b) => b.x + b.w + 16), ...bars.flatMap((b) => [...b.pts, ...(b.drawn ?? [])].map((q) => q.x + 20)));
   const low = Math.max(bottom, ...boxes.map((b) => b.y + b.h + 18)), height = Math.max(low, room.h * (right / room.w));
@@ -797,7 +826,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     for (let i = 0; i < 4 && bars.some(hit); i++) tag.y += 11;
   }
   // What a coil reads goes above it where the name of a terminal is in the way.
-  for (const b of boxes) if (b.chip && b.readings?.[0]) {
+  for (const b of boxes) if (b.chip && !b.aside && b.readings?.[0]) {
     const half = b.readings[0].length * 2.9, x = b.x + b.w / 2, y = b.y + b.h + 12;
     b.over = pins.some(({ tag }) => { if (!tag) return false; const w = tag.text.length * 5.6, from = tag.anchor === "end" ? tag.x - w : tag.anchor === "middle" ? tag.x - w / 2 : tag.x; return Math.abs(tag.y - y) < 12 && from < x + half + 4 && from + w > x - half - 4; });
   }

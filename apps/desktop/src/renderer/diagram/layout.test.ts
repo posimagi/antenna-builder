@@ -167,6 +167,35 @@ describe("block diagram", () => {
     expect(tag.text).toBe("arm 1, arm 2"); expect(tag.anchor === "end" ? tag.x : tag.x + 62).toBeLessThan(post - 3);
     const tiny = scene(but("driven", { length: "10 mm" })), d = tiny.bars.find((b) => b.block === "driven")!; expect(d.label.y + 13).toBeLessThan(d.at!.y - 12);
   });
+  it("keeps names, boxes, and connectors apart, whatever is added in whichever order", () => {
+    let seed = 11; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, bad: string[] = [];
+    const some = ["mast", "mast", "driven", "vertical", "wire", "boom", "parasitic", "radials", "feedline", "radio", "transformer", "tree", "building", "anchor", "coil", "choke", "remote-tuner", "network", "stub", "tuner", "gamma", "counterpoise"] as const, once = ["radio", "coil", "gamma", "stub", "boom"];
+    for (let n = 0; n < 400; n++) {
+      let p: Project = { ...emptyProject(), bands: [["20m", "2m", "40m"][n % 3]] }; const parts: string[] = [];
+      for (let k = 0; k < 2 + n % 7; k++) { const id = some[Math.floor(rnd() * some.length)]; if (once.includes(id) && parts.includes(id)) continue; p = addPart(p, id).project; parts.push(id); }
+      const s = scene(p, [{ w: 660, h: 660 }, { w: 420, h: 640 }, { w: 900, h: 560 }][n % 3]);
+      type Rect = { id: string; l: number; r: number; t: number; b: number };
+      const text = (id: string, x: number, y: number, w: number, anchor: string, up: number, down: number): Rect => { const l = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2; return { id, l, r: l + w, t: y - up, b: y + down }; };
+      const names = [...s.bars.filter((b) => b.title).map((b) => text(b.block, b.label.x, b.label.y, Math.max(b.title.length * 6.4, b.sub.length * 5.4), b.anchor, 10, 16)), ...s.fans.map((f) => text(f.block, f.label.x, f.label.y, Math.max(f.title.length * 6.4, f.sub.length * 5.4), f.anchor, 10, 16))];
+      const all = [...names, ...s.boxes.filter((b) => p.blocks.find((q) => q.id === b.block)!.type !== "choke" || b.loose).map((b) => ({ id: b.block, l: b.x, r: b.x + b.w, t: b.y, b: b.y + b.h })), ...s.plugs.map((q) => ({ id: q.block, l: q.left, r: q.left + q.w, t: q.top, b: q.top + q.h }))];
+      all.forEach((a, i) => { for (const b of all.slice(i + 1)) if (a.id !== b.id && Math.min(Math.min(a.r, b.r) - Math.max(a.l, b.l), Math.min(a.b, b.b) - Math.max(a.t, b.t)) > 3) bad.push(`${parts}: ${a.id} on ${b.id}`); });
+    }
+    expect(bad).toEqual([]);
+  });
+  it("keeps chokes off the SWR at the side of their coax", () => {
+    const s = scene(["mast", "driven", "transformer", "feedline", "radio", "choke", "choke"].reduce((p, id) => addPart(p, id as "mast").project, emptyProject()));
+    const coax = s.boxes.find((b) => b.sides?.radio && s.boxes.some((q) => q.chip && q.x > b.x && q.x < b.x + b.w && q.y > b.y && q.y < b.y + b.h))!, chokes = s.boxes.filter((b) => b.chip);
+    const marks = Object.values(coax.sides!).filter((m) => m.turned);
+    expect(marks.length).toBeGreaterThan(0); expect(chokes).toHaveLength(2);
+    for (const m of marks) for (const q of chokes) expect(m.x + 3 < q.x || m.x - 12 > q.x + q.w).toBe(true);
+    for (const q of chokes) expect(q.x + q.w).toBeLessThanOrEqual(coax.x + coax.w - 8);
+  });
+  it("draws a loose choke and the hairpin of a loose dipole once, among the parts that aren't mounted", () => {
+    const s = scene(parseProject(`format: 2\nbands: [20m]\nparts:\n  d: {type: element, length: 10 m, orientation: across, fed: center}\n  h: {type: hairpin, length: 0.4 m}\n  alone: {type: hairpin, length: 0.4 m}\n  k: {type: choke}\n  t: {type: transformer, ratio: "1:1"}\nconnections:\n  - h to d\n  - t.antenna to d\n`));
+    for (const id of ["d", "h", "alone", "k"]) expect(s.boxes.filter((b) => b.block === id).map((b) => b.loose), id).toEqual([true]);
+    for (const a of s.boxes) for (const b of s.boxes) if (a !== b) expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.block} on ${b.block}`).toBe(true);
+    expect(s.pins.filter((q) => q.block === "alone")).toHaveLength(2);
+  });
   it("keeps names off a coil on a vertical, off a level loop, and off the bay above", () => {
     const of = (parts: string) => scene(parseProject(`format: 2\nbands: [40m]\nparts:\n${parts.trim().split("\n").map((l) => `  ${l.trim()}`).join("\n")}\n`)), text = (b: Scene["bars"][number]) => { const w = Math.max(b.title.length * 6.8, b.sub.length * 5.8), left = b.anchor === "start" ? b.label.x : b.anchor === "end" ? b.label.x - w : b.label.x - w / 2; return { left, right: left + w, top: b.label.y - 11, bottom: b.label.y + 16 }; };
     const coil = of("v: {type: element, on: ground, orientation: upright, length: 8 m, fed: base}\nc: {type: coil, on: v at 50%}"), v = text(coil.bars.find((b) => b.block === "v")!), box = coil.boxes.find((b) => b.block === "c")!;

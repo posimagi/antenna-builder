@@ -56,6 +56,11 @@ function joinedTo(p: Project, ref: string): Set<string> {
   }
   return all;
 }
+/** Whether this belongs to radials that are connected to other radials and to nothing else, as two sets for two bands are at first. */
+export function onlyRadials(p: Project, ref: string): boolean {
+  const all = [...joinedTo(p, ref)];
+  return all.length > 1 && all.every((t) => p.blocks.find((b) => b.id === t.split(".")[0])?.type === "radials");
+}
 /** The connectors, by their first terminal, whose two sides are joined at one of these terminals. */
 export function shortsAt(p: Project, refs: string[]): Set<string> {
   return new Set(refs.flatMap((ref) => { const all = joinedTo(p, ref); return [...all].filter((t) => { const m = mateOf(t); return m?.first && all.has(m.other); }); }));

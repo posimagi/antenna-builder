@@ -81,6 +81,30 @@ describe("duplicating", () => {
 });
 
 describe("adding", () => {
+  const add = (ids: Parameters<typeof addPart>[1][]) => { let p = ProjectSchema.parse({ bands: ["20m"], blocks: [] }); for (const id of ids) p = addPart(p, id).project; return { p, issues: compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues }; };
+  it("connects radials that were there before the vertical, and nothing that is somewhere else", () => {
+    const { p, issues } = add(["feedline", "radio", "radials", "vertical"]);
+    expect(issues.filter((i) => i.level === "error").map((i) => i.message)).toEqual([]);
+    expect(p.wires.some((w) => w.includes("radials.hub"))).toBe(true);
+    expect(p.blocks.find((b) => b.id === "radials")!.mount!.on).toBe(p.blocks.find((b) => b.type === "element")!.id); // so that they move along with it
+    expect(add(["vertical", "radials", "radials", "feedline", "radio"]).issues.filter((i) => i.level === "error").map((i) => i.message)).toEqual([]); // two sets, connected to each other
+    const [open] = add(["mast", "wire", "wire", "feedline", "radio"]).issues.filter((i) => i.level === "error");
+    expect(open.fixes.map((f) => f.label)).toEqual(["Connect to Wire 2"]);
+    const far = add(["feedline", "radio", "vertical", "mast", "wire", "counterpoise"]);
+    expect(far.issues.filter((i) => i.code === "apart").map((i) => i.message)).toEqual([]);
+  });
+  it("puts parts where nothing is in the way", () => {
+    const hits = (ids: Parameters<typeof add>[0], band = "80m") => { let p = ProjectSchema.parse({ bands: [band], blocks: [] }); for (const id of ids) p = addPart(p, id).project; return compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues.filter((i) => ["touching", "overlap", "two-hubs", "below-ground"].includes(i.code)).map((i) => i.message); };
+    for (const ids of [["mast", "wire"], ["mast", "wire", "wire", "wire"], ["mast", "mast", "wire", "wire"], ["vertical", "vertical", "radials", "radials"], ["tree", "wire", "vertical"], ["mast", "wire", "driven"], ["vertical", "mast", "driven"], ["radials", "radials"], ["vertical", "gamma", "radials"], ["vertical", "radials", "gamma"]] as Parameters<typeof add>[0][])
+      for (const band of ["160m", "80m", "20m", "2m"]) expect(hits(ids, band), `${ids} on ${band}`).toEqual([]);
+  });
+  it("says why the radio isn't connected to an antenna, and speaks of radials in the plural", () => {
+    const text = (ids: Parameters<typeof add>[0]) => add(ids).issues.map((i) => i.message);
+    expect(text(["radio", "feedline", "driven"])).toContain("The radio isn't connected through to the antenna, because Dipole is left out.");
+    const p = parseProject("format: 2\nbands: [20m]\nparts:\n  v: {type: element, orientation: upright, length: 5 m, fed: base}\n  r: {type: radials, on: v at base, count: 4, length: 5 m}\n");
+    expect(compile(p, { ground: groundOf(p), designMHz: 14 }).issues.map((i) => i.message)).toContain("Radials are on Vertical, which is left out, so they are left out too.");
+  });
+
   it("sizes an element dropped on a boom by its place, in any unit", () => {
     const p = starter("yagi"), boom = p.blocks.find((b) => b.type === "boom")!, driven = len(p.blocks.find((b) => b.fed === true)!);
     const at = (place: string) => { const r = addPart(p, "parasitic", { target: { on: boom.id, at: place } }); return len(r.project.blocks.find((b) => b.id === r.id)!); };

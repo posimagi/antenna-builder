@@ -262,7 +262,7 @@ export function Diagram() {
           </g>
         );
       })}
-      {scene.tray !== null && <text className="small" x={20} y={scene.tray}>Not mounted yet, so left out of the results</text>}
+      {scene.tray !== null && <text className="small over" x={20} y={scene.tray}>Not mounted yet, so left out of the results</text>}
       {scene.boxes.map((b) => {
         const marks = (["antenna", "radio"] as const).flatMap((side) => { const at = b.sides?.[side], m = at && sideOf(b.block, side); return m ? [{ side, ...at, ...m }] : []; }), t = b.text ?? { x: b.x + 16, y: b.y + 23, w: b.w - 26 };
         const chip = !!b.chip, onto = chip ? project.blocks.find((q) => q.id === b.block)?.mount?.on : undefined;
@@ -283,7 +283,7 @@ export function Diagram() {
                 {b.readings?.map((r) => <tspan key={r} className="reading" x={t.x} dy={BOX.line}>{r}</tspan>)}</text>
             )}
             {marks.map((m) => <text key={m.side} className="reading side" data-side={m.side} x={m.x} y={m.y} textAnchor="middle" transform={m.turned ? `rotate(-90 ${m.x} ${m.y})` : undefined}><title>{m.about}</title>{m.text}</text>)}
-            {chip && b.readings?.[0] && <text className="reading" x={b.x + b.w / 2} y={b.over ? b.y - 6 : b.y + b.h + 12} textAnchor="middle">{b.readings[0]}</text>}
+            {chip && b.readings?.[0] && <text className="reading" x={b.aside ? b.x + b.w + 6 : b.x + b.w / 2} y={b.aside ? b.y + b.h / 2 + 4 : b.over ? b.y - 6 : b.y + b.h + 12} textAnchor={b.aside ? "start" : "middle"}>{b.readings[0]}</text>}
           </g>
         );
       })}

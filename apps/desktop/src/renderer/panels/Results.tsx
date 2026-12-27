@@ -104,7 +104,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
       <div className="tabs" role="tablist">
         {([["swr", "SWR"], ["pattern", "Pattern"], ["power", "Power"], ...(s.project.bands.length > 1 ? [["bands", "All bands"]] : [])] as [Tab, string][]).map(([k, l]) => <button key={k} role="tab" id={`tab-${k}`} aria-selected={tab === k} aria-controls="tab-panel" tabIndex={tab === k ? 0 : -1} onClick={() => setTab(k)} onKeyDown={step}>{l}</button>)}
       </div>
-      {s.pinned && <div className="legend"><span><i className="now" />Now</span><span><i className="pinned" />{s.pinned.word === "was" ? "Pinned" : s.pinned.label[0].toUpperCase() + s.pinned.label.slice(1)}</span>{!pin && <em>{s.pinned.word === "dipole" ? "No results for the dipole on this band yet." : "The pinned version has no results for this band."}</em>}
+      {s.pinned && <div className="legend">{((tab === "swr" && !table) || tab === "pattern") && <><span><i className="now" />Now</span><span><i className="pinned" />{s.pinned.word === "was" ? "Pinned" : s.pinned.label[0].toUpperCase() + s.pinned.label.slice(1)}</span></>}{!pin && <em>{s.pinned.word === "dipole" ? "No results for the dipole on this band yet." : "The pinned version has no results for this band."}</em>}
         {old && Math.abs(old.f - focus.f) > 1e-6 && <em>Its gain and pattern are for {mhz(old.f)} MHz.</em>}</div>}
       <div className={`body ${tab}`} role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
         {tab === "swr" && <Swr table={table} onTable={setTable} answer={answer} pinned={pin} focus={s.focus ?? middleOf(bandOf(s.band))} onFocus={setFocus} />}
