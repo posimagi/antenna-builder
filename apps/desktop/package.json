@@ -8,7 +8,7 @@
   "scripts": {
     "build": "node build.mjs",
     "dev": "node build.mjs --dev",
-    "test:app": "node build.mjs && playwright test"
+    "test:app": "node build.mjs --test && playwright test"
   },
   "dependencies": {
     "@app/analysis": "*",

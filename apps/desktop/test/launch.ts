@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 /** The real app, off the screen, with the settings in this folder. */
 export function launch(folder: string) {
   const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env;
-  return _electron.launch({ colorScheme: null, args: [join(here, "..")], env: { ...env, APP_TEST: "1", APP_DATA: join(folder, "data") } as Record<string, string> });
+  return _electron.launch({ colorScheme: null, args: [join(here, "..", "dist-test", "main.cjs")], env: { ...env, APP_TEST: "1", APP_DATA: join(folder, "data") } as Record<string, string> });
 }
 
 /** `engine` is the one in the list at the start. Without it the list is empty, as on the first launch. */

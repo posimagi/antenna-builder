@@ -1,5 +1,6 @@
 // Builds the app: the interface with Vite, and the main, preload, and solver programs with Rolldown.
 //   node build.mjs          one build into dist/
+//   node build.mjs --test   the same into dist-test/, so that tests don't take the files away from an app that is open
 //   node build.mjs --dev    build, start Electron, and reload the interface as files change
 import { spawn } from "node:child_process";
 import { rm } from "node:fs/promises";
@@ -10,18 +11,18 @@ import react from "@vitejs/plugin-react";
 import { rolldown } from "rolldown";
 import { build, createServer } from "vite";
 
-const here = dirname(fileURLToPath(import.meta.url)), dev = process.argv.includes("--dev");
-await rm(join(here, "dist"), { recursive: true, force: true });
+const here = dirname(fileURLToPath(import.meta.url)), dev = process.argv.includes("--dev"), out = join(here, process.argv.includes("--test") ? "dist-test" : "dist");
+await rm(out, { recursive: true, force: true });
 
 for (const [name, input] of [["main", "src/main/main.ts"], ["preload", "src/preload/preload.ts"], ["solver", "src/solver/solver.ts"]]) {
   const b = await rolldown({ input: join(here, input), platform: "node", external: ["electron", /^node:/] });
-  await b.write({ file: join(here, "dist", `${name}.cjs`), format: "cjs", codeSplitting: false });
+  await b.write({ file: join(out, `${name}.cjs`), format: "cjs", codeSplitting: false });
   await b.close();
 }
 
 const vite = {
   root: join(here, "src/renderer"), base: "./", configFile: false, plugins: [react()], logLevel: "warn",
-  build: { outDir: join(here, "dist/renderer"), emptyOutDir: true, chunkSizeWarningLimit: 3000 },
+  build: { outDir: join(out, "renderer"), emptyOutDir: true, chunkSizeWarningLimit: 3000 },
 };
 if (!dev) await build(vite);
 else {

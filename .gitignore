@@ -17,6 +17,7 @@ EZParam.txt
 # Build / environment
 node_modules/
 dist/
+dist-test/
 out/
 .venv/
 __pycache__/
