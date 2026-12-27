@@ -167,6 +167,24 @@ test("sliding an element on its boom updates everything and undoes in one step",
   await expect(director).not.toHaveAttribute("aria-label", before!);
 });
 
+test("the parts list fits above the settings without scrolling, and neither covers the other", async ({ app, page }) => {
+  await open(page, "Yagi"); await settled(page);
+  await page.locator('[data-block="driven"] .grip').click();
+  const look = () => page.evaluate(() => {
+    const parts = document.querySelector(".groups")!, a = document.querySelector(".palette")!.getBoundingClientRect(), b = document.querySelector(".inspector")!.getBoundingClientRect(), c = document.querySelector(".blocks")!.getBoundingClientRect();
+    const cut = [...parts.querySelectorAll<HTMLElement>(".part")].filter((x) => x.scrollWidth > x.clientWidth).map((x) => x.textContent);
+    return { hidden: parts.scrollHeight - parts.clientHeight, cut, apart: b.top - a.bottom, left: Math.abs(a.left - b.left), beside: c.left - Math.max(a.right, b.right), settings: b.height / (a.height + b.height) };
+  });
+  const usual = await look();
+  expect(usual).toMatchObject({ hidden: 0, cut: [], left: 0 }); expect(usual.apart).toBeGreaterThan(0); expect(usual.beside).toBeGreaterThan(0); expect(usual.settings).toBeGreaterThan(0.5);
+  await shot(page, "layout");
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1000, 640); });
+  await expect.poll(async () => (await look()).hidden).toBeGreaterThan(0); // the smallest window: the list scrolls, and the settings keep their half
+  const small = await look();
+  expect(small.cut).toEqual([]); expect(small.settings).toBeGreaterThan(0.5); expect(small.beside).toBeGreaterThan(0);
+  await shot(page, "layout-small");
+});
+
 test("a dipole can be built from nothing", async ({ page }) => {
   await page.locator("dialog").getByRole("button", { name: "Empty canvas" }).click();
   await page.locator(".palette").getByText("Mast").click();
