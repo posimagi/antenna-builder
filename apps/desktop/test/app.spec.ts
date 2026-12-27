@@ -297,16 +297,16 @@ test("a good SWR and a high radiated share are green, and easy to read in both t
   await settled(page);
   for (const theme of ["Light", "Dark"]) {
     await pick(page, "View", theme);
-    const swr = await look("SWR");
-    expect(swr.green, theme).toBe(true); expect(swr.contrast, theme).toBeGreaterThan(5.5); expect((await look("Radiated")).green, theme).toBe(false);
+    for (const label of ["SWR", "Radiated"]) { const x = await look(label); expect(x.green, `${label}, ${theme}`).toBe(true); expect(x.contrast, `${label}, ${theme}`).toBeGreaterThan(5.5); }
+    expect((await look("Gain")).green, theme).toBe(false);
+    await shot(page, `green-${theme.toLowerCase()}`);
   }
-  await page.getByLabel("Ground").selectOption({ label: "Salt water" });
+  await page.getByLabel("Ground").selectOption({ label: "Very poor soil" });
   await settled(page);
-  expect(await number(page, "Radiated")).toBeGreaterThan(80); expect((await look("Radiated")).green).toBe(true);
-  await shot(page, "green-dark");
-  await pick(page, "View", "Light");
-  await shot(page, "green-light");
+  expect(await number(page, "Radiated")).toBeLessThanOrEqual(60); expect((await look("Radiated")).green).toBe(false);
   await open(page, "Folded dipole"); // SWR 1.8
+  await page.getByRole("button", { name: "Don't save" }).click();
+  await expect(page.getByLabel("Project name")).toHaveValue(/folded/i);
   await settled(page);
   expect(await number(page, "SWR")).toBeGreaterThanOrEqual(1.5); expect((await look("SWR")).green).toBe(false);
 });

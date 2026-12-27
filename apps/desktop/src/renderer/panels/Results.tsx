@@ -15,7 +15,7 @@ type Tab = "swr" | "pattern" | "power" | "bands";
 const Tile = ({ label, value, note, about, good }: { label: string; value: ReactNode; note?: string; about: string; good?: boolean }) => <div className="tile" title={about}><span>{label}</span><b className={good ? "good" : undefined}>{value}</b>{note && <small>{note}</small>}</div>;
 
 /** An SWR below this and a radiated share above this, as they are shown, are green. */
-const GOOD = { swr: 1.5, radiated: 80 };
+const GOOD = { swr: 1.5, radiated: 60 };
 
 /** How each number is worked out. Shown only as tooltips. */
 const ABOUT = {
