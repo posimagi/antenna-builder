@@ -3,7 +3,7 @@
 // Tubes, spacings, coils, and capacitors change in proportion, so that a beam or a match keeps working. Wire keeps its gauge, and its length makes up
 // for that. Supports get no lower on the higher bands, and on the lower ones no taller than what most people can put up, unless the antenna needs it.
 
-import { type Block, compile, evaluate, LIGHT, type Mount, type Project, SPECS, toInput } from "@app/core";
+import { type Block, compile, evaluate, LIGHT, type Mount, type Project, SPECS, toInput, usualCoax } from "@app/core";
 import { bandOf, BANDS, CABLES, designMHz, groundOf, middleOf } from "./catalog.ts";
 import { resonantLength } from "./create.ts";
 import { type Starter, STARTERS } from "./starters.ts";
@@ -29,7 +29,17 @@ export function design(starter: Starter, picked: readonly string[]): Project {
   const near = (s: Starter) => Math.abs(Math.log(designOf(s.project) / f)), from = [starter, ...STARTERS.filter((s) => s.like === starter.id)].reduce((a, b) => (near(b) < near(a) ? b : a)).project;
   const named = from.name.replace(/^\d+ m( and \d+ m)? /, "");
   const name = named === from.name ? named : starter.id !== "fan" ? `${bandOf(bands[0]).label} ${named}` : bands.length > 3 ? "Fan dipole" : `${list(bands.map((b) => bandOf(b).label))} ${named}`;
-  return { ...raise(from, starter.id === "fan" ? fan(from, bands) : resize(from, designOf(from), f), designOf(from) / f), name, bands };
+  return coax({ ...raise(from, starter.id === "fan" ? fan(from, bands) : resize(from, designOf(from), f), designOf(from) / f), name, bands });
+}
+/** Above shortwave, the coax of a starter would lose too much. The highest band decides. */
+function coax(p: Project): Project {
+  if (usualCoax(p).hf) return p;
+  const { places } = compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
+  return { ...p, blocks: p.blocks.map((b) => {
+    if (b.type !== "feedline" || !isCoax(b)) return b;
+    const { cable, length } = usualCoax(p, places[b.id]?.[2] ?? 0);
+    return { ...b, cable, length: toInput(Math.min(length, evaluate(String(b.length), "length")), "length") };
+  }) };
 }
 /** Starters are cut for their lowest band. */
 const designOf = (p: Project) => middle(byFrequency(p.bands)[0]);

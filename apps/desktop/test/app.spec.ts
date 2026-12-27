@@ -98,7 +98,10 @@ test("the power adds up, in the drawing as well, and explanations are only in to
   await page.getByRole("tab", { name: "Power" }).click();
   await expect(page.locator(".losses tr", { hasText: "Ground" })).toHaveAttribute("title", /warms the soil/);
   const rows = await page.locator(".losses tr").evaluateAll((all) => all.map((r) => [...r.querySelectorAll("th, td:not(.bar)")].map((c) => c.textContent!)));
-  expect(rows.map((r) => r[0])).toEqual(["Output", "Coax", "Resistive losses", "Ground losses", "Radiated"]); // from the radio to the sky
+  expect(rows.map((r) => r[0])).toEqual(["Output", "Coax", "Ground losses", "Resistive losses", "Radiated"]);
+  const bars = await page.locator(".losses i").evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.right]; }));
+  bars.slice(1, -1).forEach((b, i) => expect(b[1]).toBeCloseTo(i ? bars[i][0] : bars[0][1], 0)); // each loss is taken off the right end of what is left
+  expect(bars.at(-1)![0]).toBeCloseTo(bars[0][0], 0); expect(bars.at(-1)![1]).toBeCloseTo(bars.at(-2)![0], 0);
   expect(rows[0]).toEqual(["Output", "100.0 W", "50.00dBm", "100.0%"]);
   for (const r of rows.slice(1, -1)) expect(r.slice(1).join(" ")).toMatch(/^−[\d.]+ W −[\d.]+dB −[\d.]+%$/);
   for (const k of [1, 2, 3]) { const n = rows.map((r) => parseFloat(r[k].replace("−", "-"))); expect(n.slice(0, -1).reduce((a, b) => a + b, 0)).toBeCloseTo(n.at(-1)!, 0); }

@@ -1206,10 +1206,10 @@ class Compiler {
   private feedFixes(): Fix[] {
     for (const b of this.p.blocks) {
       if (b.type === "feedline" && this.hasLine(`${b.id}.antenna.pin`) && !this.hasLine(`${b.id}.radio.pin`)) return [radioFix("Connect a radio to the feedline", b.id)];
-      if (b.type === "gamma" && !this.left.has(b.id) && !this.hasLine(`${b.id}.radio.pin`)) return [feedFix(`Feed ${this.name(b.id)} through coax`, b.id)];
+      if (b.type === "gamma" && !this.left.has(b.id) && !this.hasLine(`${b.id}.radio.pin`)) return [feedFix(`Feed ${this.name(b.id)} through coax`, b.id, this.places[b.id]?.[2], this.o.units)];
       if ((b.type === "element" || b.type === "wire") && !this.left.has(b.id)) {
         const t = terminalsOf(b, this.p).filter((x) => x.spec.plug);
-        if (t.length === 2 && !t.some((x) => this.hasLine(x.ref))) return [feedFix(`Feed ${this.name(b.id)} through coax`, b.id)];
+        if (t.length === 2 && !t.some((x) => this.hasLine(x.ref))) return [feedFix(`Feed ${this.name(b.id)} through coax`, b.id, this.places[b.id]?.[2], this.o.units)];
       }
     }
     return [];

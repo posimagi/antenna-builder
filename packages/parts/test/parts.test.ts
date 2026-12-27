@@ -100,6 +100,17 @@ describe("adding", () => {
       expect(rings).toHaveLength(3); expect(look(p).issues, s).toEqual([]); expect(look(p).ports).toHaveLength(1);
     }
   });
+  it("adds coax that suits the band and the height of the feedpoint", () => {
+    const add = (bands: string[], height: string, units?: "metric" | "feet") => {
+      let p: Project = { ...parseProject(`format: 2\nbands: [${bands.join(", ")}]\nparts:\n  mast: {type: mast, on: ground, height: ${height}}\n`) };
+      p = addPart(p, "driven", { target: { on: "mast", at: "top" } }).project;
+      const r = addPart(p, "feedline", units ? { units } : {}), b = r.project.blocks.find((x) => x.id === r.id)!, fixed = look(p).issues.flatMap((x) => x.fixes).find((x) => /through coax/.test(x.label))!.apply(p).blocks.find((x) => x.type === "feedline")!;
+      if (!units) expect([fixed.cable, fixed.length]).toEqual([b.cable, b.length]); // the fix does the same
+      return `${b.length} of ${b.cable}`;
+    };
+    expect(add(["20m"], "10 m")).toBe("20 m of RG-213"); expect(add(["40m"], "25 m")).toBe("35 m of RG-213"); expect(add(["70cm"], "8 m")).toBe("13 m of LMR-400"); expect(add(["20m", "2m"], "10 m")).toBe("15 m of LMR-400");
+    expect(add(["20m"], "10 m", "feet")).toBe("65 ft of RG-213"); expect(add(["13cm"], "10 m", "feet")).toBe("3 ft of LMR-400");
+  });
   it("uses wire for an element dropped on a mast, even with a boom around", () => {
     const p = starter("yagi"), mast = p.blocks.find((b) => b.type === "mast")!, r = addPart(p, "driven", { target: { on: mast.id, at: "5 m" } });
     expect(r.project.blocks.find((b) => b.id === r.id)).toMatchObject({ diameter: "#14", material: "copper" });

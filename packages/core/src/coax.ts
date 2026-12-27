@@ -1,0 +1,28 @@
+// The coax that people use for a band, and how much of it. For designs, for coax that is added, and for the fixes.
+
+import { evaluate } from "./formula.ts";
+import type { Project } from "./project.ts";
+import { LIGHT, toInput, type UnitSystem } from "./units.ts";
+
+/**
+ * From 2.3 GHz up, the loss of even a few meters is too much, so that stations have at least their last stage right at the antenna. Below that
+ * the cable goes to the shack: down from the feedpoint, and some way beyond, which people keep shorter on VHF and UHF.
+ */
+const USUAL: { upTo: number; cable: string; beyond?: number; least?: number; short?: number }[] = [
+  { upTo: 35, cable: "RG-213", beyond: 10, least: 20 }, { upTo: 800, cable: "LMR-400", beyond: 5, least: 10 }, { upTo: 2000, cable: "LMR-600", beyond: 5, least: 10 },
+  { upTo: 8000, cable: "LMR-400", short: 1 }, { upTo: 20000, cable: "LMR-240", short: 0.3 }, { upTo: Infinity, cable: "LMR-240", short: 0.1 },
+];
+/** The highest band of a project, in MHz. The names of bands are wavelengths. */
+const highest = (p: Project) => Math.max(0, ...p.bands.map((b) => { try { return LIGHT / evaluate(b, "length"); } catch { return 0; } }));
+
+/** `height` is that of the feedpoint. The length is in meters. */
+export function usualCoax(p: Project, height = 10): { cable: string; length: number; hf: boolean } {
+  const f = highest(p), u = USUAL.find((x) => f < x.upTo)!;
+  return { cable: u.cable, length: u.short ?? Math.max(u.least!, Math.round(height + u.beyond!)), hf: u === USUAL[0] };
+}
+
+/** The same as settings of a new block, with a round number in either system of units. */
+export function newCoax(p: Project, height?: number, units?: UnitSystem): { type: "feedline"; cable: string; length: string } {
+  const { cable, length } = usualCoax(p, height), feet = length / 0.3048;
+  return { type: "feedline", cable, length: units === "feet" ? `${feet > 10 ? Math.round(feet / 5) * 5 : Math.round(feet)} ft` : toInput(length, "length") };
+}

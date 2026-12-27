@@ -1,5 +1,6 @@
 // One-click fixes offered with a check. Each is an ordinary edit, so undo works.
 
+import { newCoax } from "./coax.ts";
 import { addBlock, addLine, connect, isWired, updateBlock } from "./edits.ts";
 import type { Mount, Project } from "./project.ts";
 import { type Kind, toInput, type UnitSystem } from "./units.ts";
@@ -45,11 +46,11 @@ export const connectFix = (label: string, a: string, b: string, shield?: string)
   apply: (p) => addLine(shield ? updateBlock(p, shield, { outside: "include" }) : p, a, b),
 });
 
-/** Coax and a radio for an element or a gamma match that has neither, reusing a radio that is waiting. */
-export const feedFix = (label: string, blockId: string): Fix => ({
+/** Coax and a radio for an element or a gamma match that has neither, reusing a radio that is waiting. `height` is where it is fed. */
+export const feedFix = (label: string, blockId: string, height?: number, units?: UnitSystem): Fix => ({
   label,
   apply: (p) => {
-    const line = addBlock(p, { type: "feedline", cable: "RG-213", length: "20 m" });
+    const line = addBlock(p, newCoax(p, height, units));
     const plug = p.blocks.find((b) => b.id === blockId)?.type === "gamma" ? "radio" : "feedpoint", next = connect(line.project, `${line.id}.antenna`, `${blockId}.${plug}`);
     return radioFix("", line.id).apply(next);
   },

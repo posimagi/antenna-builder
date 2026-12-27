@@ -15,6 +15,10 @@ describe("the power table", () => {
     }
     expect(powerTable(100, lost([50], 50)).map((r) => `${r.label} ${r.watts} ${r.level} ${r.unit} ${r.share}`)).toEqual(["Output 100.0 W 50.00 dBm 100.0%", "Part 0 −50.0 W −3.01 dB −50.0%", "Radiated 50.0 W 46.99 dBm 50.0%"]);
   });
+  it("takes each loss off the right end of the bar before it", () => {
+    const bars = powerTable(200, lost([20, 60, 0.2], 119.8)).map((r) => r.bar.map((x) => +x.toFixed(4)));
+    expect(bars).toEqual([[0, 1], [0.9, 1], [0.6, 0.9], [0.599, 0.6], [0, 0.599]]);
+  });
   it("copes with nothing radiated, and with less than a milliwatt", () => {
     expect(powerTable(100, lost([100], 0)).map((r) => r.level)).toEqual(["50.00", "−∞", "–"]);
     expect(powerTable(0.001, lost([0.0005], 0.0005)).map((r) => r.level)).toEqual(["0.00", "−3.01", "−3.01"]);

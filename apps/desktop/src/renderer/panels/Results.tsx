@@ -110,17 +110,16 @@ export function Results({ tools }: { tools: ReactNode }) {
             <PolarChart up title={`From the side, toward ${f.bearing}°`} rays={elevationCut(focus.pattern, f.bearing)} pinned={old ? elevationCut(old.pattern, f.bearing) : undefined} outer={outer} />
             <PolarChart title={`From above, at ${side}° up`} rays={azimuthCut(focus.pattern, side)} pinned={old ? azimuthCut(old.pattern, side) : undefined} outer={outer} />
           </div>
-          <table className="angles"><caption>Gain toward {f.bearing}°, by angle above the horizon</caption>
+          <table className="angles" aria-label={`Gain toward ${f.bearing}°, by angle above the horizon`}>
             <thead><tr><th>Angle</th>{[5, 10, 20, 30, 60].map((a) => <th key={a}>{a}°</th>)}</tr></thead>
             <tbody><tr><td>dBi</td>{[5, 10, 20, 30, 60].map((a) => <td key={a}>{db(gainAt(focus.pattern, a, f.bearing))}</td>)}</tr>
               {old && <tr><td>Change</td>{[5, 10, 20, 30, 60].map((a) => { const d = gainAt(focus.pattern, a, f.bearing) - gainAt(old.pattern, a, f.bearing); return <td key={a}>{d >= 0 ? "+" : "−"}{Math.abs(d).toFixed(1)}</td>; })}</tr>}</tbody></table>
-          <p className="note">Low angles (5° to 20°) reach far. High angles (60° and up) cover the first few hundred kilometers on the lower bands.</p>
         </>}
         {tab === "bands" && <AllBands />}
         {tab === "power" && <>
           <table className="losses" aria-label="Where the power goes">
             <tbody>{powerTable(focus.power, focus.losses).map((r, i) => (
-              <tr key={i} className={`from-${r.kind}`} title={ABOUT[r.kind]}><th scope="row">{r.label}</th><td className="bar"><i style={{ width: `${r.bar * 100}%` }} /></td><td>{r.watts}</td>
+              <tr key={i} className={`from-${r.kind}`} title={ABOUT[r.kind]}><th scope="row">{r.label}</th><td className="bar"><i style={{ marginLeft: `${r.bar[0] * 100}%`, width: `${(r.bar[1] - r.bar[0]) * 100}%` }} /></td><td>{r.watts}</td>
                 <td title={r.unit === "dB" ? ABOUT.step : undefined}>{r.level}<span>{r.unit}</span></td><td>{r.share}</td></tr>))}</tbody></table>
           <p className="note">A tuner in the radio can hide a high SWR from the transmitter, but not the extra loss in the coax.</p>
         </>}

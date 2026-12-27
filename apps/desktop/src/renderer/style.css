@@ -155,7 +155,7 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
 caption{text-align:left;color:var(--muted);padding:6px 0 3px}
 th,td{text-align:right;padding:2px 6px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-weight:600;color:var(--muted)}th:first-child,td:first-child{text-align:left}tr.on{background:var(--metal-fill)}
-.losses :is(th,td){padding:5px 6px}.losses th{color:inherit;font-weight:400}.losses .bar{width:36%}.losses i{display:block;height:9px;border-radius:0 4px 4px 0;background:var(--support)}.losses td span{display:inline-block;width:2.4em;padding-left:.35em;text-align:left}
+.losses :is(th,td){padding:5px 6px}.losses th{color:inherit;font-weight:400}.losses .bar{width:36%}.losses i{display:block;height:9px;min-width:1px;background:var(--support)}.losses td span{display:inline-block;width:2.4em;padding-left:.35em;text-align:left}
 .losses .from-output i{background:none;box-shadow:inset 0 0 0 1px var(--support)}.losses .from-radiated i{background:var(--now)}.losses .from-radiated :is(th,td){border-top:2px solid var(--ink);border-bottom:0;font-weight:600}
 .note{font-size:12.5px;margin-top:8px}
 summary{cursor:pointer;color:var(--muted)}.scroll{overflow:auto;max-height:170px}.scroll:is(.coords,.room){flex:1;max-height:none}.scroll.coords{min-height:0;margin:0 10px 6px}.scroll thead{position:sticky;top:0;background:var(--panel)}.coords thead th[colspan]{text-align:center}

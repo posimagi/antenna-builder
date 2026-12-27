@@ -1,8 +1,8 @@
 // Adding a part the way a person would: it lands somewhere sensible, at a workable size, connected to the obvious thing.
 
 import {
-  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, evaluate, FormulaError, frontOf, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, plugOf,
-  type Project, propText, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock,
+  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, evaluate, FormulaError, frontOf, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, plugOf,
+  type Project, propText, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock, usualCoax,
 } from "@app/core";
 import { bandOf, designMHz, groundOf, middleOf } from "./catalog.ts";
 
@@ -157,14 +157,14 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       return { project: takeOver(upright || !clear(below) ? r.project : below, r.id, host), id: r.id };
     }
     case "hairpin": return wired(put({ type: "stub", length: L(0.03), spacing: thick("50 mm") === "50 mm" ? "50 mm" : L(0.02), diameter: thick("6 mm") }));
-    case "stub": return wired(put({ type: "stub", kind: "shorted", cable: "RG-213", length: L(0.1) }));
+    case "stub": return wired(put({ type: "stub", kind: "shorted", cable: usualCoax(p).cable, length: L(0.1) }));
     case "transformer": {
       const endFed = !p.blocks.some((b) => plugOf(b, p, "feedpoint"));
       return wired(put({ type: "transformer", ratio: endFed && p.blocks.some((b) => b.type === "wire") ? "49:1" : "1:1" }));
     }
     case "network": { const w = 2 * Math.PI * designMHz(p) * 1e6; return wired(put({ type: "network", inductance: toInput(+(50 / w).toPrecision(2), "inductance"), capacitance: toInput(+(1 / (w * 100)).toPrecision(2), "capacitance") })); }
     case "tuner": case "remote-tuner": return wired(put({ type: "tuner", place: part === "tuner" ? "shack" : "remote" }));
-    case "feedline": return wired(put({ type: "feedline", cable: "RG-213", length: toInput(20, "length", o.units), outside: "ignore" }));
+    case "feedline": { const fed = p.blocks.find((b) => isDriven(b, p) || b.type === "gamma"); return wired(put({ ...newCoax(p, fed && c.places[fed.id]?.[2], o.units), outside: "ignore" })); }
     case "choke": {
       const line = targetBlock?.type === "feedline" ? targetBlock : p.blocks.find((b) => b.type === "feedline");
       const long = line ? c.values[`${line.id}.length`] ?? 0 : 0, there = p.blocks.filter((b) => b.mount?.on === line?.id).map((b) => c.along[b.id] ?? 0);
