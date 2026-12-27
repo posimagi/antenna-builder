@@ -1,4 +1,4 @@
-// Runs the real engine. Skipped where NEC-5 isn't installed. Reference values are from research/results.
+// Runs the real engine. Skipped where NEC-5 isn't installed. Reference values come from earlier runs of the engine by itself.
 
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -125,7 +125,7 @@ describe.skipIf(!path)("with NEC-5", () => {
     }
   });
 
-  // The two cases that docs/UX.md listed as unverified.
+  // The feed system is solved outside the engine, so these two compare it with the engine's own lines and loads.
   it("agrees with the engine where three conductors meet, and with coax whose outside is part of the antenna", async () => {
     const f = 14.1, p = dipole("average", "5.3 m"); // a quarter wave of coax, which matters most
     p.blocks.push({ id: "coax", type: "feedline", cable: "Lossless 50 ohm", length: "10 m", outside: "include" });
@@ -328,7 +328,7 @@ describe.skipIf(!path)("with NEC-5", () => {
   const twice = (l: Partial<Block>) => [l, { ...l }];
 
   it("agrees with NEC-2 about linear loading, where NEC-2 is good at it", async () => {
-    // NEC-2 with aligned segments and conductors of the same thickness, without losses: research/results/loading-2026-12-26.txt
+    // NEC-2 with aligned segments and conductors of the same thickness, without losses
     for (const [length, spacing, re, im] of [["1.5 m", "5 cm", 22.3, -412.5], ["3 m", "10 cm", 21, -63.4], ["1.5 m", "20 cm", 22.7, -286.9]] as const) {
       const s = await solve(loaded(twice({ kind: "linear", length, spacing, diameter: "2 mm" })), 7.15, false, "fine", NEC5_RULES);
       close(s.z, re + 1.5, im, 8);
@@ -422,7 +422,7 @@ describe.skipIf(!path)("with NEC-5", () => {
     expect(short.figures!.gain - long.figures!.gain).toBeGreaterThan(1.2); expect(short.figures!.gain - long.figures!.gain).toBeLessThan(4);
   });
 
-  it("settles for thick tubes", async () => { // 0.94 m of 25 mm tube: 70 - j8 when converged, see short_pieces in research/scripts/experiments.py
+  it("settles for thick tubes", async () => { // 0.94 m of 25 mm tube: 70 - j8 when converged
     const p = dipole("free-space"), q = updateBlock(p, "d", { length: "0.94 m", diameter: "25 mm" });
     close((await solve(q, 146)).z, 70, -8, 4);
   });

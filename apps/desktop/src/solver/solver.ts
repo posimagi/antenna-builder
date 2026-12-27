@@ -2,11 +2,11 @@
 
 import type { MessagePortMain } from "electron";
 import { Cancelled, Simulator } from "@app/analysis";
-import { EngineError, type EngineInfo, EngineLost, findNec5, openEngine } from "@app/engines";
+import { EngineError, type EngineInfo, EngineLost, findNec5, type OpenEngine, recognize } from "@app/engines";
 import type { Channel, FromSolver, ToSolver } from "../shared/protocol.ts";
 
 const cacheDir = process.argv[2] || undefined;
-let engine: ReturnType<typeof openEngine> | null = null, sim: Simulator | null = null, info: EngineInfo | null = null;
+let engine: OpenEngine | null = null, sim: Simulator | null = null, info: EngineInfo | null = null;
 let ready: Promise<void> = Promise.resolve();
 const current: Partial<Record<Channel, AbortController>> = {};
 /** The stability check is only worth finishing while nothing changes. */
@@ -28,12 +28,11 @@ async function allowed(path: string): Promise<void> {
 /** Connects to the engine at this path, or to none. */
 async function useEngine(path?: string) {
   if (path) await allowed(path);
-  const next = path ? openEngine(path, cacheDir) : null;
-  const seen = next ? await next.detect() : null;
+  const next = path ? await recognize(path, cacheDir) : null;
   await engine?.dispose();
-  engine = next;
-  info = seen;
-  sim = next && seen?.ok ? new Simulator(next) : null;
+  engine = next?.engine ?? null;
+  info = next?.info ?? null;
+  sim = next?.info.ok ? new Simulator(next.engine) : null;
 }
 
 /** What is at this path, or without one, NEC-5 in the usual places. The one in use stays in use. */
@@ -41,8 +40,9 @@ async function look(path?: string): Promise<EngineInfo | null> {
   const at = path ?? (await findNec5());
   if (!at) return null;
   if (path) await allowed(path); else process.parentPort.postMessage({ t: "found", path: at });
-  const other = openEngine(at, cacheDir);
-  try { return await other.detect(); } finally { await other.dispose(); }
+  const other = await recognize(at, cacheDir);
+  await other.engine.dispose();
+  return other.info;
 }
 
 /** After a failure, finds out whether the engine is still there at all, and says so when it isn't. */

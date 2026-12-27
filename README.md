@@ -1,9 +1,6 @@
 # Antenna Builder
 
-A desktop app for modeling amateur radio antennas. You put an antenna together from parts, such as elements, masts, booms, radials, baluns, and coax, and
-the app shows its SWR, pattern, and losses. The calculation is done by NEC-2 or NEC-5.
-
-**This is an early version.** The name is tentative.
+A desktop app for modeling amateur radio antennas. Construct an antenna from parts including elements, masts, booms, radials, baluns, and coax. The app utilizes the NEC backend of your choice to compute its SWR, radiation pattern, and losses.
 
 ## Getting started
 
@@ -18,8 +15,8 @@ npm start
 
 **[INSTALL.md](INSTALL.md) has the steps for Windows, macOS, and Linux,** and what to do if something goes wrong.
 
-**NEC-2 comes with the app.** It is free software and suits most antennas above the ground. **NEC-5** is more exact and can calculate buried radials. It is
-licensed separately by Lawrence Livermore National Laboratory and isn't included. If you have it, connect it with the engine selector at the top right.
+NEC-2 is included with the app. It is free software and suits most antennas above the ground. NEC-4.2 and NEC-5 are more advanced and can calculate buried radials. They are
+licensed separately by Lawrence Livermore National Laboratory and not included. If you have them, you can connect them using the engine selector in the app.
 
 ## Files
 
@@ -31,8 +28,6 @@ npm run cli -- my-antenna.yaml
 
 NEC-2 is nec2c by Neoklis Kyriazis (5B4AZ), compiled to WebAssembly by the project [nec2-js](https://github.com/charlieh0tel/nec2-js).
 [vendor/](vendor/README.md) has it with its source code.
-
-[CLAUDE.md](CLAUDE.md) describes the code, and [docs/PLAN.md](docs/PLAN.md) the plan.
 
 ## License
 

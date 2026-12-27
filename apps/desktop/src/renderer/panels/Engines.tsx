@@ -7,7 +7,7 @@ import { connect, engineOf, lookForEngine } from "../solver.ts";
 import { changeSettings, openDialog, useApp } from "../store.ts";
 
 const get = useApp.getState;
-const label = (e: Pick<KnownEngine, "name" | "version">) => `${e.name} ${e.version ?? "(old build)"}`;
+const label = (e: Pick<KnownEngine, "name" | "version">) => `${e.name} ${e.version ?? "(old build)"}`.trim();
 const same = (a: string, b?: string) => a.toLowerCase() === b?.toLowerCase();
 
 /** Opens the list from anywhere, also from a dialog. */
@@ -67,7 +67,7 @@ export function Engines() {
   };
   const text = engine === undefined ? (known ? `Connecting to ${label(known)}…` : "Connecting…") : engine?.ok ? label(engine) : known ? `${label(known)} isn't connected` : "Choose an engine";
   const state = (e: KnownEngine) => (e !== known ? "" : engine === undefined ? "connecting…" : engine?.ok ? "in use" : "not connected");
-  /** Until an engine has been chosen, the app points out that there can be others than NEC-2. NEC-5 comes as a program for Windows. */
+  /** Until an engine has been chosen, the app points out that there can be others than NEC-2. NEC-5 and NEC-4.2 come as programs for Windows. */
   const first = settings.engine === undefined && engine?.ok && (found || (found === null && navigator.platform.startsWith("Win"))) && own;
 
   return (
@@ -76,8 +76,8 @@ export function Engines() {
 
       {first && !open && !busy && <div className="add-engine">
         <svg viewBox="0 0 48 66" aria-hidden="true"><path d="M24 61V9M8 26 24 8l16 18" /><path d="M24 61V9M8 26 24 8l16 18" /></svg>
-        <div role="status"><b>Add an engine</b><p>NEC-2 is in use. {found ? `${label(found)} is on this computer.` : "If you have NEC-5, it can be connected here."}</p>
-          <div className="actions">{found ? <button className="primary" onClick={() => add(found)}>Use {label(found)}</button> : <button className="primary" onClick={() => void browse()}>Connect NEC-5</button>}<button onClick={() => choose(own.path)}>Keep NEC-2</button></div></div>
+        <div role="status"><b>Add an engine</b><p>NEC-2 is in use. {found ? `${label(found)} is on this computer.` : "If you have NEC-5 or NEC-4.2, it can be connected here."}</p>
+          <div className="actions">{found ? <button className="primary" onClick={() => add(found)}>Use {label(found)}</button> : <button className="primary" onClick={() => void browse()}>Connect it</button>}<button onClick={() => choose(own.path)}>Keep NEC-2</button></div></div>
       </div>}
 
       <div id="engines" popover="auto" ref={menu} className="menu" role="group" aria-label="Engines" onToggle={(e) => { setOpen(e.newState === "open"); if (e.newState === "open") setProblem(""); }}>
@@ -91,7 +91,7 @@ export function Engines() {
         {known && engine?.ok && engine.notes.map((n) => <p key={n}>{n}</p>)}
 
         {alone && found && <div className="found"><p><b>{label(found)}</b> is on this computer.</p><p className="path">{found.path}</p><button className="primary" onClick={() => add(found)}>Add it</button></div>}
-        {alone && !found && <p><b>NEC-5:</b> paid, from Lawrence Livermore National Laboratory. If you have it, <button className="link" disabled={trying !== null} title="Choose the program file, which is usually NEC5CL_x13.exe" onClick={() => void browse()}>click here to connect it.</button></p>}
+        {alone && !found && <p><b>NEC-5 and NEC-4.2:</b> paid, from Lawrence Livermore National Laboratory. If you have one of them, <button className="link" disabled={trying !== null} title="Choose the program file, such as NEC5CL_x13.exe" onClick={() => void browse()}>click here to connect it.</button></p>}
         <div className="actions">{(!alone || found) && <button disabled={trying !== null} onClick={() => void browse()}>Add another engine</button>}
           <span role="status" className={problem ? "wrong" : ""}>{trying ? `Trying ${trying}…` : problem}</span></div>
       </div>

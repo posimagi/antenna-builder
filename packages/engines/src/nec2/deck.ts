@@ -1,16 +1,16 @@
-// Writes NEC-2 input. Like NEC-5's, it has only conductors and driven terminal pairs: everything else is solved in our code.
+// Writes the input of NEC-2 and NEC-4. Like NEC-5's, it has only conductors and driven terminal pairs: everything else is solved in our code.
 
 import { dist, type Mesh, type MeshWire, type Vec3 } from "@app/core";
-import { gridFor, insulated, n } from "../cards.ts";
+import { gridFor, insulated, n, rounded } from "../cards.ts";
 
 /** `sign` turns the engine's voltage into ours, which runs from the junction into the conductor. */
 export interface Source { wire: number; segment: number; sign: 1 | -1 }
-/** The wires as NEC-2 gets them: those of the mesh in the same order, and then the ones laid across a feedpoint. */
+/** The wires as the engine gets them: those of the mesh in the same order, and then the ones laid across a feedpoint. */
 export interface Plan { wires: MeshWire[]; sources: Source[] }
 export interface Nec2Point { f: number; pattern: false | "rough" | "full" }
 
 /**
- * NEC-2 puts a source in the middle of a segment, and our feedpoints are at the end of a wire. Where two wires meet there in a straight line, one
+ * NEC-2 and NEC-4 put a source in the middle of a segment, and our feedpoints are at the end of a wire. Where two wires meet there in a straight line, one
  * segment is laid across the gap, with the source in its middle. Anywhere else, the source goes into the segment next to the feedpoint.
  */
 export function plan(m: Mesh): Plan {
@@ -36,14 +36,36 @@ export function plan(m: Mesh): Plan {
   return { wires, sources };
 }
 
-export function writeNec2(m: Mesh, p: Plan, points: Nec2Point[]): string {
-  const out = ["CE antenna-builder"], g = m.ground;
-  p.wires.forEach((w, i) => {
-    if (m.symmetry && i === m.symmetry.sector) out.push(`GR 0 ${m.symmetry.copies}`);
-    out.push(`GW ${i + 1} ${w.segments} ${[...w.a, ...w.b].map(n).join(" ")} ${n(insulated(w).radius)}`);
-  });
-  if (m.symmetry && p.wires.length === m.symmetry.sector) out.push(`GR 0 ${m.symmetry.copies}`);
-  out.push(`GE ${g.kind === "free" ? 0 : 1}`);
+/** Where versions of NEC want something different. */
+export interface Dialect {
+  /** Writes a ring of radials as one radial and a number of copies, which is faster. */
+  rings: boolean;
+  /** The kind of ground for real soil. */
+  soil: number;
+  /** The most characters on a line. Where a wire needs more, all coordinates get fewer digits, so that ends that meet still meet. */
+  width: number;
+}
+export const NEC2_DIALECT: Dialect = { rings: true, soil: 2, width: Infinity };
+
+/** The lines for the conductors. */
+function wires(m: Mesh, p: Plan, dialect: Dialect, digits: number): string[] {
+  const out = ["CE antenna-builder"], { sector, copies } = m.symmetry ?? { sector: 0, copies: 0 };
+  const put = (i: number, turn = 0) => {
+    const w = p.wires[i], cos = Math.cos(turn), sin = Math.sin(turn), at = ([x, y, z]: Vec3) => (turn ? [x * cos - y * sin, x * sin + y * cos, z] : [x, y, z]);
+    out.push(`GW ${i + 1} ${w.segments} ${[...at(w.a), ...at(w.b), insulated(w).radius].map((v) => rounded(v, digits)).join(" ")}`);
+  };
+  // Written out or not, the copies have the same tags and come in the same order.
+  for (let k = 0; k < (dialect.rings ? 1 : copies); k++) for (let i = 0; i < sector; i++) put(i, (2 * Math.PI * k) / copies);
+  if (sector && dialect.rings) out.push(`GR 0 ${copies}`);
+  for (let i = sector; i < p.wires.length; i++) put(i);
+  return out;
+}
+
+export function writeNec2(m: Mesh, p: Plan, points: Nec2Point[], dialect = NEC2_DIALECT): string {
+  const g = m.ground;
+  let digits = 8, out = wires(m, p, dialect, digits);
+  while (digits > 6 && out.some((l) => l.length > dialect.width)) out = wires(m, p, dialect, --digits);
+  out.push(`GE ${g.kind === "free" ? 0 : m.touchesSoil ? -1 : 1}`);
   p.wires.forEach((w, i) => {
     const { conductivity, henriesPerMetre: l } = insulated(w);
     if (conductivity) out.push(`LD 5 ${i + 1} 0 0 ${conductivity.toExponential(3)}`);
@@ -52,11 +74,11 @@ export function writeNec2(m: Mesh, p: Plan, points: Nec2Point[]): string {
   for (const { f, pattern } of points) {
     const grid = gridFor(m, f, pattern === "rough");
     out.push(`FR 0 1 0 0 ${n(f)}`);
-    if (g.kind !== "free") out.push(g.kind === "perfect" ? "GN 1" : `GN 2 0 0 0 ${n(g.er)} ${n(g.sigma)}`);
+    if (g.kind !== "free") out.push(g.kind === "perfect" ? "GN 1" : `GN ${dialect.soil} 0 0 0 ${n(g.er)} ${n(g.sigma)}`);
     out.push(pattern ? "PT 0" : "PT -1");
     p.sources.forEach((_, driven) => {
       // Feedpoints that aren't driven still need a source, so that their current is printed.
-      p.sources.forEach((s, i) => out.push(`EX 0 ${s.wire + 1} ${s.segment} 0 ${i === driven ? s.sign : 1e-12} 0`));
+      p.sources.forEach((s, i) => out.push(`EX 0 ${s.wire + 1} ${s.segment} 0 ${i === driven ? s.sign : "1.0E-12"} 0`));
       out.push(pattern ? `RP 0 ${grid.thetas} ${grid.phis} 1000 0 0 ${grid.dTheta} ${grid.dPhi}` : "XQ");
     });
   }

@@ -35,6 +35,8 @@ The first start also downloads Electron, which is about 120 MB. After that, `npm
 - **NEC-5** has to be bought from Lawrence Livermore National Laboratory. Open the engine selector at the top right, choose "click here to connect it", and then the
   program file, which is usually called `NEC5CL_x13.exe`. This is a program for Windows. On macOS and Linux, it would have to be compiled from the source code
   that comes with the license, and nobody has tried that with this app.
+- **NEC-4.2**, which is also from Lawrence Livermore National Laboratory, is connected in the same way. Nobody has tried it with this app yet, so check its results
+  against NEC-2.
 
 ## Getting a newer version
 
@@ -74,5 +76,3 @@ Your settings and antennas stay. Antennas are where you saved them, and the sett
 | `npm run check` | Types, style, and all tests without the app. Tests that need NEC-5 are skipped where it isn't found |
 | `npm run test:app` | Drives the real app. Needs NEC-5 on Windows |
 | `npm run cli -- dipole` | Calculates a ready-made design or an antenna file without the app |
-
-`CLAUDE.md` describes how the code is laid out.

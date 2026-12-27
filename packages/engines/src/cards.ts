@@ -4,11 +4,12 @@ import type { Mesh, MeshWire } from "@app/core";
 import type { Grid } from "./types.ts";
 
 const MU0 = 4e-7 * Math.PI;
-export const n = (v: number) => (Math.abs(v) < 1e-9 ? "0" : String(+v.toPrecision(8)));
+/** A number with this many digits. */
+export const rounded = (v: number, digits: number) => (Math.abs(v) < 1e-9 ? "0" : String(+v.toPrecision(digits)));
+export const n = (v: number) => rounded(v, 8);
 
 /**
  * Insulation acts like a slightly thicker bare wire with some added inductance. Good for thin insulation in air.
- * See docs/research/nec5-engine.md.
  */
 export function insulated(w: MeshWire): { radius: number; henriesPerMetre: number; conductivity: number | null } {
   if (!w.insulation) return { radius: w.radius, henriesPerMetre: 0, conductivity: w.conductivity };
@@ -26,7 +27,7 @@ export function ohmsPerMeter(radius: number, conductivity: number, f: number) {
 /**
  * Directions of the pattern. An antenna that is many wavelengths up has many narrow lobes, above one another. Steps of 2° would then miss the lobes, or hit
  * only the gaps between them, and gain, best angle, and radiated power would all be wrong. So the steps get finer with the height in wavelengths, where the
- * reflection in the soil counts as well. Around the compass, 5° is enough up to a length of 8 wavelengths. See research/scripts/pattern_steps.ts.
+ * reflection in the soil counts as well. Around the compass, 5° is enough up to a length of 8 wavelengths.
  */
 export function gridFor(m: Mesh, f: number, rough = false): Grid {
   const free = m.ground.kind === "free", lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], wave = 299.792458 / f;

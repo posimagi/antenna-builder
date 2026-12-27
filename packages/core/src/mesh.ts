@@ -58,7 +58,7 @@ export interface MeshRules {
   reach: number;
   /**
    * An end that is closer than this share of its segment to the soil, or to the end of another segment, is joined to it by the engine, without a word.
-   * Segments are kept short enough to prevent it (research/scripts/joins.py).
+   * Segments are kept short enough to prevent it.
    */
   joins: number;
 }
@@ -171,7 +171,7 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
       const length = dist(q.a, q.b), buried = real && Math.min(q.a[2], q.b[2]) < -1e-6;
       const low = Math.min(...[q.a[2], q.b[2]].filter((z) => ground.kind !== "free" && z > 0)); // infinite when neither end is just above the soil
       const want = Math.ceil(length / (buried ? (far ? Math.min(air * 2, soil * 8) : soil) : Math.min(fine.get(s.block) ?? air, (0.8 * low) / rules.joins)) - 1e-6);
-      // Shorter than a radius gains nothing. NEC-5 stays accurate down to there (`short_pieces` in research/scripts/experiments.py).
+      // Shorter than a radius gains nothing. NEC-5 stays accurate down to there.
       const most = Math.max(1, Math.floor(length / q.radius));
       const least = s.pieces.length === 1 ? Math.min((fine.has(s.block) ? 2 : 4) / less, most) : 1;
       const own = s.segments ? Math.max(1, Math.round((s.segments * length) / whole.get(s.block)! / less)) : 0;

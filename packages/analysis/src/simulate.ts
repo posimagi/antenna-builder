@@ -57,7 +57,7 @@ function keep(known: Known, r: FrequencyResult) { if (!known.get(r.f)?.fields ||
 interface Flight { frequencies: number[]; patterns: number[]; /** Its pattern stays a rough one. */ rough: boolean; stop: AbortController; listeners: Set<(f: number) => void>; done: Promise<void> }
 const KEEP = 80; // antennas
 const LIGHT = 299.792458;
-/** How thick a conductor can be, in wavelengths. Above `most`, over 10% more power leaves than goes in. Up to `poor`, it's within 3% (research/scripts/thick.ts). */
+/** How thick a conductor can be, in wavelengths. Above `most`, over 10% more power leaves than goes in. Up to `poor`, it's within 3%. */
 const THICK = { poor: 0.08, most: 0.15 };
 
 /** Whether the answer still depends on how finely the conductors are divided. It says nothing about whether the model is like the real antenna. */
@@ -71,7 +71,7 @@ interface Outcome { swr: number; gamma: Cx; /** reflection at the radio */ figur
 export function judge(fine: Outcome, half: Outcome, own = false): Stability {
   const how = `Calculating with half the ${own ? "usual " : ""}detail`;
   const match = Math.hypot(fine.gamma.re - half.gamma.re, fine.gamma.im - half.gamma.im), gain = Math.abs(fine.figures.gain - half.figures.gain);
-  // Half the detail changes the reflection by about 2.4 times the real error of the answer shown (1.5 to 9.7 times, research/scripts/rules_density.ts).
+  // Half the detail changes the reflection by about 2.4 times the real error of the answer shown (1.5 to 9.7 times).
   const stable = match < 0.1 && gain < 0.4 && fine.surplus < 1.03;
   const show = (s: number) => (s < 10 ? s.toFixed(2) : "over 10");
   if (fine.surplus >= 1.03) return { stable, reason: `The calculation shows ${Math.round((fine.surplus - 1) * 100)}% more power leaving the antenna than reaching it. Check for parts that are very close together or very thick${own ? ", or that have too few segments" : ""}.` };

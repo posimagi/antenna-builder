@@ -1,5 +1,9 @@
-# NEC-5 is licensed software from LLNL. Never commit the engine, its source, or its manuals.
+# NEC-4 and NEC-5 are licensed software from LLNL. Never commit an engine, its source, or its manuals.
 NEC5*.exe
+[Nn][Ee][Cc]4*.exe
+[Nn][Ee][Cc]4[Dd]*
+NEC4*.pdf
+NEC-4*.pdf
 NEC5*.pdf
 NEC-5*.pdf
 NEC5CL_x13*/
@@ -25,8 +29,9 @@ __pycache__/
 target/
 .vscode/
 
-# Notes for the owner of the project, kept on the development PC only
-docs/RELEASING.md
+# Notes of the people who work on this, which have a repo of their own
+/internal/
+/CLAUDE.md
 
 # Local config with machine-specific engine paths
 *.local.json

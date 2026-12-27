@@ -15,7 +15,7 @@ describe("a design for a band", () => {
     for (const s of DESIGNS) for (const b of BANDS) expect(look(design(s, [b.id])).issues.filter((i) => i.level !== "info").map((i) => i.message), `${s.id}, ${b.id}`).toEqual([]);
   });
   it("has segments that no engine joins by itself, whatever the bands", () => {
-    // Ends that are closer than a share of a segment become one point, without a word (research/scripts/joins.py).
+    // Ends that are closer than a share of a segment become one point, without a word.
     for (const s of DESIGNS) for (const bands of [["2200m"], ["2200m", "70cm"], ["80m", "1mm"], ["20m"], ["1mm"]]) {
       const p = design(s, bands), c = look(p);
       for (const rules of [NEC2_RULES, NEC5_RULES]) {

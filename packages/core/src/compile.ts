@@ -175,7 +175,7 @@ class Compiler {
   private same: number;
   /** The shortest wavelength of the project. What is close together on 20 m can be far apart on 3 cm. */
   private shortest: number;
-  /** Lower than this counts as touching the soil. NEC-5 bonds an end to it below about 1/10,000 of a segment (`ends` in research/scripts/near_ground.py). */
+  /** Lower than this counts as touching the soil. NEC-5 bonds an end to it below about 1/10,000 of a segment. */
   private touch: number;
   /** The closest that feedpoints, coils, and ends of a conductor can be. */
   private slot: number;
@@ -901,7 +901,7 @@ class Compiler {
 
   /**
    * How high the center of a conductor is when it lies on the soil: its own radius and insulation. That small a height matters. It is what makes a
-   * few long radials on the ground so lossy (`severns` in research/scripts/near_ground.py, with measurements).
+   * few long radials on the ground so lossy, which measurements in the field show too.
    */
   private lying(s: Strand): number {
     return Math.max(...s.pieces.map((q) => q.radius)) + (INSULATION[s.insulation]?.thickness ?? 0);
@@ -946,7 +946,7 @@ class Compiler {
     }
   }
 
-  /** Ends that count as one point get exactly the same place. An engine doesn't join them otherwise (`gap` in research/scripts/joins.py). */
+  /** Ends that count as one point get exactly the same place. An engine doesn't join them otherwise. */
   private settleEnds() {
     const known = [...this.strands.filter((s) => s.copies).map((s) => s.pieces[0].a), ...this.grounds.map((g) => g.at)];
     const settle = (v: Vec3) => { const at = known.find((x) => dist(x, v) < this.same); if (!at) known.push(v); return at ?? v; };

@@ -70,8 +70,8 @@ function reference(): string {
 describe("the documentation of antenna files", () => {
   it("lists what the code knows", async () => { await expect(reference()).toMatchFileSnapshot("../../../docs/FILE-PARTS.md"); });
   it("has examples that work", () => {
-    const text = ["FILE-FORMAT", "PLAN"].map((f) => readFileSync(new URL(`../../../docs/${f}.md`, import.meta.url), "utf8")).join("\n"), whole = [...text.matchAll(/```yaml\r?\n([\s\S]*?)```/g)].map((m) => m[1]).filter((x) => /^parts:/m.test(x));
-    expect(whole).toHaveLength(4);
+    const text = readFileSync(new URL("../../../docs/FILE-FORMAT.md", import.meta.url), "utf8"), whole = [...text.matchAll(/```yaml\r?\n([\s\S]*?)```/g)].map((m) => m[1]).filter((x) => /^parts:/m.test(x));
+    expect(whole).toHaveLength(3);
     for (const x of whole) {
       const { project, notes } = settle(parseProject(x)), c = compile(project, { ground: groundOf(project), designMHz: designMHz(project) });
       expect(notes, x).toEqual([]);

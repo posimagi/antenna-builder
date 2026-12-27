@@ -130,7 +130,7 @@ ipcMain.handle("chromium-licenses", async () => {
 });
 ipcMain.handle("browse-engine", async () => {
   const filters = process.platform === "win32" ? [{ name: "Programs", extensions: ["exe"] }, { name: "All files", extensions: ["*"] }] : []; // programs have no ending elsewhere
-  const r = await dialog.showOpenDialog(win!, { title: "Choose the NEC-5 program", properties: ["openFile"], filters });
+  const r = await dialog.showOpenDialog(win!, { title: "Choose the program file of NEC-5 or NEC-4.2", properties: ["openFile"], filters });
   if (r.filePaths[0]) programs.add(plain(r.filePaths[0]));
   return r.filePaths[0] ?? null;
 });

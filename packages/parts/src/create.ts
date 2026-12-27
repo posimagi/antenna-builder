@@ -118,7 +118,7 @@ const IN_INCHES: Record<string, string> = { "50 mm": '2"', "25 mm": '1"', "10 mm
 export const resonantLength = (lam: number, diameter: number) => lam * (0.5 - 42.5 / (Math.PI * 120 * (Math.log(lam / diameter) - 1)));
 /**
  * The same for a loop half a wavelength or more above the ground. It gets longer with thicker wire: from 1.06 wavelengths on 20 m to 1.13 on 70 cm.
- * Fitted to delta loops in NEC-5 on ten bands, within 0.6% (research/scripts/loops.ts). Conductors above 1/200 of a wavelength are never quite
+ * Fitted to delta loops in NEC-5 on ten bands, within 0.6%. Conductors above 1/200 of a wavelength are never quite
  * resonant, and have their lowest SWR at 1.15.
  */
 export const resonantLoop = (lam: number, diameter: number) => lam * Math.min(1.15, 1 + 0.832 / (2 * Math.log((2 * lam) / diameter) - 7.06));

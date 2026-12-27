@@ -1,5 +1,5 @@
 // Runs an antenna file or a starter without the interface:  npm run cli -- antenna.yaml [--band 20m] [--json] [--deck] [--yaml]
-// --engine takes nec5, nec2, or the path of a NEC-5 program. Without it, NEC-5 is used where it is found, and NEC-2 otherwise.
+// --engine takes nec5, nec2, or the path of a NEC-5 or NEC-4.2 program. Without it, NEC-5 is used where it is found, and NEC-2 otherwise.
 // --match <part> finds the values of a matching part, coil, capacitor, trap, or linear loading for the lowest SWR, and shows what to change.
 
 import { existsSync, readFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { REACH, reach, Simulator, type Update } from "@app/analysis";
 import { format, parseProject, ProjectFileError, serializeProject } from "@app/core";
-import { EngineError, findNec5, openEngine } from "@app/engines";
+import { EngineError, findNec5, openEngine, recognize } from "@app/engines";
 import { bandId, bandOf, BANDS, settle, STARTERS } from "@app/parts";
 
 const { values: o, positionals } = parseArgs({
@@ -29,7 +29,9 @@ try {
   if (asked && !/^nec[25]$/.test(asked) && !existsSync(asked)) fail(`There is no engine at “${asked}”.`);
   const path = asked === "nec2" ? nec2 : asked === "nec5" ? (await findNec5([])) ?? fail("NEC-5 wasn't found. Give its location with --engine or NEC5_EXE.") : asked || (await findNec5([])) || nec2;
   if (path === nec2 && !asked) console.error("NEC-5 wasn't found, so NEC-2 does the calculation. To use NEC-5, give its location with --engine or NEC5_EXE.");
-  const engine = openEngine(path), sim = new Simulator(engine), band = o.band ? bandId(o.band) ?? fail(`There is no band called “${o.band}”. Known bands: ${BANDS.map((b) => b.id).join(", ")}`) : project.bands[0];
+  const known = asked && !/^nec[25]$/.test(asked) ? await recognize(asked) : null;
+  if (known && !known.info.ok) fail(known.info.problem ?? "This engine doesn't work.");
+  const engine = known?.engine ?? openEngine(path), sim = new Simulator(engine), band = o.band ? bandId(o.band) ?? fail(`There is no band called “${o.band}”. Known bands: ${BANDS.map((b) => b.id).join(", ")}`) : project.bands[0];
   const focus = o.focus ? Number(o.focus) : undefined;
   if (focus !== undefined && !(focus >= bandOf(band).from && focus <= bandOf(band).to)) fail(`--focus takes a frequency in MHz. The ${bandOf(band).label} band goes from ${bandOf(band).from} to ${bandOf(band).to}.`);
   if (o.match) {

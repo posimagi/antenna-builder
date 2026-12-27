@@ -13,6 +13,8 @@ export interface EngineInfo {
   rules: MeshRules;
   /** In plain words, when something is wrong or worth knowing. */
   problem?: string;
+  /** This is some other program, so it's worth trying whether it is another engine. */
+  stranger?: boolean;
   notes: string[];
 }
 
@@ -68,4 +70,6 @@ export class EngineError extends Error {
 }
 /** The program itself couldn't be started: it was moved or deleted, or its drive is gone. */
 export class EngineLost extends EngineError {}
+/** It didn't end in time, and was stopped. */
+export class EngineBusy extends EngineError {}
 export class Cancelled extends Error { constructor() { super("Cancelled"); this.name = "Cancelled"; } }

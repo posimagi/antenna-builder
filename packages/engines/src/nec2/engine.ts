@@ -13,8 +13,8 @@ import { parseNec2 } from "./parse.ts";
 
 /**
  * NEC-2 wants a source segment with neighbors of the same length, and segments much longer than they are thick, so little is shortened by itself.
- * Only a long wire that is fed at its end needs it: see research/scripts/nec2_app.ts.
- * A wire near the soil needs short ones, or NEC-2 connects it to the soil. See docs/research/nec2-trial.md.
+ * Only a long wire that is fed at its end needs it.
+ * A wire near the soil needs short ones, or NEC-2 connects it to the soil.
  */
 export const NEC2_RULES: MeshRules = { density: 40, tips: 1, feeds: 1, ends: 1 / 8, loads: { density: 320, shortest: 3 }, shortest: 8, reach: 1.5, joins: 1e-3 };
 const BIG = 300; // segments, where a full pattern takes long enough to show a rough one first
@@ -82,7 +82,7 @@ export class Nec2Engine implements Engine {
     if (m.segments > this.capabilities.maxSegments || out.some((i) => i.level === "error")) return out; // too many segments are reported where the band is known
     const fold = c.strands.find((s) => s.ends[0] === `${s.block}.p` && s.ends[1] === `${s.block}.q`);
     if (fold) say("warn", "fold", `NEC-2 isn't exact for linear loading. With ${name(fold.block)}, the SWR can be far off.`, fold.block);
-    const rods = new Set(c.strands.filter((s) => s.ends[0].startsWith(`${s.block}.rod`)).map((s) => s.block)); // of any thickness: see "In the app" in nec2-trial.md
+    const rods = new Set(c.strands.filter((s) => s.ends[0].startsWith(`${s.block}.rod`)).map((s) => s.block)); // of any thickness
     for (const block of rods) say("warn", "rod", `NEC-2 isn't exact for gamma, omega, and T matches. With ${name(block)}, SWR and gain can both be far off.`, block);
     // What it says about rods covers the rest.
     const met = rods.size ? [] : joints(c, mhz).sort((a, b) => b.ratio - a.ratio), worst = met.find((x) => x.far && x.ratio >= 4) ?? met[0];
@@ -171,7 +171,7 @@ export class Nec2Engine implements Engine {
 /** A place where conductors of different diameters meet, the thinner one first. `far` is set where NEC-2 can be wrong by a lot. */
 interface Joint { a: string; b: string; ratio: number; far: boolean }
 
-/** All such places that matter. See research/scripts/nec2_joints.ts for how far off NEC-2 is at each kind of them. */
+/** All such places that matter. How far off NEC-2 is depends on the kind of place. */
 function joints(c: Compiled, mhz: number): Joint[] {
   const same = (a: Vec3, b: Vec3) => dist(a, b) < c.same, length = (s: Piece[]) => s.reduce((t, q) => t + dist(q.a, q.b), 0), first = (s: Strand) => s.pieces[0].a, last = (s: Strand) => s.pieces[s.pieces.length - 1].b;
   const ports = c.ports.map((p) => (p.end ? last : first)(c.strands[p.strand])), fed = (at: Vec3) => ports.some((p) => same(p, at)), live = new Set(c.strands.filter((s) => fed(first(s)) || fed(last(s))).map((s) => s.block));

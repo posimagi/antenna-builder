@@ -23,7 +23,7 @@ export const RING = { most: 0.2 };
 
 /**
  * NEC-5 is several times faster when a ring of radials is written as one radial and a number of copies. But then it ignores the resistance and the
- * insulation of every wire outside the ring, without a word. See research/scripts/ring_resistance.ts. So a ring is kept only if there is nothing to lose.
+ * insulation of every wire outside the ring, without a word. So a ring is kept only if there is nothing to lose.
  */
 function keepsRing(m: Mesh, f: number): boolean {
   const others = m.wires.slice(m.symmetry!.sector);

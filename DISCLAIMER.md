@@ -26,7 +26,7 @@ Contact with power lines can kill. Keep every antenna, support, and feedline far
 
 ## 5. Other software
 
-NEC-5 is a separate program from Lawrence Livermore National Laboratory with a license of its own. It is not part of this program, and you have to obtain it yourself. This program is not affiliated with or endorsed by the laboratory. NEC-2 (nec2c), which this program can fetch when you ask for it, is free software by other authors under its own license. No warranty is given for NEC-5 or for any other software used with this program, and no liability is accepted for them.
+NEC-4 and NEC-5 are separate programs from Lawrence Livermore National Laboratory with licenses of their own. They are not part of this program, and you have to obtain them yourself. This program is not affiliated with or endorsed by the laboratory. NEC-2 (nec2c), which comes with this program, is free software by other authors under its own license. No warranty is given for any of them or for any other software used with this program, and no liability is accepted for them.
 
 ## 6. Where the law sets other limits
 

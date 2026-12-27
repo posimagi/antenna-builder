@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./launch.ts";
 
-// Measures the targets in docs/PLAN.md section 6.1 on this computer, and writes them to test-results/speed.json.
+// Measures how fast the app is on this computer, and writes it to test-results/speed.json.
 // The limits asserted here are loose, so that a busy computer doesn't fail the test. The numbers are what matters.
 
 const calm = async (page: Page) => { await expect(page.locator(".results .tiles")).toBeVisible(); await expect(page.locator(".results")).toHaveAttribute("aria-busy", "false"); };

@@ -17,5 +17,5 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["packages/*/src", "packages/*/test", "apps/*/src", "apps/*/test", "*.config.ts", "apps/*/*.config.ts", "research/scripts"]
+  "include": ["packages/*/src", "packages/*/test", "apps/*/src", "apps/*/test", "*.config.ts", "apps/*/*.config.ts"]
 }

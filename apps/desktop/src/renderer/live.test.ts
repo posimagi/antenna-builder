@@ -37,7 +37,7 @@ class Played implements Engine {
   }
   async dispose() { this.closed = true; await pause(upTo(10)); }
 }
-vi.mock("@app/engines", async (original) => ({ ...(await original<typeof import("@app/engines")>()), openEngine: (path: string) => new Played(path) }));
+vi.mock("@app/engines", async (original) => ({ ...(await original<typeof import("@app/engines")>()), recognize: async (path: string) => { const engine = new Played(path); return { engine, info: await engine.detect() }; } }));
 
 it("ends up with results for every band, whatever happens on the way", async () => {
   // The solver process, and the main process that starts it and allows any engine.

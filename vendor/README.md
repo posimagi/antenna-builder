@@ -5,8 +5,8 @@ GPL, version 3 or later, like this app. The file is exactly what the project [ne
 `nec2c-wasm` 0.1.1. It holds the source code, the script that builds the program from it, and the licenses. `npm install` unpacks it, and the build of
 the app copies the program into the app's folder.
 
-It is kept here because npm marks this version as outdated, and the project could take it away. Don't replace it with a newer one without running
-`research/scripts/nec2_far.ts`: versions 0.1.2 to 0.1.4 hold nec2c 1.3.2, which is wrong for long wires near the ground. The reasons are in
-`docs/research/nec2-trial.md`.
+It is kept here because npm marks this version as outdated, and the project could take it away. Don't replace it with a newer one
+without comparing the results: versions 0.1.2 to 0.1.4 hold nec2c 1.3.2, which is wrong for wires that are longer than about a wavelength and near the
+ground.
 
 SHA-512, as npm gives it: `zsz6nDmYm6VfyhXoTY+WJjtxi388XJIEwyxG82/dyrpAJ5Bm19yLOm+f9SDsQeKirCeyeq/6eG3hIupW+qaESw==`

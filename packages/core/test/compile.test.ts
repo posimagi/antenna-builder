@@ -4,7 +4,7 @@ import { addPart, designMHz, groundOf, type PartId, settle, STARTERS } from "@ap
 
 const run = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
 const starter = (id: string) => structuredClone(STARTERS.find((s) => s.id === id)!.project);
-/** The Yagi of docs/ux/prototype.html. */
+/** A Yagi on a mast, with a balun and coax. */
 const prototype = () => {
   let p = updateBlock(starter("yagi"), "reflector", { length: "10.6 m" });
   p = updateBlock(p, "driven", { length: "10.1 m", mount: { on: "boom", at: "2.6 m" } });

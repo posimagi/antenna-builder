@@ -1,5 +1,4 @@
-// Runs NEC-2 from the development package, so this works everywhere, on GitHub too. The numbers to compare with are NEC-5's, from
-// research/results/nec2-app-2026-12-27.txt.
+// Runs NEC-2 from the development package, so this works everywhere, on GitHub too. The numbers to compare with are NEC-5's.
 
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -49,7 +48,7 @@ describe("NEC-2", () => {
   });
 
   it("gets wires right that are longer than a wavelength and near the ground", async () => {
-    // nec2c 1.3.2 says 85 + j840 here. NEC-5's answer, from research/scripts/nec2_far.ts, is 82 - j60.
+    // nec2c 1.3.2 says 85 + j840 here. NEC-5's answer is 82 - j60.
     const p = updateBlock(design(DESIGNS.find((d) => d.id === "dipole")!, ["160m"]), "driven", { length: "230.6 m" }), { z } = await solve(p);
     expect(Math.hypot(z.re - 82, z.im + 60), `${z.re.toFixed(1)} ${z.im.toFixed(1)}j`).toBeLessThan(6);
   });
@@ -103,7 +102,7 @@ describe("NEC-2", () => {
   });
 
   it("says how far off it can be where thin wire meets thick tubing", () => {
-    // Each of these is measured in research/scripts/nec2_joints.ts.
+    // Each of these is measured, with NEC-5 beside it.
     const says = (p: Project, band = p.bands[0]) => { const x = prepare(p, band); expect(x.c.issues.filter((i) => i.level === "error")).toEqual([]); return engine.review(x.c, x.m, x.ground, middleOf(bandOf(band))).map((i) => i.message).join(" "); };
     const plane = { ...design(DESIGNS.find((d) => d.id === "ground-plane")!, ["40m"]), bands: ["40m", "20m"] };
     expect(says(plane)).toContain("about 0.5 dB off"); expect(says(plane)).not.toContain("far off"); expect(says(plane, "20m")).toContain("SWR and gain can both be far off."); expect(says(plane, "20m")).not.toContain("0.5 dB");
