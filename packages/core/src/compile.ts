@@ -16,6 +16,8 @@ import { Groups, leadsTo, onlyRadials, outward, sharesReturn, sideOf, terminalsA
 
 export type Ground = { kind: "free" } | { kind: "perfect" } | { kind: "real"; er: number; sigma: number };
 
+/** A label within a sentence: "coil Q", not "coil q". */
+const inside = (label: string) => label[0].toLowerCase() + label.slice(1);
 export interface CompileOptions { ground: Ground; designMHz: number; units?: UnitSystem }
 
 export interface Issue {
@@ -285,7 +287,7 @@ class Compiler {
       }
     } catch (e) {
       if (!(e instanceof FormulaError)) throw e;
-      this.issue("error", "bad-value", `${this.name(b.id)}, ${spec.label.toLowerCase()}: ${e.message}`, { block: b.id, prop: key });
+      this.issue("error", "bad-value", `${this.name(b.id)}, ${inside(spec.label)}: ${e.message}`, { block: b.id, prop: key });
       v = this.text(String(spec.default || 0), spec.kind as Kind); // so that the drawing survives
     } finally { this.busy.delete(id); }
     return (this.values[id] = v);
@@ -310,7 +312,7 @@ class Compiler {
     try { return this.text(text, "length"); } catch (e) {
       if (!(e instanceof FormulaError)) throw e;
       const what = /^[a-z][a-z ]*$/.test(t) ? `“${text.trim()}” isn't a place there. Enter one such as center, a distance such as 3 m, or a percentage such as 33%.` : e.message;
-      this.issue("error", "bad-value", `${this.name(b.id)}, ${propSpec(b, prop)?.label.toLowerCase() ?? "position"}: ${what}`, { block: b.id, prop });
+      this.issue("error", "bad-value", `${this.name(b.id)}, ${inside(propSpec(b, prop)?.label ?? "position")}: ${what}`, { block: b.id, prop });
       return r.named.center;
     }
   }
@@ -805,7 +807,10 @@ class Compiler {
     if (terminalsOf(b, this.p).some((t) => t.spec.id === "arm1")) {
       const d = this.placeOn(feedPlace(b), r, b, "feed");
       this.values[`${b.id}.feed`] = d;
-      if (d < this.slot || d > r.length - this.slot) {
+      if (r.length < 2 * this.slot) {
+        const digit = 10 ** (Math.floor(Math.log10(2 * this.slot)) - 1), least = Math.ceil((2 * this.slot) / digit - 1e-9) * digit; // two digits, never rounded down
+        this.issue("error", "too-short", `${this.name(b.id)} is too short for its feedpoint. It has to be at least ${this.show(least)} long.`, { block: b.id, prop: "length" });
+      } else if (d < this.slot || d > r.length - this.slot) {
         this.issue("error", "feed-off-end", `The feedpoint of ${this.name(b.id)} is at or past its end.`, {
           block: b.id, prop: "feed", fixes: [setPropFix("Feed it at this end", b.id, "feed", endIds(b)[d > r.length / 2 ? 1 : 0]), setPropFix("Feed it at the center", b.id, "feed", "center")],
         });

@@ -436,7 +436,16 @@ parts:
 connections: [coax.antenna.pin to small.arm1, coax.antenna.shield to small.arm2, coax.radio to radio.antenna]
 `);
     for (const bands of [["3cm"], ["3cm", "20m"], ["20m", "3cm"]]) expect(run(p(bands)).issues.filter((i) => i.level !== "info"), bands.join()).toEqual([]);
-    expect(codes(run(p(["20m"])))).toContain("feed-off-end"); // on 20 m alone, that is a point
+    const point = run(p(["20m"])).issues.filter((i) => i.level === "error"); // on 20 m alone, that is a point, and feeding it somewhere else wouldn't help
+    expect(point.map((i) => i.message)).toEqual(["Dipole is too short for its feedpoint. It has to be at least 4 cm long."]); expect(point[0].fixes).toEqual([]);
+  });
+  it("writes the name of a setting as it is, with its capitals", () => {
+    const p = parseProject(`parts:
+  mast: {type: mast, on: ground, height: 10 m}
+  small: {type: element, on: mast at top, orientation: across, length: 10 m, fed: center}
+  coil: {type: coil, on: small at 25%, inductance: 1 uH, q: 0}
+`);
+    expect(run(p).issues.map((i) => i.message)).toContain("Coil, coil Q: It has to be at least 1.");
   });
   it("takes 0 m for the base, in any unit", () => {
     for (const feed of ["0", "0 m", "0.0 m", "0.00 ft", "0 ft", '0"', "0%", "0,0 m"]) expect(run(pole({ feed })).issues.filter((i) => i.level === "error"), feed).toEqual([]);

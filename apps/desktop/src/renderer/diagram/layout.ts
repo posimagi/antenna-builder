@@ -701,19 +701,20 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       const slant = !!host.near, left = { x: at.x + (tee ? 14 : 5), y: at.y + (tee ? 28 : 21) }, right = { x: left.x + PAIR.gap, y: left.y }, gap = slant ? 14 : 8, half = PAIR.gap / 2;
       const pts = [...(tee ? [to(-long, 0), to(-long), to(-gap), ...(slant ? [left] : [])] : []), ...(slant ? [right] : []), ...(tee ? [to(gap)] : slant ? [] : [to(off.x ? 0 : half)]), to(long), to(long, 0)], tip = slant && tee && u.y > 0 ? to(-long) : to(long);
       const series = v(b, "series"), sub = [o.show(v(b, "length")), ...(series ? [`${+(series * 1e12).toPrecision(3)} pF`] : [])].join(", ");
-      put({ block: b.id, kind: "metal", pts, length: v(b, "length"), width: 4, title: name(b), sub, label: slant ? { x: tip.x + 14, y: tip.y - 14 } : off.x ? { x: tip.x + 12, y: tip.y - (Math.abs(tip.y - at.y) < 60 ? 6 : -16) } : { x: tip.x + 10, y: tip.y + 20 }, anchor: "start" });
-      const [rod, element] = plugOf(b, p, "radio")!, tag = (q: Pt, text: string, s: number): Pin["tag"] => ({ text, x: q.x + 14 * s, y: q.y + 5, anchor: s < 0 ? "end" : "start" }), names = terminalsOf(b, p).map((t) => t.spec.short);
+      const names = terminalsOf(b, p).map((t) => t.spec.short), pair = `${names[1]}, ${names[0]}`, tight = !slant && !off.x && u.x > 0 && at.x - half - 14 - 5.8 * names[1].length < 4; // at the left edge, both names go to the right
+      put({ block: b.id, kind: "metal", pts, length: v(b, "length"), width: 4, title: name(b), sub, label: slant ? { x: tip.x + 14, y: tip.y - 14 } : off.x ? { x: tip.x + 12, y: tip.y - (Math.abs(tip.y - at.y) < 60 ? 6 : -16) } : { x: Math.max(tip.x + 10, tight ? at.x + half + 22 + 5.8 * pair.length : 0), y: tip.y + 20 }, anchor: "start" });
+      const [rod, element] = plugOf(b, p, "radio")!, tag = (q: Pt, text: string, s: number): Pin["tag"] => ({ text, x: q.x + 14 * s, y: q.y + 5, anchor: s < 0 ? "end" : "start" });
       if (slant) {
         pin(element, { ...left, dx: 0, dy: 1 });
-        pin(rod, { ...right, dx: 0, dy: 1 }, { text: `${names[1]}, ${names[0]}`, x: right.x + 14, y: right.y + 5, anchor: "start" });
+        pin(rod, { ...right, dx: 0, dy: 1 }, { text: pair, x: right.x + 14, y: right.y + 5, anchor: "start" });
       } else if (off.x && tee) { // on the rods beside something upright
         pin(rod, { ...to(half), dx: 1, dy: 0 }, tag(to(half), names[0], 1));
         pin(element, { ...to(-half), dx: 1, dy: 0 }, tag(to(-half), names[1], 1));
       } else {
         const under = off.x ? 14 : 4, side = off.x ? 1 : Math.sign(u.x) || 1, a = off.x ? to(0) : to(half), z = off.x ? { x: a.x - PAIR.gap, y: a.y } : to(-half), first = { x: a.x, y: a.y + under }, second = { x: z.x, y: z.y + under };
         // Beside something upright, both names are on the right, and above the soil, where the radials aren't in the way. Below a rod, they are clear of it.
-        pin(rod, { ...first, dx: 0, dy: 1 }, off.x ? { text: `${names[1]}, ${names[0]}`, x: first.x + 14, y: Math.abs(first.y - ground) < 24 ? ground - 6 : first.y + 5, anchor: "start" } : tag({ x: first.x, y: first.y + 10 }, names[0], side));
-        pin(element, { ...second, dx: 0, dy: 1 }, off.x ? undefined : tag({ x: second.x, y: second.y + 10 }, names[1], -side));
+        pin(rod, { ...first, dx: 0, dy: 1 }, off.x ? { text: pair, x: first.x + 14, y: Math.abs(first.y - ground) < 24 ? ground - 6 : first.y + 5, anchor: "start" } : tag({ x: first.x, y: first.y + 10 }, tight ? pair : names[0], side));
+        pin(element, { ...second, dx: 0, dy: 1 }, off.x || tight ? undefined : tag({ x: second.x, y: second.y + 10 }, names[1], -side));
       }
       addPlug(b, "radio", [rod, element], off.x && tee && !slant ? { dx: 1, dy: 0 } : { dx: 0, dy: 1 }, "elec");
     }

@@ -138,6 +138,14 @@ describe("the shape of wires", () => {
       for (const q of s.pins.filter((z) => z.block === rod.id)) expect(q.hit ?? 1, `${id}, ${kind} at ${at}`).toBeGreaterThan(5);
     }
   });
+  it("keeps the names of a gamma match inside at the left end of an element, and off its own name", () => {
+    for (const kind of ["gamma", "tee"]) for (const at of ["0 m", "10%"]) for (const more of [0, 1, 2]) for (const room of [{ w: 300, h: 460 }, { w: 480, h: 640 }, { w: 846, h: 690 }, { w: 1100, h: 800 }]) {
+      let p = addPart(made("dipole", "10m"), "gamma").project; for (let i = 0; i < more; i++) p = addPart(p, "mast").project; // what stands beside it moves it to the edge
+      const g = p.blocks.find((b) => b.type === "gamma")!, there = updateBlock(p, g.id, { mount: { on: g.mount!.on, at }, ...(kind === "tee" ? { kind } : {}) }), s = scene(there, room), bar = s.bars.find((b) => b.block === g.id)!;
+      sound(there, s);
+      for (const { tag } of s.pins) if (tag && tag.text.includes("rod")) { const l = tag.anchor === "end" ? tag.x - 5.6 * tag.text.length : tag.x; expect(l + 5.6 * tag.text.length < bar.label.x || l > bar.label.x + 60 || Math.abs(tag.y - bar.label.y) > 11, `${kind} at ${at}, ${more} more, ${room.w} wide: ${tag.text}`).toBe(true); }
+    }
+  });
   it("puts a corner that lost its support where it was, on its side of the mast", () => {
     for (const gone of ["south", "north"]) {
       const p = made("delta", "40m"), before = scene(p), after = scene(removePart(p, gone)), x = (s: Scene, i: number) => wire(s, "loop").pts[i].x - s.bars.find((b) => b.block === "apex")!.pts[0].x;
