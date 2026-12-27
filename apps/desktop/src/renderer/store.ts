@@ -182,7 +182,10 @@ export async function saveProject(as = false): Promise<boolean> {
     if (!to) return false;
     set({ saved: project, path: to, message: null });
     return true;
-  } catch (e) { set({ message: `The file couldn't be saved. ${e instanceof Error ? e.message : ""}` }); return false; }
+  } catch (e) { notSaved(e); return false; }
 }
+/** Electron puts the name of the call in front of the message. */
+const notSaved = (e: unknown) => set({ message: `The file couldn't be saved. ${e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, "") : ""}` });
+export const exportText = (text: string, name: string, extension: string) => window.app.exportText(text, name, extension).catch((e) => { set({ dialog: null }); notSaved(e); });
 
 declare global { interface Window { app: import("../shared/protocol.ts").Bridge } }

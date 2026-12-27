@@ -1,7 +1,7 @@
 // What the lines between terminals join, and which way around the parts of the feed system are. Drawing a line and calculating both ask here.
 
 import type { Block, Project } from "./project.ts";
-import { parseTerminal, plugOf, terminalsOf } from "./specs.ts";
+import { isDriven, parseTerminal, plugOf, terminalsOf } from "./specs.ts";
 
 /** Points that are joined to each other. Each group goes by one of its points. */
 export class Groups {
@@ -86,3 +86,13 @@ export function outward(p: Project, points: Groups): { order: string[]; turned: 
     for (const { all } of next) for (const n of all.flat()) seen.add(n);
   }
 }
+
+/** Whether the best values of this part can be searched for. Linear loading isn't part of the circuit, so it takes an element that is fed, and its SWR. */
+export function canMatch(p: Project, b: Block): boolean {
+  if (!["gamma", "stub", "network", "load", "transformer"].includes(b.type)) return false;
+  if (b.type !== "load") return true;
+  const on = p.blocks.find((x) => x.id === b.mount?.on);
+  return !!on && (b.kind !== "linear" || !isIdle(on, p));
+}
+/** An element without a feedpoint, such as a reflector. */
+export const isIdle = (x: Block, p: Project) => x.type === "element" && !isDriven(x, p) && !p.wires.some((w) => w.some((t) => t.startsWith(`${x.id}.`)));

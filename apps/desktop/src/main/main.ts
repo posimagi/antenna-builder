@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { open, rename, writeFile } from "node:fs/promises";
+import { open, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, normalize } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, net, shell, utilityProcess, type UtilityProcess } from "electron";
@@ -33,6 +33,7 @@ function readSettings(): Settings {
   try { saved = { ...(JSON.parse(readFileSync(settingsFile(), "utf8")) as Partial<Settings>) }; } catch { /* first start */ }
   const engines = Array.isArray(saved.engines) ? saved.engines.filter((e: KnownEngine | null) => typeof e?.path === "string" && typeof e.name === "string") : [];
   settings = { ...defaults, ...saved, engines };
+  if (!["system", "light", "dark"].includes(settings.theme)) settings.theme = defaults.theme; // Electron doesn't start with any other
   for (const path of [...engines.map((e) => e.path), settings.engine]) if (typeof path === "string") programs.add(plain(path));
   return settings;
 }
@@ -82,7 +83,7 @@ function folder(): string {
   return last && existsSync(last) ? last : app.getPath(process.platform === "linux" ? "home" : "documents");
 }
 function remember(path: string) {
-  if (dirname(path) !== readSettings().folder) writeSettings({ folder: dirname(path) });
+  try { if (dirname(path) !== readSettings().folder) writeSettings({ folder: dirname(path) }); } catch { /* the antenna matters more than where the next dialog starts */ }
 }
 const fileName = (name: string, extension: string) => join(folder(), `${name.replace(/[\\/:*?"<>|]/g, "-")}.${extension}`);
 /** What is in a file, or null if it is too long. The largest antenna the app can calculate takes a small part of this. */
@@ -94,9 +95,14 @@ async function readText(path: string, most = 4_000_000): Promise<string | null> 
     return n > most ? null : bytes.toString("utf8", 0, n);
   } finally { await file.close(); }
 }
+/** Why a file can't be read or written, in words. */
+function why(e: unknown): string {
+  const { code, message } = e as NodeJS.ErrnoException;
+  return code === "ENOSPC" ? "The disk is full." : code === "ENOENT" ? "The file or its folder isn't there anymore." : code && ["EPERM", "EACCES", "EBUSY", "EROFS"].includes(code) ? "Another program is using it, or it is protected." : message;
+}
 async function write(path: string, text: string) {
-  await writeFile(`${path}.saving`, text, "utf8"); // never leave half a file behind
-  await rename(`${path}.saving`, path);
+  const temp = `${path}.saving`; // the old file stays until the new one is complete
+  try { await writeFile(temp, text, "utf8"); await rename(temp, path); } catch (e) { await unlink(temp).catch(() => {}); throw new Error(why(e)); }
 }
 
 ipcMain.handle("settings", () => readSettings());
@@ -126,7 +132,7 @@ ipcMain.handle("open-file", async () => {
     remember(path);
     allowed.add(path);
     return { path, text };
-  } catch (e) { return { problem: `The file couldn't be opened. ${(e as Error).message}` }; }
+  } catch (e) { return { problem: `The file couldn't be opened. ${why(e)}` }; }
 });
 ipcMain.handle("save-file", async (_e, path: string | null, text: string, name: string) => {
   let to = path && allowed.has(path) && !/\.json$/i.test(path) ? path : null; // what is written is no longer JSON

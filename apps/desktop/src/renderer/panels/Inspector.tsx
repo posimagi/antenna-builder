@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  bareUnit, type Block, blockNames, cableAt, canConnect, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, format, isDriven, isLoop, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
+  bareUnit, type Block, blockNames, cableAt, canConnect, canMatch, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, format, isDriven, isLoop, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
   propText, setByOf, shownTerminals, SPECS, swapSides, type Terminal, terminalsOf, tiesOf, toInput, turnsFor, updateBlock, wireInputs, wireSetBy,
 } from "@app/core";
 import { bandOf, CABLES, cableOf, designMHz, frequencyIn, groundOf, middleOf, sectionsOf } from "@app/parts";
@@ -283,7 +283,7 @@ function Finder({ word, button, already, find }: { word: string; button: (f: str
       about.current = at;
       if (!r) { setState("Nothing nearby gives an answer."); return; }
       const news = r.changes.map((c) => ({ ...c, b: at.project.blocks.find((x) => x.id === c.block)! })).map((c) => ({ ...c, props: Object.entries(c.props).filter(([k, v]) => propText(c.b, k) !== v) })).filter((c) => c.props.length);
-      if (!news.length || (!r.resonant && r.swr >= r.before - 0.005)) { setState(`${already}: SWR ${swrText(r.before)} at ${mhz(at.f)} MHz.`); return; }
+      if (!news.length || (!r.resonant && r.swr >= r.before - 0.005)) { setState(r.resonant ? `Already resonant at ${mhz(at.f)} MHz.` : `${already}: SWR ${swrText(r.before)} at ${mhz(at.f)} MHz.`); return; }
       edit((p) => r.changes.reduce((q, c) => updateBlock(q, c.block, c.props), p));
       about.current = now();
       const same = news.every((c) => JSON.stringify(c.props) === JSON.stringify(news[0].props)), alone = same && news[0].props.length === 1; // coils on both sides of an element
@@ -306,8 +306,8 @@ function Trim({ b }: { b: Block }) {
 
 /** Coils, capacitors, traps, and linear loading that make the antenna resonant. */
 function Tune({ b }: { b: Block }) {
-  const on = useApp((s) => s.project.blocks.some((x) => x.id === b.mount?.on)), kind = propText(b, "kind");
-  if (!on || kind === "resistor") return null;
+  const project = useApp((s) => s.project), kind = propText(b, "kind");
+  if (kind === "resistor" || !canMatch(project, b)) return null;
   const what = kind === "linear" ? "length" : kind !== "coil" ? "capacitance" : coilBySize(b) ? "turns" : "inductance";
   return <Finder word="Tune" button={(f) => `Find ${what} for ${f} MHz`} already="Already at the lowest SWR" find={() => match(b.id)} />;
 }

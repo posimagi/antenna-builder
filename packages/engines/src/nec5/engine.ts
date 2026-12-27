@@ -17,6 +17,7 @@ export interface Nec5Options {
   cacheDir?: string;
   tempDir?: string;
   parallel?: number;
+  /** For each frequency. */
   timeoutMs?: number;
 }
 
@@ -123,7 +124,7 @@ export class Nec5Engine implements Engine {
     const g = mesh.ground;
     const named = points.map((p, i) => ({ ...p, ...(g.kind === "real" ? { table: `g${i}.nex` } : {}) }));
     const tables = g.kind === "real" ? named.map((p) => ({ name: p.table!, key: tableKey(g, p.f) })) : [];
-    const { text, stdout } = await this.launch(writeDeck(mesh, named), tables, signal, this.o.timeoutMs);
+    const { text, stdout } = await this.launch(writeDeck(mesh, named), tables, signal, this.o.timeoutMs * points.length);
     return parseOutput(text, mesh, points, stdout);
   }
 

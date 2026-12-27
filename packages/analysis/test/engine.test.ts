@@ -350,6 +350,9 @@ describe.skipIf(!path)("with NEC-5", () => {
     expect(l).toBeGreaterThan(7.5); expect(l).toBeLessThan(10);
     const trap = (await sim.match(loaded(twice({ kind: "trap", inductance: "5 uH", capacitance: "10 pF" })), "l0", "20m", 14.1, never))!;
     expect(trap.changes[0].props.capacitance).toBe("25.5 pF"); expect(trap.changes).toHaveLength(2);
+    // Folded wire on a reflector has no resonance that the circuit can show, and the SWR would say nothing about it.
+    const fold = beam.blocks.map((b) => (b.type === "load" ? { ...b, kind: "linear", length: "1 m" } : b));
+    expect(await sim.match({ ...beam, blocks: fold }, "l0", "40m", 7.15, never)).toBeNull();
   });
 
   it("finds the ratio of a transformer", async () => {

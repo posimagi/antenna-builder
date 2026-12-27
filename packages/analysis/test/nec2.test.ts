@@ -81,6 +81,8 @@ describe("NEC-2", () => {
   it("warns about radials on the ground, and about thin wire on thick tubing", async () => {
     const p = starter("vertical"), lying = { ...p, blocks: p.blocks.map((b) => (b.id === "radials" ? { ...b, placement: "surface" } : b)) };
     const codes = (q: Project, band: string) => { const x = prepare(q, band); return engine.review(x.c, x.m, x.ground).filter((i) => i.level === "warn").map((i) => i.code); };
+    const folded = { ...starter("dipole"), blocks: [...starter("dipole").blocks, { id: "fold", type: "load" as const, kind: "linear", length: "1 m", mount: { on: "driven", at: "2 m" } }] };
+    expect(codes(folded, "20m")).toContain("engine-fold");
     expect(codes(lying, "40m")).toContain("engine-lying"); expect(codes(starter("gamma-yagi"), "20m")).toEqual(["engine-thick"]); expect(codes(starter("yagi"), "20m")).toEqual([]);
   });
 
@@ -98,6 +100,14 @@ describe("NEC-2", () => {
   it("says so when the engine can't solve a model", async () => {
     const { m } = prepare(starter("dipole"), "20m"), bad = { ...m, wires: m.wires.map((w) => ({ ...w, radius: 0 })) };
     await expect(engine.run({ mesh: bad, frequencies: [14.1], patterns: [] }, () => {}, never)).rejects.toBeInstanceOf(EngineError);
+  });
+
+  it("doesn't wait forever for a worker that ends without a word", async () => {
+    const other = join(dir, "quits"); await mkdir(other);
+    await cp(path, join(other, "nec2c.wasm")); await writeFile(join(other, "nec2c.mjs"), "export default async () => { process.exit(3); };\n");
+    const quits = new Nec2Engine({ path: join(other, "nec2c.wasm") });
+    await expect(quits.run({ mesh: prepare(starter("dipole"), "20m").m, frequencies: [14.1, 14.2], patterns: [] }, () => {}, never)).rejects.toThrow("NEC-2 stopped while it was calculating.");
+    await quits.dispose();
   });
 
   it("prints as many directions as the app expects", () => { for (const rough of [true, false]) { const g = gridFor({ kind: "free" } as never, rough); expect((g.thetas - 1) * g.dTheta).toBe(180); } });

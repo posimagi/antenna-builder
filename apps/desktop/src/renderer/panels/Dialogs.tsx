@@ -4,7 +4,7 @@ import { PARTS } from "@app/parts";
 import { MENUS, shown } from "../commands.ts";
 import { insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
-import { changeSettings, type Dialog, edit, openDialog, useApp } from "../store.ts";
+import { changeSettings, type Dialog, edit, exportText, openDialog, useApp } from "../store.ts";
 import { showEngines } from "./Engines.tsx";
 import { NumberInput } from "./Header.tsx";
 import { APP_NAME, REPOSITORY } from "../../shared/name.ts";
@@ -42,7 +42,7 @@ function Deck() {
   return <Shell title="Engine input" wide>
     <p>This is what {engine} is given for the frequency being shown. Only conductors are in it: transformers, feedlines, coils, chokes, and tuners are worked out afterward by the app, so running this file on its own gives the bare antenna.</p>
     <pre className="deck" tabIndex={0}>{text}</pre>
-    <div className="actions"><button onClick={() => void navigator.clipboard.writeText(text)}>Copy</button><button onClick={() => void window.app.exportText(text, name, "nec")}>Save to a file</button></div>
+    <div className="actions"><button onClick={() => void navigator.clipboard.writeText(text)}>Copy</button><button onClick={() => void exportText(text, name, "nec")}>Save to a file</button></div>
   </Shell>;
 }
 

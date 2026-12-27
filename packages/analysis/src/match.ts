@@ -2,7 +2,7 @@
 // coil, capacitor, or linear loading that make an antenna resonant. Capacitors, coils, and stubs only change the circuit, so they are tried by the
 // thousand. A rod, folded wires, or an element change the antenna, and every length of those is a run of the engine.
 
-import { type Block, type CircuitPart, coilBySize, compile, type Compiled, isDriven, LIGHT, type Port, type Project, plugOf, propText, SPECS, toInput, turnsFor, type UnitSystem, updateBlock } from "@app/core";
+import { type Block, canMatch, type CircuitPart, coilBySize, compile, type Compiled, isIdle, LIGHT, type Port, type Project, plugOf, propText, SPECS, toInput, turnsFor, type UnitSystem, updateBlock } from "@app/core";
 import { designMHz, groundOf } from "@app/parts";
 import { loadImpedance, reflection, solveFeed } from "./circuit.ts";
 import { cabs, type Cx } from "./complex.ts";
@@ -103,7 +103,7 @@ const HOLD: Record<string, string> = { capacitance: "100 pF", inductance: "1 uH"
 
 export async function match(project: Project, block: string, f: number, units: UnitSystem | undefined, peek: Peek): Promise<Match | null> {
   const b = project.blocks.find((x) => x.id === block);
-  if (!b || !["gamma", "stub", "network", "load", "transformer"].includes(b.type)) return null;
+  if (!b || !canMatch(project, b)) return null;
   const swrAt = async (p: Project) => { const l = await peek(p); if (!l) return Infinity; const s = solveFeed(l.parts, l.ports, l.y, f); return s ? s.swr : Infinity; };
   const before = await swrAt(project), compiled = compile(project, { ground: groundOf(project), designMHz: designMHz(project) }), { values } = compiled;
   if (b.type === "transformer") {
@@ -145,7 +145,7 @@ export async function match(project: Project, block: string, f: number, units: U
 
   // A reflector or a director isn't fed, so its coil has nothing to do with the SWR. It is made resonant instead.
   const carrier = b.type === "load" && project.blocks.find((x) => x.id === b.mount?.on);
-  if (carrier && carrier.type === "element" && !isDriven(carrier, project) && b.kind !== "linear" && !project.wires.some((w) => w.some((t) => t.startsWith(`${carrier.id}.`)))) {
+  if (carrier && isIdle(carrier, project)) {
     const look = await peek(ready);
     if (!look) return null;
     const r = inner(look, all, knobs, f, [], ([x]) => offResonance(look, all, knobs[0].prop, Math.exp(x), f));

@@ -153,7 +153,9 @@ export class Nec2Engine implements Engine {
       if (r.lost) { this.drop(w); t?.reject(new EngineLost("NEC-2 couldn't be started.", r.lost)); } else { this.busy.delete(w); this.idle.push(w); w.unref(); t?.resolve(r); }
       this.next();
     });
-    w.on("error", (e) => { const t = this.busy.get(w); this.drop(w); t?.reject(new EngineError("NEC-2 stopped while it was calculating.", e instanceof Error ? e.message : String(e))); this.next(); });
+    const died = (why: string) => { const t = this.busy.get(w); this.drop(w); t?.reject(new EngineError("NEC-2 stopped while it was calculating.", why)); this.next(); };
+    w.on("error", (e) => died(e instanceof Error ? e.message : String(e)));
+    w.on("exit", (code) => died(`The worker ended with code ${code}.`)); // does nothing for one that was dropped on purpose
     return w;
   }
 }

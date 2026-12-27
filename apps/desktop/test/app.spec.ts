@@ -634,6 +634,16 @@ test("a project is saved and opened again, and a bad file is refused", async ({ 
   await expect(page.getByLabel("Project name")).toHaveValue("20 m dipole");
   await page.keyboard.press("Control+o");
   await expect(page.getByLabel("Project name")).toHaveValue("My wire");
+  // Where a file can't be written, nothing is lost: it stays unsaved, with a reason, and no part of it is left behind.
+  await app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = (async () => ({ canceled: false, filePath: f })) as never; }, join(folder, "gone", "mine.yaml"));
+  await page.keyboard.press("Control+Shift+s");
+  await expect(page.locator(".check.error")).toHaveText(/The file couldn't be saved\. The file or its folder isn't there anymore\./);
+  await mkdir(join(folder, "taken.yaml"));
+  await app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = (async () => ({ canceled: false, filePath: f })) as never; }, join(folder, "taken.yaml"));
+  await page.keyboard.press("Control+Shift+s");
+  await expect(page.locator(".check.error")).toHaveText(/Another program is using it, or it is protected\./);
+  expect((await readdir(folder)).filter((x) => x.endsWith(".saving"))).toEqual([]);
+  await page.locator(".check.error").getByRole("button", { name: "Dismiss" }).click();
   await writeFile(file, "{ not a project");
   await page.keyboard.press("Control+o");
   await expect(page.locator(".check.error")).toBeVisible();
@@ -641,6 +651,16 @@ test("a project is saved and opened again, and a bad file is refused", async ({ 
   await pick(page, "File", "Engine input…");
   await expect(page.locator(".deck")).toContainText("GW");
   await shot(page, "deck");
+});
+
+test("a settings file with nonsense in it doesn't stop the app", async ({ folder }) => {
+  const own = join(folder, "own"), file = join(own, "data", "settings.local.json"); // the usual app has the other folder
+  await mkdir(join(own, "data"), { recursive: true });
+  await writeFile(file, JSON.stringify({ theme: "neon", zoom: "big", units: 7, engines: [null, 3, { path: 5 }], folder: 12 }));
+  const app = await launch(own), page = await app.firstWindow();
+  await page.locator(".new").waitFor();
+  await pick(page, "View", "Dark"); await expect.poll(() => page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches)).toBe(true);
+  await app.close();
 });
 
 test("files start in Documents, and then wherever the user went last", async ({ app, page, folder }) => {
