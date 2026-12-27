@@ -57,13 +57,13 @@ export function App() {
       <aside className="left"><Palette /><Inspector /><Divider name="parts" /></aside>
       {choosing ? <main className="blocks" aria-label="New antenna"><h2>New antenna<span className="grow" />{!empty && <button className="link" onClick={showDrawing}>Cancel</button>}</h2><NewAntenna /></main>
         : <main className="blocks" aria-label="Blocks"><h2>Blocks <span className="key"><span><i className="support" />Support</span><span><i className="metal" />Conductor</span><span><i className="elec" />Feed system</span></span><span className="grow" /><Zoom what="the drawing" zoom={zoom} more={() => zoomDrawing(ZOOM_STEP)} less={() => zoomDrawing(1 / ZOOM_STEP)} fit={() => zoomDrawing(0)} />{enlarge("blocks", "the blocks")}</h2><Drawing /></main>}
-      <section className="view" aria-label={numbers ? "Computed coordinates" : "3D view"}><h2>{numbers ? "Computed coordinates" : "3D view"}<span className="grow" />
+      <section className="view" role={big === "view" ? "main" : undefined} aria-label={numbers ? "Computed coordinates" : "3D view"}><h2>{numbers ? "Computed coordinates" : "3D view"}<span className="grow" />
         <button className="swap" onClick={() => setNumbers(!numbers)}>{numbers ? "3D view" : "Computed coordinates"}</button>
         {!numbers && <Zoom what="the 3D view" more={() => camera.current?.("+")} less={() => camera.current?.("-")} fit={() => camera.current?.("0")} />}{enlarge("view", numbers ? "the coordinates" : "the 3D view")}</h2>
         <View3d hidden={numbers} />{numbers && <Coordinates />}</section>
-      <Results tools={enlarge("results", "the results")} />
+      <Results main={big === "results"} tools={enlarge("results", "the results")} />
       <Checks />
-      <Divider name="left" />{!big && <><Divider name="right" /><Divider name="view" /></>}<Divider name="checks" />
+      <div className="dividers" role="region" aria-label="Sizes of the panes"><Divider name="left" />{!big && <><Divider name="right" /><Divider name="view" /></>}<Divider name="checks" /></div>
       <Dialogs />
       <Tip />
     </div>

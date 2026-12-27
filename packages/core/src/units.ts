@@ -131,7 +131,7 @@ export function toInput(value: number, kind: Kind, system: UnitSystem = "metric"
   if (kind === "length") {
     if (system === "feet") return feetInches(value, Math.abs(value) < FEET ? 3 : Math.abs(value) < 3 ? 2 : 1);
     const a = Math.abs(value);
-    return a < 0.02 && a > 0 ? `${trim(value * 1000, a < 1e-3 ? 4 : a < 0.005 ? 3 : 2)} mm` : `${trim(value, a < 0.2 ? 4 : 3)} m`;
+    return a < 0.1 && a > 0 ? `${trim(value * 1000, a < 1e-3 ? 4 : a < 0.005 ? 3 : 2)} mm` : `${trim(value, a < 0.2 ? 4 : 3)} m`;
   }
   const u = bareUnit(kind, system);
   return `${trim(value / u.value, 3)}${u.suffix}`;

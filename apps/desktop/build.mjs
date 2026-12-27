@@ -3,7 +3,7 @@
 //   node build.mjs --test   the same into dist-test/, so that tests don't take the files away from an app that is open
 //   node build.mjs --dev    build, start Electron, and reload the interface as files change
 import { spawn } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { copyFile, mkdir, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,8 @@ import { build, createServer } from "vite";
 
 const here = dirname(fileURLToPath(import.meta.url)), dev = process.argv.includes("--dev"), out = join(here, process.argv.includes("--test") ? "dist-test" : "dist");
 await rm(out, { recursive: true, force: true });
+await mkdir(out, { recursive: true });
+for (const icon of ["icon.ico", "icon.png"]) await copyFile(join(here, "icons", icon), join(out, icon)); // for the window
 
 for (const [name, input] of [["main", "src/main/main.ts"], ["preload", "src/preload/preload.ts"], ["solver", "src/solver/solver.ts"]]) {
   const b = await rolldown({ input: join(here, input), platform: "node", external: ["electron", /^node:/] });

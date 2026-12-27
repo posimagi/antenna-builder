@@ -24,7 +24,7 @@ const track = (k: keyof Panes, share: number) => `minmax(${RULES[k].least}px, ${
 export function Divider({ name }: { name: keyof Panes }) {
   const rule = RULES[name], ref = useRef<HTMLDivElement>(null), from = useRef<{ at: number; size: number; most: number; share: number; rest: Panes } | null>(null), [now, setNow] = useState(0);
   const measure = () => {
-    const box = ref.current!.parentElement!, app = box.closest<HTMLElement>(".app")!, css = getComputedStyle(box), side = (e: Element) => { const r = e.getBoundingClientRect(); return rule.sideways ? r.width : r.height; };
+    const box = ref.current!.closest<HTMLElement>(".left,.app")!, app = box.closest<HTMLElement>(".app")!, css = getComputedStyle(box), side = (e: Element) => { const r = e.getBoundingClientRect(); return rule.sideways ? r.width : r.height; };
     const visible = (selector: string) => [...app.querySelectorAll<HTMLElement>(selector)].find((e) => e.offsetWidth > 0), grows = visible(rule.grows)!, shrinks = visible(rule.shrinks)!;
     const total = rule.sideways ? box.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) : box.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
     return { app, grows, total, size: side(grows), most: side(grows) + Math.max(0, side(shrinks) - rule.rest) };

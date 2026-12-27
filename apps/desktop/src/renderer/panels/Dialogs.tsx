@@ -1,3 +1,4 @@
+import icon from "../../../icons/icon.svg";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Detail } from "@app/core";
 import { PARTS } from "@app/parts";
@@ -81,7 +82,7 @@ function About({ checking = false }) {
   const check = async () => { const r = await window.app.checkUpdates(); setSaid(r.state === "unsupported" ? "This version can't check for updates yet." : ""); };
   useEffect(() => { if (checking) void check(); }, [checking]);
   return <Shell title={APP_NAME}>
-    <p>Version {version}. Copyright © 2026 Elliot Daniel, K9EO.<br /><a href={REPOSITORY} target="_blank" rel="noreferrer">{APP_NAME} on GitHub</a></p>
+    <div className="maker"><img src={icon} alt="" width={64} height={64} /><p>Version {version}. Copyright © 2026 Elliot Daniel, K9EO.<br /><a href={REPOSITORY} target="_blank" rel="noreferrer">{APP_NAME} on GitHub</a></p></div>
     <div className="actions"><button onClick={() => void check()}>Check for updates</button><label><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label><span role="status">{said}</span></div>
     <p>This software comes with <b>absolutely no warranty</b>. <button className="link" onClick={() => openDialog("disclaimer")}>Read the full disclaimer</button></p>
     <p>It is free software. You may share and change it under the terms of the GNU General Public License, version 3 or any later version. <button className="link" onClick={() => openDialog("license")}>Read the full license</button></p>
@@ -120,7 +121,7 @@ function Keys() {
     ...MENUS.flatMap((m) => m.sections.flatMap((x) => x.items)).flatMap((c): [string, string][] => (c.keys ? [[[c.keys, ...(c.also ?? []).filter((k) => !/(Plus|=)$/.test(k))].map(shown).join(", "), c.label.replace("…", "")]] : [])),
     ["Alt, F10", "Go to the menus"], ["Tab, Enter", "Move between parts and select one"], ["Enter, Esc", "Go from the selected part to its settings, and back"], ["Arrow keys", "Slide the selected part along its support, or step a number in a field"], ["Esc", "Close what is open, or select nothing"],
   ];
-  return <Shell title="Keyboard">{<table className="keys"><tbody>{list.map(([k, d]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{d}</td></tr>)}</tbody></table>}</Shell>;
+  return <Shell title="Keyboard shortcuts">{<table className="keys"><tbody>{list.map(([k, d]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{d}</td></tr>)}</tbody></table>}</Shell>;
 }
 
 const Reset = () => <Shell title="Reset all elements to default sizes?">

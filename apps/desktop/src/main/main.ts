@@ -10,6 +10,8 @@ import type { KnownEngine, Settings, UpdateCheck } from "../shared/protocol.ts";
 
 const testing = process.env.APP_TEST === "1"; // tests keep the window off the screen and use their own settings folder
 app.setName(APP_NAME);
+/** Windows picks the drawing for each size from its own kind of file. */
+const ICON = join(__dirname, process.platform === "win32" ? "icon.ico" : "icon.png");
 app.setPath("userData", process.env.APP_DATA ?? join(app.getPath("appData"), APP_FOLDER));
 
 let win: BrowserWindow | null = null, solver: UtilityProcess | null = null, unsaved = false, closing = false, quitting = false;
@@ -187,7 +189,7 @@ let opened: ReturnType<typeof shape> | null = null;
 function createWindow() {
   const { maximized, ...place } = placeOf(readSettings().window, screen.getAllDisplays().map((d) => d.workArea), area());
   const w = new BrowserWindow({
-    ...place, minWidth: LEAST.width, minHeight: LEAST.height, show: false, title: APP_NAME,
+    ...place, minWidth: LEAST.width, minHeight: LEAST.height, show: false, title: APP_NAME, icon: ICON,
     ...(testing ? { x: -4000, y: 0, skipTaskbar: true } : {}),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#151a18" : "#f3f4f1",
     webPreferences: { preload: join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, ...(testing ? { backgroundThrottling: false } : {}) },
@@ -222,6 +224,7 @@ else {
     nativeTheme.themeSource = readSettings().theme;
     // The menu bar is part of the page, where it follows the theme. But on a Mac, copying and pasting only work with a menu that has them.
     Menu.setApplicationMenu(process.platform === "darwin" ? Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }]) : null);
+    if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(ICON); // a packaged app brings its own
     createWindow();
   });
   app.on("window-all-closed", () => app.quit());

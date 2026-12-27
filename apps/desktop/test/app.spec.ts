@@ -178,6 +178,7 @@ test("the About window has the license, the disclaimer, and the update settings"
   await pick(page, "Help", "About");
   const box = page.locator("dialog"), auto = box.getByLabel("Check for updates automatically");
   await expect(box).toContainText(/Version \d+\.\d+\.\d+/);
+  expect(await box.locator("img").evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
   await expect(box).toContainText("absolutely no warranty"); await expect(box).toContainText("GNU General Public License, version 3 or any later version");
   for (const x of ["THERE IS NO WARRANTY FOR THE PROGRAM", "TERMS AND CONDITIONS"]) await expect(box).not.toContainText(x); // only links to them
   await app.evaluate(({ shell }) => { (globalThis as unknown as { went: string[] }).went = []; shell.openExternal = async (url) => { (globalThis as unknown as { went: string[] }).went.push(url); }; });

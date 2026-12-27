@@ -50,7 +50,8 @@ function AllBands() {
   );
 }
 
-export function Results({ tools }: { tools: ReactNode }) {
+export function Results({ tools, main }: { tools: ReactNode; /** It is the only pane there is. */ main?: boolean }) {
+  const role = main ? "main" : undefined;
   const [picked, setTab] = useState<Tab>("swr"), [table, setTable] = useState(false);
   const s = useApp(), tab = picked === "bands" && s.project.bands.length < 2 ? "swr" : picked, answer = s.answers[s.band], focus = answer?.focus;
   const errors = s.compiled.issues.some((i) => i.level === "error");
@@ -60,7 +61,7 @@ export function Results({ tools }: { tools: ReactNode }) {
       : s.project.blocks.length === 0 ? "Add an antenna and a radio to see results." : errors ? "Fix the problems below the block diagram to see results."
         : s.engine === undefined ? "Connecting to the engine…" : s.engineIssues.some((i) => i.level === "error") ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is below the block diagram.` : "Calculating…";
     return (
-      <section className="results" aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
+      <section className="results" role={role} aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
         <div className="empty"><p>{why}</p>
           {!lost && s.failure?.raw && <details><summary>What the engine said</summary><pre>{s.failure.raw}</pre></details>}
           {lost && <button onClick={showEngines}>{any ? "Show engines" : "Add an engine"}</button>}
@@ -79,7 +80,7 @@ export function Results({ tools }: { tools: ReactNode }) {
     next.focus(); next.click();
   };
   return (
-    <section className={`results ${s.fresh ? "" : "stale"}`} aria-label="Results" aria-busy={s.busy}>
+    <section className={`results ${s.fresh ? "" : "stale"}`} role={role} aria-label="Results" aria-busy={s.busy}>
       <h2>Results at {mhz(focus.f)} MHz {s.busy && <span className="busy">calculating {answer.points.length} of {answer.expected}</span>}
         <span className="grow" />
         {tools}
