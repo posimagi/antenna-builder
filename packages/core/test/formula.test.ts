@@ -24,6 +24,26 @@ describe("field values", () => {
     ["10 M", 10], ["3.5e-3 m", 0.0035], ["max(1 m, 2 ft)", 1], ["(1 + 1) m", 2],
   ])("reads %s", (text, metres) => expect(len(text)).toBeCloseTo(metres, 9));
 
+  const ft = 0.3048, inch = 0.0254;
+  it.each([
+    // Quotes, fractions, and dashes as they come out of web pages and word processors.
+    ["33’ 6”", 33.5 * ft], ["33′ 6″", 33.5 * ft], ["33' 6''", 33.5 * ft], ["33' 6½\"", 33 * ft + 6.5 * inch], ["½\"", 0.5 * inch], ["10½ m", 10.5], ["10⅜ in", 10.375 * inch], ["1⁄2 in", 0.5 * inch], ["3 m – 1 m", 2], ["6 ÷ 2 m", 3],
+    // Feet and inches in other forms. A hyphen without spaces isn't a minus there.
+    ["33'6", 33.5 * ft], ["33 ft 6", 33.5 * ft], ["33'-6\"", 33.5 * ft], ["33'-6 1/2\"", 33 * ft + 6.5 * inch], ["33' 6-1/2\"", 33 * ft + 6.5 * inch], ["1-1/2\"", 1.5 * inch], ["33' - 6\"", 32.5 * ft], ["33 ft. 6 in.", 33.5 * ft], ["1/2 in.", 0.5 * inch], ["10 in.", 10 * inch],
+    // A unit after a quotient belongs to all of it.
+    ["468/14.2 ft", (468 / 14.2) * ft], ["468 / 14.2 / 2 ft", 234 / 14.2 * ft], ["468/14/2 ft", 234 / 14 * ft], ["0.95 * 468/14.2 ft", 0.95 * 468 / 14.2 * ft], ["468/14.2' - 2 in", (468 / 14.2) * ft - 2 * inch], ["143 / 7.1 m", 143 / 7.1], ["468 ft / 14.2", 468 / 14.2 * ft], ["10 m * 6 ft / 3 ft", 20],
+    // Commas before three digits.
+    ["1,000 ft", 1000 * ft], ["1,000'", 1000 * ft], ["1,250 m", 1.25], ["1,000 mm", 0.001],
+    ["14 ga", awg(14)], ["14 gauge", awg(14)], ["AWG 14", awg(14)], ["AWG #14", awg(14)], ["12 millimeters", 0.012], ["2 yards", 1.8288],
+  ])("reads %s as well", (text, metres) => expect(len(text)).toBeCloseTo(metres, 9));
+  it("reads λ, and takes nothing else for a unit or a gauge", () => {
+    for (const t of ["λ/2", "0,5λ", "0.5 * λ", "1/2 λ", "λ * 1/2"]) expect(len(t, { wavelength: 20 }), t).toBeCloseTo(10);
+    const lookup = (b: string, p: string) => { expect(p).toBe("length"); return { value: b === "AWG14" ? 3 : 4, dim: { m: 1 } }; };
+    expect(len("AWG14.length", { lookup })).toBe(3); expect(len("100 / 50 * m2.length", { lookup })).toBe(8);
+    expect(evaluate("10 m / 4 m", "number")).toBe(2.5); expect(evaluate("45º", "angle")).toBeCloseTo(Math.PI / 4); expect(evaluate("90/2 degrees", "angle")).toBeCloseTo(Math.PI / 4); expect(evaluate("1,500 watts", "power")).toBe(1500);
+    for (const t of ["1/(2 m)", "3 m 4", "33' 6' ", "1/2/3\" 4"]) expect(() => len(t), t).toThrow(FormulaError);
+  });
+
   it("knows #14 is 1.628 mm", () => expect(awg(14) * 1000).toBeCloseTo(1.628, 3));
 
   it("reads wavelengths", () => {

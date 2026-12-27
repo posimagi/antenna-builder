@@ -1078,11 +1078,11 @@ class Compiler {
       }
       // The end of a conductor that meets another one, with no line between them, is often an oversight.
       const type = (n: string) => this.byId.get(n.split(".")[0])?.type, isEnd = (n: string) => { const t = this.terminal(n); return !!t && !t.spec.plug; };
-      const loose = here.filter((x) => isEnd(x.node) && !this.terminal(x.node)!.spec.required && !this.hasLine(x.node)), free = loose.find((x) => type(x.node) === "wire") ?? loose[0];
-      const met = (x: (typeof here)[number]) => here.some((y) => y !== free && y.root === free?.root && y.node.split(".")[0] === x.node.split(".")[0]); // connected at the other end of a loop, say
-      const other = free && here.find((x) => x.root !== free.root && !met(x) && (/\.joint\d+$/.test(x.node) || isEnd(x.node)));
       const unused = (n: string) => ["radials", "counterpoise"].includes(type(n)!) && !this.hasLine(n); // these say themselves that nothing is connected to them
-      if (free && other && !unused(free.node) && !unused(other.node)) {
+      const loose = here.filter((x) => isEnd(x.node) && !this.terminal(x.node)!.spec.required && !this.hasLine(x.node) && !unused(x.node)), free = loose.find((x) => type(x.node) === "wire") ?? loose[0];
+      const met = (x: (typeof here)[number]) => here.some((y) => y !== free && y.root === free?.root && y.node.split(".")[0] === x.node.split(".")[0]); // connected at the other end of a loop, say
+      const other = free && here.find((x) => x.root !== free.root && !met(x) && !unused(x.node) && (/\.joint\d+$/.test(x.node) || isEnd(x.node)));
+      if (free && other) {
         const [mine, its] = [free, other].map((x) => x.node.split(".")[0]);
         const tie = [...this.ties.values()].find((t) => dist(t.at, e.at) < 3 * this.slot && ((t.block === mine && t.on === its) || (t.block === its && t.on === mine)));
         if (mine === its) this.issue("warn", "open-loop", `The two ends of ${this.name(mine)} meet, but they aren't connected, so it isn't a closed loop.`, { block: mine, terminal: free.node, fixes: isLoop(this.byId.get(mine)!) ? [bondFix("Close the loop", mine, "to")] : [connectFix("Connect them", free.node, other.node)] });
@@ -1195,12 +1195,14 @@ class Compiler {
       if (!x.length || !y.length || x.some((e) => y.some((f) => dist(e.at, f.at) < this.same))) continue;
       this.issue("error", "apart", `The two sides of ${this.name(b.id)} connect to points ${this.show(dist(x[0].at, y[0].at))} apart. Lines here have no length, so move one part to the other or add a wire.`, { block: b.id });
     }
-    const roots = new Map<string, { at: Vec3; block?: string }>();
+    const roots = new Map<string, { at: Vec3; block?: string; told: Vec3[] }>();
     for (const e of ends) {
       const r = this.find(e.node), first = roots.get(r), block = this.strands[e.strand]?.block;
-      if (!first) { roots.set(r, { at: e.at, block }); continue; }
+      if (!first) { roots.set(r, { at: e.at, block, told: [e.at] }); continue; }
+      if (first.told.some((q) => dist(q, e.at) <= this.same)) continue; // several ends at one place are one problem
+      first.told.push(e.at);
       const d = dist(first.at, e.at), where = first.block && block ? (first.block === block ? `two points of ${this.name(block)}` : `points on ${this.name(first.block)} and ${this.name(block)}`) : "two points";
-      if (d > this.same) this.issue("error", "apart", `A line joins ${where} that are ${this.show(d)} apart. Lines have no length and don't radiate. Add a wire between them instead.`, { block });
+      this.issue("error", "apart", `A line joins ${where} that are ${this.show(d)} apart. Lines have no length and don't radiate. Add a wire between them instead.`, { block });
     }
     if (!this.issues.some((i) => i.level === "error") && !this.reaches(ports, parts)) {
       const out = this.p.blocks.find((b) => this.left.has(b.id) && (SPECS[b.type].family === "conductor" || b.type === "gamma") && terminalsOf(b, this.p).some((t) => this.hasLine(t.ref)));

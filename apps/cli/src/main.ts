@@ -15,10 +15,12 @@ const { values: o, positionals } = parseArgs({
   options: { band: { type: "string" }, engine: { type: "string" }, focus: { type: "string" }, json: { type: "boolean" }, deck: { type: "boolean" }, quick: { type: "boolean" }, yaml: { type: "boolean" }, match: { type: "string" } },
 });
 const fail = (message: string): never => { console.error(message); process.exit(1); };
+/** Windows PowerShell writes UTF-16 when the output of --yaml goes into a file. */
+const read = (path: string) => { const bytes = readFileSync(path); return bytes.toString(bytes[0] === 0xff && bytes[1] === 0xfe ? "utf16le" : "utf8"); };
 const file = positionals[0] ?? fail(`Give an antenna file, or a starter: ${STARTERS.map((s) => s.id).join(", ")}`);
 
 try {
-  const starter = STARTERS.find((s) => s.id === file)?.project, { project, notes } = starter ? { project: starter, notes: [] } : settle(parseProject(readFileSync(file, "utf8")));
+  const starter = STARTERS.find((s) => s.id === file)?.project, { project, notes } = starter ? { project: starter, notes: [] } : settle(parseProject(read(file)));
   for (const n of notes) console.error(n);
   if (o.yaml) { console.log(serializeProject(project)); process.exit(0); }
   const nec2 = join(import.meta.dirname, "..", "..", "..", "node_modules", "nec2c-wasm", "prebuilts", "nec2c.wasm");

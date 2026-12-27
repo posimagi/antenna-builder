@@ -17,7 +17,7 @@
     "test": "vitest run",
     "test:app": "npm --workspace @app/desktop run test:app",
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "oxlint packages apps",
+    "lint": "oxlint packages apps research/scripts",
     "check": "npm run typecheck && npm run lint && npm run test",
     "cli": "node apps/cli/src/main.ts"
   },

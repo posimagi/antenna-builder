@@ -34,7 +34,7 @@ select{appearance:none;padding-right:20px;text-overflow:ellipsis;background-imag
 input[type=radio]{margin:0 6px 0 0}
 /* What a field stands for while it is empty. The usual name of a part or an antenna looks like any other name until the field is selected, and can then be typed over. */
 ::placeholder{color:var(--faint);opacity:1}:is(.name,.title):not(:focus)::placeholder{color:var(--ink)}
-:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+:focus-visible{outline:2px solid var(--focus);outline-offset:1px}main.blocks:focus{outline:none}
 kbd{font:12px/1 "Cascadia Mono",Consolas,monospace;border:1px solid var(--line);border-radius:4px;padding:1px 5px;background:var(--bg)}
 .grow{flex:1}.muted,.help,small{color:var(--muted)}.wrong{color:var(--bad)}
 
@@ -169,9 +169,9 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 .dividers{display:contents}
 .polars{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:end;width:min(100%,200cqh - 80px);margin:0 auto}.polar figcaption{font-size:12.5px;text-align:center;color:var(--muted)}.polar svg{display:block;width:100%}.readout{margin:0;font-size:12.5px;text-align:center;color:var(--muted)}.readout b{color:var(--ink)}
 table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
-caption{text-align:left;color:var(--muted);padding:6px 0 3px}
+caption,.about{text-align:left;color:var(--muted);padding:6px 0 3px}.about{position:sticky;left:0;margin:0}
 th,td{text-align:right;padding:2px 6px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-weight:600;color:var(--muted)}th:first-child,td:first-child{text-align:left}tr.on{background:var(--metal-fill)}
-.losses :is(th,td){padding:5px 6px}.losses th{color:inherit;font-weight:400}.losses .bar{width:36%}.losses i{display:block;height:9px;min-width:1px;background:var(--support)}.losses td span{display:inline-block;width:2.4em;padding-left:.35em;text-align:left}
+.losses :is(th,td){padding:5px 6px}.losses th{color:inherit;font-weight:400}.losses .bar{width:36%}@container (max-width:359px){.losses .bar{display:none}}.losses i{display:block;height:9px;min-width:1px;background:var(--support)}.losses td span{display:inline-block;width:2.4em;padding-left:.35em;text-align:left}
 .losses .from-output i{background:none;box-shadow:inset 0 0 0 1px var(--support)}.losses .from-radiated i{background:var(--now)}.losses .from-radiated :is(th,td){border-top:2px solid var(--ink);border-bottom:0;font-weight:600}
 
 summary{cursor:pointer;color:var(--muted)}.scroll{overflow:auto;max-height:170px}.scroll:is(.coords,.room){flex:1;max-height:none}.scroll.coords{min-height:0;margin:0 10px 6px}.scroll thead{position:sticky;top:0;background:var(--panel)}.coords thead th[colspan]{text-align:center}.coords th span{display:block;font-weight:400}.coords :is(th,td){padding:2px 4px}.coords tr+tr th{text-align:right}
@@ -220,7 +220,7 @@ dialog::backdrop{background:rgb(0 0 0/.35)}.sheet{padding:16px 20px 20px;display
 @media (max-height:860px){.app{grid-template-rows:auto var(--view,minmax(150px,1fr)) minmax(200px,1.7fr) var(--checks,auto)}}
 @media (max-width:1240px){.fields{--value:146px}.app{grid-template-columns:var(--left,270px) minmax(360px,1.3fr) var(--right,minmax(320px,1fr))}.key{font-size:11.5px;gap:0 3px}.key i{width:10px;margin-left:4px}.part{font-size:12px;padding-inline:4px}}
 .unstable{margin:0;padding:0 12px 6px;font-size:12.5px;flex:none}.unstable b{color:var(--bad);font-weight:600}
-.body.bands{display:block}.all-bands{width:100%;border-collapse:collapse}.all-bands th,.all-bands td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}.all-bands th{font-weight:500;color:var(--muted);font-size:12.5px}.all-bands tr.on td{font-weight:600}
+.body.bands{display:block}.all-bands{width:100%;border-collapse:collapse}.all-bands th,.all-bands td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}.all-bands :is(th,td):last-child{padding-right:0}@container (max-width:420px){.all-bands small{white-space:normal}}@container (max-width:340px){.all-bands :is(th,td){padding-right:5px}}.all-bands th{font-weight:500;color:var(--muted);font-size:12.5px}.all-bands tr.on td{font-weight:600}
 input.soil{width:72px}
 .actions-row{display:flex;flex-wrap:wrap;gap:2px 14px;padding:0 10px 4px;flex:none}.actions-row .link{padding:0;white-space:nowrap;font-size:12.5px}
 .tile span{white-space:nowrap}.all-bands small{display:block;font-weight:400;font-size:11.5px}

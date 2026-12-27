@@ -68,7 +68,7 @@ export interface Plug extends End { ref: string; block: string; left: number; to
 export interface Line { index: number; a: End; b: End; look: "wire" | "coax" | "ladder"; metal: boolean; /** Whether it passes over other parts. */ over?: boolean }
 export interface Fan { block: string; at: Pt; spread: Pt[]; title: string; sub: string; label: Pt; anchor: "start" | "end" }
 export interface Zone { id: Area; label: string; top: number; bottom: number }
-export interface Scene { width: number; height: number; ground: number; zones: Zone[]; bars: Bar[]; boxes: Box[]; pins: Pin[]; plugs: Plug[]; lines: Line[]; fans: Fan[]; tray: number | null; fronts: Fronts; heights: Heights; /** Where the loss in the ground is written, just below the line, and the one in the feedline, at the top of its area: their right ends. */ soil: Pt; feed: Pt }
+export interface Scene { width: number; height: number; /** Where the drawing ends. Below that, it only fills the pane. */ low: number; ground: number; zones: Zone[]; bars: Bar[]; boxes: Box[]; pins: Pin[]; plugs: Plug[]; lines: Line[]; fans: Fan[]; tray: number | null; fronts: Fronts; heights: Heights; /** Where the loss in the ground is written, just below the line, and the one in the feedline, at the top of its area: their right ends. */ soil: Pt; feed: Pt }
 
 /** For each boom, whether its front is where distances along it grow (1) or shrink (-1). */
 export type Fronts = Record<string, 1 | -1>;
@@ -523,7 +523,8 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         const tilt = Math.sign((z.y - a.y) * dir) || 1, flat = Math.abs((z.y - a.y) / (z.x - a.x || 1)) < 0.12; // the label goes on the open side of a slope
         const level = loop && Math.max(...pts.map((q) => q.y)) - Math.min(...pts.map((q) => q.y)) < 40; // seen from the side, a level loop is a line
         const label = level ? { x: (Math.min(...pts.map((q) => q.x)) + at.x) / 2, y: Math.max(33, Math.min(...pts.map((q) => q.y)) - 28) } : loop ? { x: (Math.min(...pts.map((q) => q.x)) + Math.max(...pts.map((q) => q.x))) / 2 + 30, y: (Math.min(...pts.map((q) => q.y)) + Math.max(...pts.map((q) => q.y))) / 2 } : flat ? { x: mid.x, y: mid.y - 32 } : { x: mid.x + 14 * tilt, y: mid.y - 22 };
-        put({ block: b.id, kind: "metal", pts, length: rail.length, width: 7, title: name(b), sub: o.show(rail.length) + (b.to && !loop && !b.via ? `, ${o.show(v(b, "spacing"))} apart` : ""), label, anchor: level ? "middle" : loop ? "start" : flat ? "middle" : tilt > 0 ? "start" : "end" });
+        const long = o.show(rail.length), apart = b.to && !loop && !b.via ? o.show(v(b, "spacing")) : ""; // between the ends as seen from above, for a wire that isn't level
+        put({ block: b.id, kind: "metal", pts, length: rail.length, width: 7, title: name(b), sub: apart && apart !== long ? `${long}, ${apart} apart` : long, label, anchor: level ? "middle" : loop ? "start" : flat ? "middle" : tilt > 0 ? "start" : "end" });
         break;
       }
       case "counterpoise": put({ block: b.id, kind: "metal", pts: [{ x: at.x - PAIR.gap, y: at.y }, { x: at.x - PAIR.gap - 60, y: at.y + 34 }], length: rail.length, width: 5, title: name(b), sub: o.show(v(b, "length")), label: { x: at.x - PAIR.gap - 42, y: at.y + 58 }, anchor: "end" }); break;
@@ -876,7 +877,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     const half = b.readings[0].length * 2.9, x = b.x + b.w / 2, y = b.y + b.h + 12;
     b.over = pins.some(({ tag }) => { if (!tag) return false; const w = tag.text.length * 5.6, from = tag.anchor === "end" ? tag.x - w : tag.anchor === "middle" ? tag.x - w / 2 : tag.x; return Math.abs(tag.y - y) < 12 && from < x + half + 4 && from + w > x - half - 4; });
   }
-  return { scene: { width: right, height, ground, zones, bars, boxes, pins, plugs, lines, fans, tray, fronts, heights, soil, feed }, lean };
+  return { scene: { width: right, height, low, ground, zones, bars, boxes, pins, plugs, lines, fans, tray, fronts, heights, soil, feed }, lean };
 }
 
 /** The outline of a conductor at a slant: thick at the near end, and thin at the far one. */

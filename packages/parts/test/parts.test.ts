@@ -38,7 +38,7 @@ describe("bands", () => {
   });
   it("reads typed frequencies", () => {
     const b = bandOf("20m");
-    for (const t of ["14.1", "14,1", " 14.1 MHz", "14100", "14100 kHz"]) expect(frequencyIn(b, t), t).toBeCloseTo(14.1, 9);
+    for (const t of ["14.1", "14,1", " 14.1 MHz", "14100", "14100 kHz", "14,100 kHz", "14,100"]) expect(frequencyIn(b, t), t).toBeCloseTo(14.1, 9);
     for (const t of ["14", "14.35"]) expect(frequencyIn(b, t), t).toBe(Number(t));
     for (const t of ["", "7.1", "14.36", "fourteen", "14.1 m", "14100 MHz", "-14.1"]) expect(frequencyIn(b, t), t).toBeNull();
   });
@@ -94,6 +94,16 @@ describe("missing connections", () => {
     expect(open.message).toBe("Dipole 2: nothing is connected to the feedpoint."); expect(open.fixes.map((f) => f.label)).toEqual(["Connect to Balun"]); expect(problems(open.fixes[0].apply(two))).toEqual([]);
     const yagi = designs.find((d) => d.id === "yagi")!.p, second = duplicatePart(yagi, "driven", "metric").project, [idle] = problems(second); expect(idle.fixes.map((f) => f.label)).toEqual(["Make it parasitic"]); expect(problems(followFeed(second, idle.fixes[0].apply(second)))).toEqual([]);
     const vertical = designs.find((d) => d.id === "vertical")!.p, parasitic = followFeed(vertical, updateBlock(vertical, "vertical", { fed: false })); expect(problems(parasitic).map((i) => i.message)).toEqual(["Coax: nothing is connected to the antenna end."]);
+  });
+  it("are the same in whatever order the parts and lines are listed", () => {
+    const said = (p: Project) => run(p).issues.map((i) => `${i.level} ${i.code}`).sort(), turned = (p: Project): Project => ({ ...p, blocks: p.blocks.toReversed(), wires: p.wires.toReversed().map(([a, b]) => [b, a]) });
+    const same = (p: Project, what: string) => { expect(said(turned(p)), what).toEqual(said(p)); return said(p); };
+    for (const { id, p } of designs) {
+      for (const q of [p, ...p.blocks.filter((b) => ["wire", "element"].includes(b.type)).map((b) => duplicatePart(p, b.id, "metric").project)]) q.wires.forEach((w, i) => same({ ...q, wires: q.wires.toSpliced(i, 1) }, `${id}, ${q.blocks.at(-1)!.id}, ${w}`));
+    }
+    // The top wire, the vertical, and a line to the coax: two points, however many ends there are at one of them.
+    const tee = designs.find((d) => d.id === "tee-top")!.p;
+    expect(same({ ...tee, wires: [...tee.wires, ["vertical.top", "coax.antenna.shield"]] }, "tee").filter((x) => x === "error apart")).toHaveLength(1);
   });
   it("names the part that isn't mounted, and nothing that it carries", () => {
     const yagi = designs.find((d) => d.id === "yagi")!.p; expect(problems(removeBlock(yagi, "mast")).map((i) => i.message)).toEqual(["The radio isn't connected through to the antenna, because Driven element is left out.", "Boom isn't mounted on anything, so it and what it carries are left out."]);

@@ -47,6 +47,9 @@ export interface Answer {
 export interface Update { issues: Issue[]; answer: Answer | null; done: boolean }
 
 const NO_ANSWER: Issue = { level: "error", code: "engine-no-answer", message: "Unsolvable. Check for a short or an open circuit.", fixes: [] };
+/** Lines that lead nowhere, far too much cable, or an antenna far too short. Without this, the only sign would be a radiated share of 0%. */
+const NO_POWER: Issue = { level: "warn", code: "engine-no-power", message: "Almost no power reaches the antenna. It is lost in the feed system.", fixes: [] };
+const starved = (f: NonNullable<Answer["focus"]>) => f.losses.reduce((sum, l) => sum + (l.kind === "part" ? l.watts : 0), 0) > 0.999 * f.power;
 
 type Known = Map<number, FrequencyResult>;
 /** Never trades a better pattern for a worse one, or for none. */
@@ -146,7 +149,7 @@ export class Simulator {
     const t0 = performance.now();
     const say = (done: boolean) => {
       const answer = assemble(c, m, known, wanted, focus, q, done ? (performance.now() - t0) / 1000 : 0);
-      emit({ issues: done && !answer.focus ? [NO_ANSWER, ...issues] : issues, answer, done });
+      emit({ issues: done && !answer.focus ? [NO_ANSWER, ...issues] : done && starved(answer.focus!) ? [NO_POWER, ...issues] : issues, answer, done });
     };
     if (wanted.every(have)) { say(true); return; }
     if (known.size) say(false);
@@ -250,7 +253,7 @@ export class Simulator {
       const r = known.get(f), s = r && solveFeed(c.parts, c.ports, r.y, f), pattern = s && combine(r, s.ports, s.powerIn);
       if (!s || !pattern) return null;
       const z0 = c.parts.find((p) => p.kind === "source")?.z0 ?? 50, fig = figures(pattern);
-      return { swr: s.swr, gamma: reflection(s.z, z0), figures: fig, surplus: (fig.radiated * s.powerIn) / (s.powerAntenna || 1) };
+      return { swr: s.swr, gamma: reflection(s.z, z0), figures: fig, surplus: s.powerAntenna > 1e-6 * s.powerIn ? (fig.radiated * s.powerIn) / s.powerAntenna : 1 };
     };
     const fine = await at(project, "fine"), half = await at(usual, "coarse");
     return fine && half ? judge(fine, half, own) : null;

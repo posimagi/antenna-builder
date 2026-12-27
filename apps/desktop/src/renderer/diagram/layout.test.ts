@@ -66,6 +66,9 @@ describe("the shape of wires", () => {
       expect(new Set(after.pins.filter((q) => q.block === "loop").map((q) => Math.round(q.x))).size, "both ends can be seen").toBe(2);
     }
   });
+  it("says how far apart the ends of a wire are, unless that is its length", () => {
+    expect(wire(scene(made("inverted-l", "40m")), "top").sub).not.toContain("apart"); expect(wire(scene(made("efhw", "40m")), "wire").sub).toMatch(/^[\d.]+ m, [\d.]+ m apart$/);
+  });
   it("draws a wire that nothing holds in its own shape", () => {
     const loop = parseProject(`format: 2\nbands: [20m]\nparts:\n  w: {type: wire, from: ground, north: -3 m, up: 5 m, via: [{on: ground, north: -3 m, up: 10 m}, {on: ground, north: 3 m, up: 10 m}, {on: ground, north: 3 m, up: 5 m}], to: w at near}\n`), s = scene(loop), pts = wire(s, "w").pts;
     sound(loop, s);

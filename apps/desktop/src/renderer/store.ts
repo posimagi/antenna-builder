@@ -62,6 +62,9 @@ export interface State {
   choosing: boolean;
   /** How much larger the drawing is than what fits, and which place of it is in the middle, from 0 to 1. */
   view: { zoom: number; x: number; y: number };
+  /** For the drawing as it is now: the largest zoom, and how far down its middle is, from 0 to 1. A wide one has empty room below it. */
+  most: number;
+  middle: number;
   /** Goes up each time a project is opened, so that views know to start afresh. */
   opened: number;
 }
@@ -71,12 +74,13 @@ const first = emptyProject();
 
 /** The whole drawing. */
 const WHOLE = { zoom: 1, x: 0.5, y: 0.5 };
-export const MOST_ZOOM = 5;
+/** How far the drawing can be zoomed in. One with many parts side by side can go further, until its names have twice their usual size. */
+export const mostZoom = (share: number) => Math.max(5, 2 / share);
 
 export const useApp = create<State>(() => ({
   project: first, compiled: look(first, "metric"), past: [], future: [], saved: first, path: null, selected: null, line: null, band: "20m", focus: undefined,
   answers: {}, fresh: false, busy: false, engineIssues: [], unfit: {}, stability: null, failure: null, engine: undefined,
-  settings: { engines: [], units: "metric", theme: "system", region: "us", zoom: 1, started: true, autoUpdate: false }, pinned: null, gesture: null, typed: null, dragging: false, big: null, dialog: null, question: null, message: null, view: WHOLE, opened: 0, choosing: true,
+  settings: { engines: [], units: "metric", theme: "system", region: "us", zoom: 1, started: true, autoUpdate: false }, pinned: null, gesture: null, typed: null, dragging: false, big: null, dialog: null, question: null, message: null, view: WHOLE, most: mostZoom(1), middle: 0.5, opened: 0, choosing: true,
 }));
 
 const get = useApp.getState, set = useApp.setState;
@@ -141,7 +145,7 @@ export function newAntenna() {
 }
 export const showDrawing = () => { if (get().choosing) set({ choosing: false }); };
 /** Makes the drawing larger or smaller by a factor. With 0, all of it is shown. */
-export const zoomDrawing = (by: number) => set((s) => ({ view: by ? { ...s.view, zoom: Math.min(MOST_ZOOM, Math.max(1, s.view.zoom * by)) } : WHOLE }));
+export const zoomDrawing = (by: number) => set((s) => ({ view: by ? { ...s.view, ...(s.view.zoom > 1 ? {} : { y: s.middle }), zoom: Math.min(s.most, Math.max(1, s.view.zoom * by)) } : WHOLE }));
 export const openDialog = (dialog: Dialog) => set({ dialog });
 /** Answers from an older version of the project are cleared on every edit, except the one on screen, which `fresh` describes. */
 /** Results without those of one band. Only the band on screen can have some from before a change, and those have to go before another one is on screen. */

@@ -458,6 +458,19 @@ test("everything can be reached and read without a mouse", async ({ app, page })
   await page.keyboard.press("/"); await page.getByLabel("Part name").fill("co"); await page.keyboard.press("ArrowDown");
   const active = await page.getByLabel("Part name").getAttribute("aria-activedescendant");
   await expect(page.locator(`#${active}`)).toHaveAttribute("aria-selected", "true");
+
+  // The keyboard goes on with the part that was added or copied, and back to where it was when a dialog closes.
+  const here = () => page.evaluate(() => document.activeElement!.closest<HTMLElement>("[data-block]")?.dataset.block ?? document.activeElement!.tagName);
+  await page.getByLabel("Part name").fill("coil"); await page.keyboard.press("Enter"); await expect.poll(here).toBe("load");
+  await page.keyboard.press("Enter"); await expect(page.getByLabel("Kind")).toBeFocused(); await page.keyboard.press("Escape"); await expect.poll(here).toBe("load");
+  await page.keyboard.press("Control+d"); await expect.poll(here).toBe("load2");
+  await page.keyboard.press("?"); await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible(); await page.keyboard.press("Escape"); await expect.poll(here).toBe("load2");
+  await page.keyboard.press("Control+n");
+  await start(page).getByRole("checkbox", { name: "20 m", exact: true }).focus(); await page.keyboard.press("Space"); await start(page).getByRole("radio", { name: "Dipole", exact: true }).focus(); await page.keyboard.press("Space");
+  await start(page).getByRole("button", { name: "From design" }).focus(); await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Save", exact: true })).toBeFocused(); await page.keyboard.press("Tab"); await page.keyboard.press("Enter"); await expect.poll(here).toBe("MAIN");
+  for (let i = 0; i < 6 && ["MAIN", "BUTTON"].includes(await here()); i++) await page.keyboard.press("Tab");
+  expect(await here()).toBe("mast"); // the tools of the pane, and then the drawing
 });
 
 test("a dipole can be built from nothing", async ({ page }) => {

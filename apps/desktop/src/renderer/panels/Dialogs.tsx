@@ -1,9 +1,9 @@
 import icon from "../../../icons/icon.svg";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Detail } from "@app/core";
 import { PARTS } from "@app/parts";
 import { MENUS, shown } from "../commands.ts";
-import { insertPart } from "../diagram/Diagram.tsx";
+import { focusSelected, insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
 import { changeSettings, type Dialog, edit, exportText, openDialog, resetInterface, useApp } from "../store.ts";
 import { showEngines } from "./Engines.tsx";
@@ -16,7 +16,7 @@ import license from "../../../../../LICENSE?raw";
 
 function Shell({ title, children, wide, close = () => openDialog(null) }: { title: string; children: ReactNode; wide?: boolean; close?: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => { // closed while it is still in the page, or the keyboard wouldn't go back to where it was
     const d = ref.current!;
     if (!d.open) d.showModal();
     [...d.querySelectorAll<HTMLElement>("input,select,textarea,button,a,[tabindex]")].find((x) => !x.classList.contains("x"))?.focus(); // not the button that closes it
@@ -29,11 +29,11 @@ function Shell({ title, children, wide, close = () => openDialog(null) }: { titl
 function QuickAdd() {
   const [q, setQ] = useState(""), [i, setI] = useState(0);
   const hits = PARTS.filter((p) => `${p.label} ${p.about} ${p.id}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => +!a.label.toLowerCase().startsWith(q.toLowerCase()) - +!b.label.toLowerCase().startsWith(q.toLowerCase()));
-  const n = Math.min(i, hits.length - 1);
+  const n = Math.min(i, hits.length - 1), pick = (id: (typeof hits)[number]["id"]) => { insertPart(id); focusSelected(); };
   return <Shell title="Add a part">
-    <input autoFocus className="search" placeholder="Type a name, such as choke" aria-label="Part name" role="combobox" aria-expanded="true" aria-controls="part-hits" aria-activedescendant={hits[n] && `hit-${hits[n].id}`} value={q} onChange={(e) => { setQ(e.target.value); setI(0); }}
-      onKeyDown={(e) => { if (e.key === "ArrowDown") { setI(Math.min(n + 1, hits.length - 1)); e.preventDefault(); } if (e.key === "ArrowUp") { setI(Math.max(n - 1, 0)); e.preventDefault(); } if (e.key === "Enter" && hits[n]) insertPart(hits[n].id); }} />
-    <ul className="hits" role="listbox" id="part-hits" aria-label="Parts">{hits.map((p, k) => <li key={p.id} id={`hit-${p.id}`} role="option" aria-selected={k === n}><button tabIndex={-1} onClick={() => insertPart(p.id)}><b>{p.label}</b><span>{p.about}</span></button></li>)}</ul>
+    <input className="search" placeholder="Type a name, such as choke" aria-label="Part name" role="combobox" aria-expanded="true" aria-controls="part-hits" aria-activedescendant={hits[n] && `hit-${hits[n].id}`} value={q} onChange={(e) => { setQ(e.target.value); setI(0); }}
+      onKeyDown={(e) => { if (e.key === "ArrowDown") { setI(Math.min(n + 1, hits.length - 1)); e.preventDefault(); } if (e.key === "ArrowUp") { setI(Math.max(n - 1, 0)); e.preventDefault(); } if (e.key === "Enter" && hits[n]) pick(hits[n].id); }} />
+    <ul className="hits" role="listbox" id="part-hits" aria-label="Parts">{hits.map((p, k) => <li key={p.id} id={`hit-${p.id}`} role="option" aria-selected={k === n}><button tabIndex={-1} onClick={() => pick(p.id)}><b>{p.label}</b><span>{p.about}</span></button></li>)}</ul>
   </Shell>;
 }
 
@@ -108,7 +108,7 @@ function ReportIssue() {
   };
   return <Shell title="Report an issue">
     <form className="report" onSubmit={(e) => { e.preventDefault(); void go(); }}>
-      <label>What is it about?<select autoFocus required value={r.component} onChange={(e) => put({ component: e.target.value as Component })}><option value="" disabled>Choose one</option>{COMPONENTS.map((c) => <option key={c}>{c}</option>)}</select></label>
+      <label>What is it about?<select required value={r.component} onChange={(e) => put({ component: e.target.value as Component })}><option value="" disabled>Choose one</option>{COMPONENTS.map((c) => <option key={c}>{c}</option>)}</select></label>
       <label>What happened, and what did you expect?<textarea required rows={8} maxLength={20_000} value={r.text} onChange={(e) => put({ text: e.target.value })} /></label>
       <p className="help">This opens an issue on GitHub in your browser, filled in. You can add pictures there before you send it, and you need a GitHub account. Everyone can read it. The app adds this line: {about}.</p>
       <div className="actions"><button type="submit" className="primary" disabled={!ready}>Continue on GitHub</button><button type="button" onClick={() => openDialog(null)}>Close</button></div>
@@ -126,14 +126,14 @@ function Keys() {
 }
 
 const Reset = () => <Shell title="Reset all elements to default sizes?">
-  <div className="actions"><button className="primary" autoFocus onClick={() => void resetInterface()}>Reset</button><button onClick={() => openDialog(null)}>Cancel</button></div></Shell>;
+  <div className="actions"><button className="primary" onClick={() => void resetInterface()}>Reset</button><button onClick={() => openDialog(null)}>Cancel</button></div></Shell>;
 
 /** Goes on top of any other dialog. */
 function Leave({ answer }: { answer: (a: "save" | "leave" | "stay") => void }) {
   const name = useApp((s) => s.project.name);
   return <Shell title="Save your changes?" close={() => answer("stay")}>
     <p>“{name}” has changes that aren't saved.</p>
-    <div className="actions"><button className="primary" autoFocus onClick={() => answer("save")}>Save</button><button onClick={() => answer("leave")}>Don't save</button><button onClick={() => answer("stay")}>Cancel</button></div>
+    <div className="actions"><button className="primary" onClick={() => answer("save")}>Save</button><button onClick={() => answer("leave")}>Don't save</button><button onClick={() => answer("stay")}>Cancel</button></div>
   </Shell>;
 }
 

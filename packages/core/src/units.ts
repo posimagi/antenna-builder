@@ -23,15 +23,15 @@ const len = (v: number) => unit(v, DIMS.length);
 /** Unit names as typed. Case matters only where it must (mW against MW is not worth supporting). */
 export const UNITS: Record<string, { value: number; dim: Dim }> = {
   m: len(1), metre: len(1), metres: len(1), meter: len(1), meters: len(1),
-  cm: len(0.01), mm: len(0.001), km: len(1000),
+  cm: len(0.01), centimetre: len(0.01), centimetres: len(0.01), centimeter: len(0.01), centimeters: len(0.01), mm: len(0.001), millimetre: len(0.001), millimetres: len(0.001), millimeter: len(0.001), millimeters: len(0.001), km: len(1000),
   ft: len(FEET), foot: len(FEET), feet: len(FEET), "'": len(FEET), "′": len(FEET),
   in: len(INCH), inch: len(INCH), inches: len(INCH), '"': len(INCH), "″": len(INCH),
-  yd: len(0.9144),
-  deg: unit(Math.PI / 180, DIMS.angle), "°": unit(Math.PI / 180, DIMS.angle), rad: unit(1, DIMS.angle),
+  yd: len(0.9144), yard: len(0.9144), yards: len(0.9144),
+  deg: unit(Math.PI / 180, DIMS.angle), degree: unit(Math.PI / 180, DIMS.angle), degrees: unit(Math.PI / 180, DIMS.angle), "°": unit(Math.PI / 180, DIMS.angle), "\u00ba": unit(Math.PI / 180, DIMS.angle), rad: unit(1, DIMS.angle),
   Hz: unit(1e-6, DIMS.frequency), kHz: unit(1e-3, DIMS.frequency), MHz: unit(1, DIMS.frequency), GHz: unit(1e3, DIMS.frequency),
   ohm: unit(1, DIMS.resistance), ohms: unit(1, DIMS.resistance), "\u03a9": unit(1, DIMS.resistance), "\u2126": unit(1, DIMS.resistance),
   kohm: unit(1e3, DIMS.resistance), kohms: unit(1e3, DIMS.resistance), "k\u03a9": unit(1e3, DIMS.resistance), "k\u2126": unit(1e3, DIMS.resistance),
-  W: unit(1, DIMS.power), kW: unit(1e3, DIMS.power), mW: unit(1e-3, DIMS.power),
+  W: unit(1, DIMS.power), watt: unit(1, DIMS.power), watts: unit(1, DIMS.power), kW: unit(1e3, DIMS.power), mW: unit(1e-3, DIMS.power),
   dB: unit(1, DIMS.loss),
   H: unit(1, DIMS.inductance), mH: unit(1e-3, DIMS.inductance), uH: unit(1e-6, DIMS.inductance), "\u00b5H": unit(1e-6, DIMS.inductance),
   "\u03bcH": unit(1e-6, DIMS.inductance), nH: unit(1e-9, DIMS.inductance),
@@ -68,7 +68,7 @@ export function bareUnit(kind: Kind, system: UnitSystem): { suffix: string; valu
 /** Units the way people write them: `45°`, `2.2 µH`, `5 kΩ`. Files keep to plain letters. */
 export const prettyUnits = (text: string) => text.replace(/(\d)\s*deg\b/g, "$1°").replace(/(\d)\s*uH\b/g, "$1 µH").replace(/(\d)\s*(k?)ohms?\b/g, "$1 $2\u03a9");
 /** The other way around, for what was typed. */
-export const plainUnits = (text: string) => text.replace(/\s*°/g, " deg").replace(/[\u00b5\u03bc]H\b/g, "uH").replace(/\s*(k?)[\u03a9\u2126]/g, " $1ohm");
+export const plainUnits = (text: string) => text.replace(/\s*[°\u00ba]/g, " deg").replace(/[\u00b5\u03bc]H\b/g, "uH").replace(/\s*(k?)[\u03a9\u2126]/g, " $1ohm");
 
 const trim = (n: number, digits: number) => {
   const s = n.toFixed(digits);

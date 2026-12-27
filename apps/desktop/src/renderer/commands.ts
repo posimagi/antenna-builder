@@ -3,7 +3,7 @@
 import type { Settings } from "../shared/protocol.ts";
 import { deleteSelection, duplicateSelection } from "./diagram/Diagram.tsx";
 import { showEngines } from "./panels/Engines.tsx";
-import { changeSettings, isUnsaved, MOST_ZOOM, newAntenna, openDialog, openProject, redo, saveProject, type State, undo, useApp, zoomDrawing } from "./store.ts";
+import { changeSettings, isUnsaved, newAntenna, openDialog, openProject, redo, saveProject, type State, undo, useApp, zoomDrawing } from "./store.ts";
 
 export interface Command {
   label: string;
@@ -49,7 +49,7 @@ export const MENUS: Menu[] = [
     ] },
   ] },
   { label: "View", sections: [{ items: [
-    { label: "Zoom in", keys: "Ctrl+Plus", also: ["Ctrl+Shift+Plus", "Ctrl+="], always: true, aside: true, run: () => zoomDrawing(ZOOM_STEP), off: (s) => s.choosing || s.view.zoom >= MOST_ZOOM, hint: `Makes the drawing larger. ${mac ? "⌘" : "Ctrl"} and the mouse wheel do the same` },
+    { label: "Zoom in", keys: "Ctrl+Plus", also: ["Ctrl+Shift+Plus", "Ctrl+="], always: true, aside: true, run: () => zoomDrawing(ZOOM_STEP), off: (s) => s.choosing || s.view.zoom >= s.most, hint: `Makes the drawing larger. ${mac ? "⌘" : "Ctrl"} and the mouse wheel do the same` },
     { label: "Zoom out", keys: "Ctrl+Minus", always: true, aside: true, run: () => zoomDrawing(1 / ZOOM_STEP), off: (s) => s.choosing || s.view.zoom <= 1 },
     { label: "Reset zoom", keys: "Ctrl+0", always: true, aside: true, run: () => zoomDrawing(0), off: (s) => s.choosing || s.view.zoom <= 1, hint: "Shows all of it" },
   ] }, { title: "Interface scaling", items: [0.8, 1, 1.25, 1.5, 2].map((z) => choice("zoom", `${z * 100}%`, z)) },

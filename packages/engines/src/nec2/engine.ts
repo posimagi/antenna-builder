@@ -84,8 +84,10 @@ export class Nec2Engine implements Engine {
     if (m.segments > this.capabilities.maxSegments || out.some((i) => i.level === "error")) return out; // too many segments are reported where the band is known
     const fold = c.strands.find((s) => s.ends[0] === `${s.block}.p` && s.ends[1] === `${s.block}.q`);
     if (fold) say("warn", "fold", `NEC-2 isn't exact for linear loading. With ${name(fold.block)}, the SWR can be far off.`, fold.block);
-    const worst = thickest(c);
-    if (worst && worst.ratio >= 4) say("warn", "thick", `NEC-2 isn't exact where thin wire meets thick tubing, as at ${worst.a === worst.b ? name(worst.a) : `${name(worst.a)} and ${name(worst.b)}`}. The gain can be about 0.5 dB off. With a gamma match or a shunt-fed tower, SWR and gain can both be far off.`, worst.a);
+    const rods = new Set(c.strands.filter((s) => s.ends[0].startsWith(`${s.block}.rod`)).map((s) => s.block)); // of any thickness: see "In the app" in nec2-trial.md
+    for (const block of rods) say("warn", "rod", `NEC-2 isn't exact for gamma, omega, and T matches. With ${name(block)}, SWR and gain can both be far off.`, block);
+    const worst = thickest(c, rods);
+    if (worst && worst.ratio >= 4) say("warn", "thick", `NEC-2 isn't exact where thin wire meets thick tubing, as at ${worst.a === worst.b ? name(worst.a) : `${name(worst.a)} and ${name(worst.b)}`}. The gain can be about 0.5 dB off. With a shunt-fed tower, SWR and gain can both be far off.`, worst.a);
     else if (worst && worst.ratio >= 1.2) say("info", "tapered", `NEC-2 isn't exact for tubing of several diameters, as in ${name(worst.a)}. The resonant frequency may be slightly off.`, worst.a);
     if (m.segments > 1200) say("info", "slow", `This is a big model (${m.segments.toLocaleString("en-US")} segments), so results take longer.`);
     return out;
@@ -167,9 +169,9 @@ export class Nec2Engine implements Engine {
   }
 }
 
-/** Where the diameters of two conductors that meet differ most, thinner first. */
-function thickest(c: Compiled): { a: string; b: string; ratio: number } | null {
-  const ends: { at: Vec3; r: number; block: string }[] = c.strands.flatMap((s) => s.pieces.flatMap((q) => [{ at: q.a, r: q.radius, block: s.block }, { at: q.b, r: q.radius, block: s.block }]));
+/** Where the diameters of two conductors that meet differ most, thinner first. Some parts can be left out. */
+function thickest(c: Compiled, without: Set<string>): { a: string; b: string; ratio: number } | null {
+  const ends: { at: Vec3; r: number; block: string }[] = c.strands.filter((s) => !without.has(s.block)).flatMap((s) => s.pieces.flatMap((q) => [{ at: q.a, r: q.radius, block: s.block }, { at: q.b, r: q.radius, block: s.block }]));
   let worst: { a: string; b: string; ratio: number } | null = null;
   ends.forEach((x, i) => {
     for (const y of ends.slice(i + 1)) if (x.r !== y.r && dist(x.at, y.at) < c.same) {

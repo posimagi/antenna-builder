@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Loss, Side as SideReading } from "@app/analysis";
 import { areasOf, cableAt, canConnect, connect, endIds, format, isPost, isWired, mateOf, type Project, references, SPECS, terminalsAt, toInput, updateBlock } from "@app/core";
 import { addPart, duplicatePart, mountOn, type PartId, partOf, removePart } from "@app/parts";
-import { beginGesture, edit, endGesture, MOST_ZOOM, select, selectLine, units, useApp } from "../store.ts";
+import { beginGesture, edit, endGesture, mostZoom, select, selectLine, units, useApp } from "../store.ts";
 import { BOX, brief, curve, type End, layout, PAIR, type Pin, type Plug, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
 
 type Drag =
@@ -81,7 +81,8 @@ export function Diagram() {
   }, []);
 
   // ---------- zoom ----------
-  const view = useApp((s) => s.view), share = Math.min(room.w / scene.width, room.h / scene.height), seen = { w: room.w / share / view.zoom, h: room.h / share / view.zoom };
+  const view = useApp((s) => s.view), share = Math.min(room.w / scene.width, room.h / scene.height), seen = { w: room.w / share / view.zoom, h: room.h / share / view.zoom }, most = mostZoom(share);
+  useEffect(() => { useApp.setState((s) => ({ most, middle: scene.low / scene.height / 2, ...(s.view.zoom > most ? { view: { ...s.view, zoom: most } } : {}) })); }, [most, scene.low, scene.height]);
   /** The middle of what is seen, never so far out that there is an empty edge. */
   const middle = (x: number, y: number): Pt => ({ x: seen.w >= scene.width ? scene.width / 2 : clamp(x * scene.width, seen.w / 2, scene.width - seen.w / 2), y: seen.h >= scene.height ? scene.height / 2 : clamp(y * scene.height, seen.h / 2, scene.height - seen.h / 2) });
   const mid = middle(view.x, view.y), goTo = (q: Pt, zoom = view.zoom) => useApp.setState({ view: { zoom, x: q.x / scene.width, y: q.y / scene.height } });
@@ -90,7 +91,7 @@ export function Diagram() {
     if (!e.ctrlKey && !e.metaKey) return; // Ctrl, or ⌘ on a Mac. Pinching on a touchpad arrives as Ctrl with many small steps, and one notch of a wheel as a large one
     e.preventDefault();
     if (drag.current?.t === "pan") return;
-    const p = at(e), zoom = clamp(view.zoom * Math.exp(clamp(-(e.deltaMode ? e.deltaY * 33 : e.deltaY) * 0.01, -0.22, 0.22)), 1, MOST_ZOOM), k = view.zoom / zoom;
+    const p = at(e), zoom = clamp(view.zoom * Math.exp(clamp(-(e.deltaMode ? e.deltaY * 33 : e.deltaY) * 0.01, -0.22, 0.22)), 1, most), k = view.zoom / zoom;
     if (zoom !== view.zoom) goTo({ x: p.x + (mid.x - p.x) * k, y: p.y + (mid.y - p.y) * k }, zoom); // what is under the pointer stays there
   };
   useEffect(() => { const el = svg.current!, on = (e: WheelEvent) => wheel.current(e); el.addEventListener("wheel", on, { passive: false }); return () => el.removeEventListener("wheel", on); }, []);
@@ -341,9 +342,13 @@ export function duplicateSelection() {
   const { selected, project } = useApp.getState();
   const b = project.blocks.find((x) => x.id === selected);
   if (!b || b.type === "radio") return; // there can only be one
-  const r = duplicatePart(project, selected!, units());
+  const r = duplicatePart(project, selected!, units()), here = document.activeElement;
   edit(() => r.project, { selected: r.id });
+  if (!here || here.matches("body,main") || here.closest("svg.diagram")) focusSelected();
 }
+
+/** Takes the keyboard to the selected part, as soon as it is drawn. Enter then goes on to its settings. */
+export const focusSelected = () => requestAnimationFrame(() => document.querySelector<HTMLElement>(`svg.diagram [tabindex][data-block="${CSS.escape(useApp.getState().selected ?? "")}"]`)?.focus({ preventScroll: true }));
 
 export function insertPart(part: PartId, target?: PartDrop | null) {
   const radio = part === "radio" && useApp.getState().project.blocks.find((b) => b.type === "radio");

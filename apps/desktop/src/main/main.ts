@@ -89,13 +89,13 @@ function remember(path: string) {
   try { if (dirname(path) !== readSettings().folder) writeSettings({ folder: dirname(path) }); } catch { /* the antenna matters more than where the next dialog starts */ }
 }
 const fileName = (name: string, extension: string) => join(folder(), `${name.replace(/[\\/:*?"<>|]/g, "-")}.${extension}`);
-/** What is in a file, or null if it is too long. The largest antenna the app can calculate takes a small part of this. */
+/** What is in a file, or null if it is too long. The largest antenna the app can calculate takes a small part of this. Windows PowerShell writes UTF-16. */
 async function readText(path: string, most = 4_000_000): Promise<string | null> {
   const file = await open(path), bytes = Buffer.alloc(most + 1);
   try {
     let n = 0;
     while (n <= most) { const { bytesRead } = await file.read(bytes, n, most + 1 - n); if (!bytesRead) break; n += bytesRead; }
-    return n > most ? null : bytes.toString("utf8", 0, n);
+    return n > most ? null : bytes.toString(bytes.readUInt16BE(0) === 0xfffe ? "utf16le" : "utf8", 0, n);
   } finally { await file.close(); }
 }
 /** Why a file can't be read or written, in words. */
@@ -143,6 +143,8 @@ ipcMain.handle("save-file", async (_e, path: string | null, text: string, name: 
     const r = await dialog.showSaveDialog(win!, { defaultPath: fileName(name, "yaml"), filters: FILTERS("yaml", "yml") });
     if (r.canceled || !r.filePath) return null;
     to = r.filePath;
+    // Linux leaves the ending to the app, and without it, the file wouldn't be in the list when opening one. An existing file isn't replaced without a question.
+    if (process.platform === "linux" && !/\.ya?ml$/i.test(to) && !existsSync(`${to}.yaml`)) to += ".yaml";
     remember(to);
     allowed.add(to);
   }

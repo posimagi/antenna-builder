@@ -107,8 +107,8 @@ export const sectionsOf = (b: Band, region: Region = "us"): Section[] => ((regio
 export function frequencyIn(b: Band, text: string): number | null {
   const m = /^\s*(\d+(?:[.,]\d*)?|[.,]\d+)\s*(ghz|mhz|khz)?\s*$/i.exec(text);
   if (!m) return null;
-  const n = Number(m[1].replace(",", ".")), inside = (f: number) => f >= b.from - 1e-9 && f <= b.to + 1e-9;
-  const tries = m[2] ? [/k/i.test(m[2]) ? n / 1000 : /g/i.test(m[2]) ? n * 1000 : n] : [n, n / 1000, n * 1000];
+  const n = Number(m[1].replace(",", ".")), thousands = Number(m[1].replace(",", "")), inside = (f: number) => f >= b.from - 1e-9 && f <= b.to + 1e-9;
+  const tries = m[2] ? (/k/i.test(m[2]) ? [n / 1000, thousands / 1000] : [/g/i.test(m[2]) ? n * 1000 : n]) : [n, n / 1000, n * 1000]; // 14,250 kHz too
   return tries.find(inside) ?? null;
 }
 /** New parts are sized for the first band of the project. */

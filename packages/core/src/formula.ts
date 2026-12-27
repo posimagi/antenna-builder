@@ -1,6 +1,6 @@
 // Field values: numbers with units (`33' 6"`, `#14`, `1/2 in`) and formulas (`0.95 * Driven.length`).
 
-import { awg, bareUnit, DIMS, type Dim, findUnit, type Kind, sameDim, type UnitSystem } from "./units.ts";
+import { awg, bareUnit, DIMS, type Dim, FEET as FEET_LONG, findUnit, INCH, type Kind, sameDim, type UnitSystem } from "./units.ts";
 
 export interface Quantity { value: number; dim: Dim }
 
@@ -20,20 +20,27 @@ export interface FormulaContext {
 
 export class FormulaError extends Error {}
 
+/** The same things in other letters: quotes and dashes from a word processor, fractions such as ½, and two ' for inches. */
+const plain = (text: string) => text.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]|''/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/\u00f7/g, "/")
+  .replace(/[\u00bc-\u00be\u2150-\u215e]/g, (c) => ` ${c.normalize("NFKD")}`).replace(/\u2044/g, "/").trim();
 const NUM = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?/;
-const WORD = /^[A-Za-z_\u00b5\u03bc\u03a9\u2126][\w\u00b5\u03bc\u03a9\u2126]*/;
-const FRACTION_UNIT = /^(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)\s*("|″|'|′|in\b|inch\b|inches\b|ft\b|mm\b|cm\b|m\b|wavelengths?\b|wl\b|lambda\b)/i;
-const FEET = /^\s*(?:'|′|ft\b|foot\b|feet\b)/;
-const INCHES = /^\s*(?:"|″|in\b|inch\b|inches\b)/;
+/** 1,000 ft, 1,500 W, and 14,250 kHz are thousands. In meters, a comma stands for the decimal point. */
+const THOUSANDS = /^[1-9]\d{0,2}(?:,\d{3})+(?=\s*(?:'|′|(?:ft|foot|feet|W|watts?|ohms?|kHz)\b|[\u03a9\u2126]))/i;
+const WORD = /^[A-Za-z_\u00b5\u03bc\u03a9\u2126\u03bb][\w\u00b5\u03bc\u03a9\u2126]*/;
+/** 1/2 in, 1 1/2 in, and 1-1/2 in, which can't be a subtraction. */
+const FRACTION_UNIT = /^(?:(\d+)(?:\s+|-))?(\d+)\s*\/\s*(\d+)\s*("|″|'|′|\u03bb|in\b|inch\b|inches\b|ft\b|mm\b|cm\b|m\b|wavelengths?\b|wl\b|lambda\b)(?:\.(?!\w))?/i;
+const FEET = /^\s*(?:'|′|(?:ft|foot|feet)\b\.?)/;
+const INCHES = /^\s*(?:"|″|(?:in|inch|inches)\b\.?)/;
 const FUNCTIONS: Record<string, (...x: number[]) => number> = {
   sqrt: Math.sqrt, abs: Math.abs, min: Math.min, max: Math.max, sin: Math.sin, cos: Math.cos, tan: Math.tan,
 };
-const isWave = (w: string) => /^(wavelengths?|wl|lambda)$/i.test(w);
+const isWave = (w: string) => /^(wavelengths?|wl|lambda|\u03bb)$/i.test(w);
+const isPlain = (n: Node): boolean => (n.t === "num" ? !Object.keys(n.dim).length : n.t === "neg" ? isPlain(n.x) : n.t === "bin" ? isPlain(n.a) && isPlain(n.b) : n.t === "fn" && n.args.every(isPlain));
 
 class Parser {
   private s: string;
   private inside = 0; // function calls, where a comma separates values
-  constructor(text: string) { this.s = text.trim(); }
+  constructor(text: string) { this.s = plain(text); }
 
   parse(): Node {
     if (!this.s) throw new FormulaError("Enter a value.");
@@ -67,64 +74,73 @@ class Parser {
     let a = this.unary();
     for (;;) {
       if (this.take("*") || this.take("×")) a = { t: "bin", op: "*", a, b: this.unary() };
-      else if (this.take("/")) a = { t: "bin", op: "/", a, b: this.unary() };
-      else return a;
+      else if (this.take("/")) {
+        this.skip();
+        const typed = /^[\d.]/.test(this.s), b = this.unary(true);
+        // 468 / 14.2 ft means that many feet. A number divided by a length would be of no use.
+        a = typed && isPlain(a) && b.t === "bin" && b.op === "*" && isPlain(b.a) && !isPlain(b.b) ? { t: "bin", op: "*", a: { t: "bin", op: "/", a, b: b.a }, b: b.b } : { t: "bin", op: "/", a, b };
+      } else return a;
     }
   }
-  private unary(): Node {
+  private unary(divisor = false): Node {
     if (this.take("-") || this.take("−")) return { t: "neg", x: this.unary() };
     if (this.take("+")) return this.unary();
-    return this.primary();
+    return this.primary(divisor);
   }
-  private primary(): Node {
+  private primary(divisor: boolean): Node {
     if (this.take("(")) {
       const n = this.sum();
       if (!this.take(")")) throw new FormulaError("A bracket isn't closed.");
       return this.withUnit(n);
     }
-    const gauge = this.match(/^#\s*(\d+)/);
+    const gauge = this.match(/^(?:#|AWG\s*#?)\s*(\d+)(?![\w.])/i);
     if (gauge) return { t: "num", value: awg(+gauge[1]), dim: DIMS.length };
-    const fraction = this.match(FRACTION_UNIT);
+    const fraction = divisor ? null : this.match(FRACTION_UNIT); // the 14/2 in 468/14/2 ft isn't one
     if (fraction) {
       const amount = +(fraction[1] ?? 0) + +fraction[2] / +fraction[3];
       if (isWave(fraction[4])) return { t: "bin", op: "*", a: { t: "num", value: amount, dim: {} }, b: { t: "wave" } };
       const u = findUnit(fraction[4])!;
       return { t: "num", value: amount * u.value, dim: u.dim };
     }
+    const mixed = divisor ? null : this.match(/^(\d+)\s+(\d+)\s*\/\s*(\d+)/); // 33 1/2
+    if (mixed) return { t: "num", value: +mixed[1] + +mixed[2] / +mixed[3], dim: {} };
+    const thousands = this.inside ? null : this.match(THOUSANDS);
+    if (thousands) return this.number(+thousands[0].replaceAll(",", ""));
     const comma = this.inside ? null : this.match(/^(\d+),(\d+)(?![\d.,])/); // 10,5 m
     if (comma) return this.number(+`${comma[1]}.${comma[2]}`);
     const num = this.match(NUM);
     if (num) return this.number(+num[0]);
-    const word = this.match(/^[A-Za-z_]\w*/);
+    const word = this.match(/^(?:\u03bb|[A-Za-z_]\w*)/);
     if (word) return this.word(word[0]);
     throw new FormulaError(this.s ? `Can't read “${this.s}”.` : "Something is missing at the end.");
   }
   private number(value: number): Node {
-    if (this.match(/^AWG\b/i)) return { t: "num", value: awg(value), dim: DIMS.length };
+    if (this.match(/^(?:AWG|ga|gauge)\b/i)) return { t: "num", value: awg(value), dim: DIMS.length };
     if (this.match(FEET)) {
-      // 33' 6", 33 ft 6 in, 33' 6 1/2"
-      let metres = value * 0.3048;
-      const f = /^\s*(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)/.exec(this.s);
-      const n = f ?? /^\s*(\d+(?:\.\d*)?|\.\d+)/.exec(this.s);
-      if (n && INCHES.test(this.s.slice(n[0].length))) {
-        this.s = this.s.slice(n[0].length).replace(INCHES, "");
-        metres += (f ? +(f[1] ?? 0) + +f[2] / +f[3] : +n[1]) * 0.0254;
+      // 33' 6", 33 ft 6 in, 33' 6 1/2", 33'-6-1/2" as in drawings (a minus has spaces around it), and 33'6
+      const f = /^(?:\s*|-)(?:(\d+)(?:\s+|-))?(\d+)\s*\/\s*(\d+)/.exec(this.s);
+      const n = f ?? /^(?:\s*|-)(\d+(?:\.\d*)?|\.\d+)/.exec(this.s), rest = n && this.s.slice(n[0].length);
+      if (n && (INCHES.test(rest!) || /^\s*(?:\)|$)/.test(rest!))) {
+        this.s = rest!.replace(INCHES, "");
+        return { t: "num", value: value * FEET_LONG + (f ? +(f[1] ?? 0) + +f[2] / +f[3] : +n[1]) * INCH, dim: DIMS.length };
       }
-      return { t: "num", value: metres, dim: DIMS.length };
+      return { t: "bin", op: "*", a: { t: "num", value, dim: {} }, b: { t: "num", value: FEET_LONG, dim: DIMS.length } };
     }
     return this.withUnit({ t: "num", value, dim: {} });
   }
   private withUnit(n: Node): Node {
-    const mark = this.match(/^["″'′°]/);
+    const mark = this.match(/^["″'′°º]/);
     const u = mark ? findUnit(mark[0]) : undefined;
     if (u) return { t: "bin", op: "*", a: n, b: { t: "num", ...u } };
     this.skip();
     const w = WORD.exec(this.s);
-    if (!w || this.s[w[0].length] === "." || this.s[w[0].length] === "(") return n;
-    if (isWave(w[0])) { this.s = this.s.slice(w[0].length); return { t: "bin", op: "*", a: n, b: { t: "wave" } }; }
+    const after = w && this.s.slice(w[0].length);
+    if (!w || /^(?:\.[A-Za-z_]|\()/.test(after!)) return n;
+    const rest = after!.replace(/^\./, ""); // 10 in.
+    if (isWave(w[0])) { this.s = rest; return { t: "bin", op: "*", a: n, b: { t: "wave" } }; }
     const found = findUnit(w[0]);
     if (!found) throw new FormulaError(`Unknown unit “${w[0]}”.`);
-    this.s = this.s.slice(w[0].length);
+    this.s = rest;
     return { t: "bin", op: "*", a: n, b: { t: "num", ...found } };
   }
   private word(name: string): Node {

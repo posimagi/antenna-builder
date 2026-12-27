@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { compile, liftRadialsFix, mesh, parseProject, type Project, withDetail } from "@app/core";
+import { compile, connect, liftRadialsFix, mesh, removeLine, parseProject, type Project, withDetail } from "@app/core";
 import { Cancelled, EngineError, type FrequencyResult, gridFor, installNec2, isNec2, NEC2_FILES, NEC2_RULES, Nec2Engine, plan } from "@app/engines";
 import { bandOf, design, DESIGNS, designMHz, groundOf, middleOf, STARTERS } from "@app/parts";
 import { combine, figures, Simulator, solveFeed, type Update } from "../src/index.ts";
@@ -78,12 +78,14 @@ describe("NEC-2", () => {
     expect(s.z.re).toBeGreaterThan(25); expect(s.z.re).toBeLessThan(60);
   });
 
-  it("warns about radials on the ground, and about thin wire on thick tubing", async () => {
+  it("warns about radials on the ground, thin wire on thick tubing, and every gamma match", async () => {
     const p = starter("vertical"), lying = { ...p, blocks: p.blocks.map((b) => (b.id === "radials" ? { ...b, placement: "surface" } : b)) };
     const codes = (q: Project, band: string) => { const x = prepare(q, band); return engine.review(x.c, x.m, x.ground, middleOf(bandOf(band))).filter((i) => i.level === "warn").map((i) => i.code); };
     const folded = { ...starter("dipole"), blocks: [...starter("dipole").blocks, { id: "fold", type: "load" as const, kind: "linear", length: "1 m", mount: { on: "driven", at: "2 m" } }] };
     expect(codes(folded, "20m")).toContain("engine-fold");
-    expect(codes(lying, "40m")).toContain("engine-lying"); expect(codes(starter("gamma-yagi"), "20m")).toEqual(["engine-thick"]); expect(codes(starter("yagi"), "20m")).toEqual([]);
+    expect(codes(lying, "40m")).toContain("engine-lying"); expect(codes(starter("gamma-yagi"), "20m")).toEqual(["engine-rod"]); expect(codes(starter("yagi"), "20m")).toEqual([]);
+    const made = (id: string, band: string) => codes(design(DESIGNS.find((d) => d.id === id)!, [band]), band);
+    expect(made("gamma-yagi", "160m")).toEqual(["engine-rod"]); expect(made("ground-plane", "20m")).toEqual(["engine-thick"]); // rod and element are nearly as thick on 160 m
   });
 
   it("calculates right after a job was canceled, even if its answer was already on the way", async () => {
@@ -107,6 +109,15 @@ describe("NEC-2", () => {
     setTimeout(() => stop.abort(), 30);
     await expect(run).rejects.toBeInstanceOf(Cancelled); expect(performance.now() - t0).toBeLessThan(3000); // ten frequencies would take longer
     expect((await solve(starter("dipole"))).z.re).toBeGreaterThan(60); // and it still works
+  });
+
+  it("says so when almost no power reaches the antenna", async () => {
+    let p = design(DESIGNS[0], ["20m"]); const all: Update[] = [], sim = new Simulator(engine);
+    p = connect(p, "balun.antenna.shield", "coax.antenna.pin"); p = connect(p, "driven.end2", "balun.radio.pin"); p = removeLine(p, "coax.antenna.pin", "balun.radio.pin"); // no way through the balun
+    expect(compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues).toEqual([]);
+    await sim.solve({ project: p, band: "20m", quality: "coarse" }, (u) => all.push(u), never);
+    expect(all.at(-1)!.answer!.focus!.figures.radiated).toBeLessThan(1e-6); expect(all.at(-1)!.issues.map((i) => i.code)).toEqual(["engine-no-power"]);
+    expect(await sim.stability(p, "20m", undefined, never)).toMatchObject({ stable: true });
   });
 
   it("says so when the engine can't solve a model", async () => {

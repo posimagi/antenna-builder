@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { runKey, ZOOM_STEP } from "./commands.ts";
 import { Diagram } from "./diagram/Diagram.tsx";
 import { Checks } from "./panels/Checks.tsx";
@@ -12,7 +12,7 @@ import { NewAntenna } from "./panels/NewAntenna.tsx";
 import { Palette } from "./panels/Palette.tsx";
 import { Results } from "./panels/Results.tsx";
 import { Tip } from "./panels/Tip.tsx";
-import { isUnsaved, MOST_ZOOM, openDialog, type Pane, select, showDrawing, undo, useApp, zoomDrawing } from "./store.ts";
+import { isUnsaved, openDialog, type Pane, select, showDrawing, undo, useApp, zoomDrawing } from "./store.ts";
 import { camera, View3d } from "./View3d.tsx";
 import { APP_NAME } from "../shared/name.ts";
 
@@ -30,11 +30,12 @@ function keys(e: KeyboardEvent) {
 
 /** Buttons for a picture that can be made larger. */
 function Zoom({ what, more, less, fit, zoom }: { what: string; more: () => void; less: () => void; fit: () => void; /** If it is known: 1 when all of it is shown. */ zoom?: number }) {
+  const most = useApp((s) => s.most);
   return (
     <span className="zoom" role="group" aria-label={`Zoom of ${what}`}>
       <button aria-label="Zoom out" title={zoom ? "Zoom out (Ctrl+−)" : "Zoom out"} disabled={zoom !== undefined && zoom <= 1} onClick={less}>−</button>
       <button title={zoom ? "Reset zoom (Ctrl+0)" : "Reset zoom and direction"} disabled={zoom !== undefined && zoom <= 1} onClick={fit}>Fit</button>
-      <button aria-label="Zoom in" title={zoom ? "Zoom in (Ctrl++)" : "Zoom in"} disabled={zoom !== undefined && zoom >= MOST_ZOOM} onClick={more}>+</button>
+      <button aria-label="Zoom in" title={zoom ? "Zoom in (Ctrl++)" : "Zoom in"} disabled={zoom !== undefined && zoom >= most} onClick={more}>+</button>
     </span>
   );
 }
@@ -49,6 +50,9 @@ export function App() {
   const big = useApp((s) => s.big), setBig = (big: Pane | null) => useApp.setState({ big }), panes = useApp((s) => s.settings.panes), [numbers, setNumbers] = useState(false);
   const choosing = useApp((s) => s.choosing), empty = useApp((s) => !s.project.blocks.length), zoom = useApp((s) => s.view.zoom);
   useEffect(() => { if (choosing && big && big !== "blocks") useApp.setState({ big: null }); }, [choosing, big]); // it would be out of sight
+  // The keyboard goes on in the drawing when the start page is left.
+  const main = useRef<HTMLElement>(null), was = useRef(choosing);
+  useEffect(() => { if (was.current && !choosing && document.activeElement === document.body) main.current?.focus({ preventScroll: true }); was.current = choosing; }, [choosing]);
   const title = useApp((s) => s.project.name), unsaved = useApp(isUnsaved);
   useEffect(() => { window.addEventListener("keydown", keys); return () => window.removeEventListener("keydown", keys); }, []);
   useEffect(() => window.app.setTitle(`${title} – ${APP_NAME}`, unsaved), [title, unsaved]);
@@ -58,7 +62,7 @@ export function App() {
       <Header />
       <aside className="left"><Palette /><Inspector /><Divider name="parts" /></aside>
       {choosing ? <main className="blocks" aria-label="New antenna"><h2>New antenna<span className="grow" />{!empty && <button className="link" onClick={showDrawing}>Cancel</button>}</h2><NewAntenna /></main>
-        : <main className="blocks" aria-label="Blocks"><h2>Blocks <span className="key"><span><i className="support" />Support</span><span><i className="metal" />Conductor</span><span><i className="elec" />Feed system</span></span><span className="grow" /><Zoom what="the drawing" zoom={zoom} more={() => zoomDrawing(ZOOM_STEP)} less={() => zoomDrawing(1 / ZOOM_STEP)} fit={() => zoomDrawing(0)} />{enlarge("blocks", "the blocks")}</h2><Drawing /></main>}
+        : <main className="blocks" aria-label="Blocks" ref={main} tabIndex={-1}><h2>Blocks <span className="key"><span><i className="support" />Support</span><span><i className="metal" />Conductor</span><span><i className="elec" />Feed system</span></span><span className="grow" /><Zoom what="the drawing" zoom={zoom} more={() => zoomDrawing(ZOOM_STEP)} less={() => zoomDrawing(1 / ZOOM_STEP)} fit={() => zoomDrawing(0)} />{enlarge("blocks", "the blocks")}</h2><Drawing /></main>}
       <section className="view" role={big === "view" ? "main" : undefined} aria-label={numbers ? "Computed coordinates" : "3D view"}><h2>{numbers ? "Computed coordinates" : "3D view"}<span className="grow" />
         <button className="swap" onClick={() => setNumbers(!numbers)}>{numbers ? "3D view" : "Computed coordinates"}</button>
         {!numbers && <Zoom what="the 3D view" more={() => camera.current?.("+")} less={() => camera.current?.("-")} fit={() => camera.current?.("0")} />}{enlarge("view", numbers ? "the coordinates" : "the 3D view")}</h2>

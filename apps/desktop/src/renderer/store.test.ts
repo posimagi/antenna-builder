@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { updateBlock } from "@app/core";
 import { STARTERS } from "@app/parts";
-import { beginGesture, edit, endGesture, isUnsaved, load, redo, setBand, undo, useApp } from "./store.ts";
+import { beginGesture, edit, endGesture, isUnsaved, load, mostZoom, redo, setBand, undo, useApp, zoomDrawing } from "./store.ts";
 
 const s = () => useApp.getState();
 const height = () => s().project.blocks.find((b) => b.id === "mast")!.height;
@@ -39,6 +39,12 @@ describe("editing", () => {
     expect(s().past).toHaveLength(1);
     feed("end2"); expect(lines().join()).toContain("driven.end2"); expect(lines().join()).not.toContain("arm"); undo(); expect(lines()).toEqual(before);
     beginGesture(false); feed("0"); endGesture(false); expect(lines()).toEqual(before);
+  });
+  it("zooms a drawing with many parts side by side until its names are readable", () => {
+    const furthest = (share: number) => { useApp.setState({ most: mostZoom(share) }); for (let i = 0; i < 40; i++) zoomDrawing(1.3); const z = s().view.zoom; zoomDrawing(0); return z; };
+    expect(furthest(1)).toBe(5); expect(furthest(0.6)).toBe(5); expect(furthest(0.02)).toBe(100); expect(s().view.zoom).toBe(1);
+    useApp.setState({ middle: 0.1 }); zoomDrawing(1.3); expect(s().view.y).toBe(0.1); // into what is drawn, not into the empty room below it
+    useApp.setState({ view: { ...s().view, y: 0.3 } }); zoomDrawing(1.3); expect(s().view.y).toBe(0.3); zoomDrawing(0); useApp.setState({ middle: 0.5 });
   });
   it("moves to a band that still exists", () => {
     load(structuredClone(STARTERS.find((x) => x.id === "efhw")!.project), null);
