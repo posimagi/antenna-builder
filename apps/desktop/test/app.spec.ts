@@ -286,6 +286,31 @@ test("settings are checked as they are typed, take formulas, and change with the
   await shot(page, "feet");
 });
 
+test("a good SWR and a high radiated share are green, and easy to read in both themes", async ({ page }) => {
+  /** Color of a tile's number, and its contrast with the panel (WCAG). */
+  const look = (label: string) => tile(page, label).evaluate((e) => {
+    const rgb = (c: string) => c.match(/[\d.]+/g)!.slice(0, 3).map(Number), light = (c: number[]) => c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const [r, g, b] = rgb(getComputedStyle(e).color), back = light(rgb(getComputedStyle(e.closest(".results")!).backgroundColor)), text = light([r, g, b]);
+    return { green: g > r + 20 && g > b + 20, contrast: (Math.max(back, text) + 0.05) / (Math.min(back, text) + 0.05) };
+  });
+  await open(page, "Dipole"); // SWR 1.43, and 62% radiated
+  await settled(page);
+  for (const theme of ["Light", "Dark"]) {
+    await pick(page, "View", theme);
+    const swr = await look("SWR");
+    expect(swr.green, theme).toBe(true); expect(swr.contrast, theme).toBeGreaterThan(5.5); expect((await look("Radiated")).green, theme).toBe(false);
+  }
+  await page.getByLabel("Ground").selectOption({ label: "Salt water" });
+  await settled(page);
+  expect(await number(page, "Radiated")).toBeGreaterThan(80); expect((await look("Radiated")).green).toBe(true);
+  await shot(page, "green-dark");
+  await pick(page, "View", "Light");
+  await shot(page, "green-light");
+  await open(page, "Folded dipole"); // SWR 1.8
+  await settled(page);
+  expect(await number(page, "SWR")).toBeGreaterThanOrEqual(1.5); expect((await look("SWR")).green).toBe(false);
+});
+
 test("pinned results stay on the charts, in the dark as well", async ({ page }) => {
   await open(page, "Dipole");
   await settled(page);

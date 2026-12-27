@@ -12,7 +12,10 @@ import { openDialog, setBand, setFocus, useApp } from "../store.ts";
 
 const db = (n: number) => `${n < -0.05 ? "−" : ""}${Math.abs(n).toFixed(1)}`;
 type Tab = "swr" | "pattern" | "power" | "bands";
-const Tile = ({ label, value, note, about }: { label: string; value: ReactNode; note?: string; about: string }) => <div className="tile" title={about}><span>{label}</span><b>{value}</b>{note && <small>{note}</small>}</div>;
+const Tile = ({ label, value, note, about, good }: { label: string; value: ReactNode; note?: string; about: string; good?: boolean }) => <div className="tile" title={about}><span>{label}</span><b className={good ? "good" : undefined}>{value}</b>{note && <small>{note}</small>}</div>;
+
+/** An SWR below this and a radiated share above this, as they are shown, are green. */
+const GOOD = { swr: 1.5, radiated: 80 };
 
 /** How each number is worked out. Shown only as tooltips. */
 const ABOUT = {
@@ -76,12 +79,12 @@ export function Results({ tools }: { tools: ReactNode }) {
         <button className="link" title="How finely conductors are divided for the calculation" onClick={() => openDialog("detail")}>{s.project.detail ? "Detail (changed)" : "Detail"}</button>
       </div>
       <div className="tiles">
-        <Tile label="SWR" value={swrText(focus.swr)} about={`At the radio, for ${format(answer.z0, "resistance")}.`} note={pin ? `${word} ${swrText(swrAt(pin.points, focus.f))}` : undefined} />
+        <Tile label="SWR" value={swrText(focus.swr)} good={+focus.swr.toFixed(2) < GOOD.swr} about={`At the radio, for ${format(answer.z0, "resistance")}.`} note={pin ? `${word} ${swrText(swrAt(pin.points, focus.f))}` : undefined} />
         <Tile label="Gain" value={`${db(f.gain)} dBi`} note={old ? `${word} ${db(old.figures.gain)}` : undefined} about={ABOUT.gain} />
         <Tile label="Best angle" value={`${f.elevation}° up`} note={old ? `${word} ${old.figures.elevation}°` : all ? "all around" : `toward ${f.bearing}°`} about={ABOUT.angle} />
         <Tile label={REACH[far].label} value={`${db(f[far])} dBi`} note={old ? `${word} ${db(old.figures[far])}` : undefined} about={ABOUT[far]} />
         <Tile label="Front-to-back" value={high || f.frontToBack < 0.05 ? "none" : `${f.frontToBack.toFixed(1)} dB`} note={old ? `${word} ${old.figures.frontToBack < 0.05 ? "none" : old.figures.frontToBack.toFixed(1)}` : undefined} about={ABOUT.back} />
-        <Tile label="Radiated" value={`${Math.round(f.radiated * 100)}%`} note={old ? `${word} ${Math.round(old.figures.radiated * 100)}%` : undefined} about={ABOUT.radiated} />
+        <Tile label="Radiated" value={`${Math.round(f.radiated * 100)}%`} note={old ? `${word} ${Math.round(old.figures.radiated * 100)}%` : undefined} good={Math.round(f.radiated * 100) > GOOD.radiated} about={ABOUT.radiated} />
       </div>
       {s.stability && !s.stability.stable && <p className="unstable" role="alert"><b>⚠ This calculation isn't stable.</b> {s.stability.reason}</p>}
       <div className="tabs" role="tablist">
