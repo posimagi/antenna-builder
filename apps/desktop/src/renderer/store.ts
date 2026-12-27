@@ -54,7 +54,8 @@ export interface State {
   dialog: Dialog;
   /** Waits for an answer: save the current antenna, leave it, or stay. */
   question: ((answer: "save" | "leave" | "stay") => void) | null;
-  message: string | null;
+  /** Something went wrong, or is only worth a look. */
+  message: string | { check: string } | null;
   /** The start page is shown in place of the drawing. */
   choosing: boolean;
   /** How much larger the drawing is than what fits, and which place of it is in the middle, from 0 to 1. */
@@ -181,7 +182,7 @@ export async function openProject() {
   try {
     const file = parseProject(f.text), { project, notes } = settle(file);
     load(project, f.path, file);
-    if (notes.length) set({ message: notes.join(" ") });
+    if (notes.length) set({ message: { check: notes.join(" ") } });
   } catch (e) { set({ message: e instanceof Error ? e.message : String(e) }); }
 }
 export async function saveProject(as = false): Promise<boolean> {

@@ -148,6 +148,8 @@ class Compiler {
   readonly along: Record<string, number> = {};
   readonly rails: Record<string, Rail> = {};
   names: Record<string, string> = {};
+  /** Whether a formula found a part by the name that it gets from its place, such as "Reflector". */
+  guessed = false;
   private strands: Strand[] = [];
   private supports: Compiled["supports"] = [];
   private busy = new Set<string>();
@@ -172,13 +174,13 @@ class Compiler {
   /** Clearance between metal supports and what they carry. */
   private gap: number;
 
-  constructor(p: Project, o: CompileOptions) {
+  constructor(p: Project, o: CompileOptions, names: Record<string, string>) {
     this.p = p;
     this.o = o;
     const wave = LIGHT / o.designMHz;
     this.same = Math.min(1e-3, wave * 1e-4); this.touch = Math.min(1e-4, wave * 1e-5); this.slot = Math.min(0.02, wave / 50); this.gap = Math.min(0.03, wave / 30);
     this.byId = new Map(p.blocks.map((b) => [b.id, b]));
-    this.names = blockNames(p);
+    this.names = names;
   }
 
   run(): Compiled {
@@ -205,7 +207,8 @@ class Compiler {
     const parts = this.circuit();
     this.checkTerminals(ports, parts);
     this.checkGeometry();
-    const order = { error: 0, warn: 1, info: 2 };
+    const order = { error: 0, warn: 1, info: 2 }, named = (text: string) => text.replace(/\ue000(.*?)\ue001/g, (_, id: string) => this.names[id] ?? id);
+    for (const i of this.issues) { i.message = named(i.message); i.fixes = i.fixes.map((f) => ({ ...f, label: named(f.label) })); }
     this.issues.sort((a, b) => order[a.level] - order[b.level]);
     return {
       strands: this.strands, supports: this.supports, ports, parts, values: this.values, places: this.places, along: this.along, ties: [...this.ties.values()],
@@ -217,7 +220,8 @@ class Compiler {
     if (this.issues.some((i) => i.code === code && i.message === message)) return;
     this.issues.push({ level, code, message, fixes: [], ...more });
   }
-  private name(id: string) { return this.names[id] ?? id; }
+  /** Stands for the name of a part, which can still change while its place isn't known. `run` fills it in. */
+  private name(id: string) { return `\ue000${id}\ue001`; }
   private show(v: number, kind: Kind = "length") { return format(v, kind, this.o.units); }
 
   // ---------- settings ----------
@@ -225,8 +229,9 @@ class Compiler {
   private context = {
     lookup: (block: string, prop: string): Quantity => {
       const want = block.toLowerCase();
-      const b = this.byId.get(block) ?? this.p.blocks.find((x) =>
-        x.id.toLowerCase() === want || (x.name ?? this.names[x.id] ?? "").replace(/\W/g, "").toLowerCase() === want);
+      const plain = (x?: string) => (x ?? "").replace(/\W/g, "").toLowerCase();
+      let b = this.byId.get(block) ?? this.p.blocks.find((x) => x.id.toLowerCase() === want || plain(x.name) === want);
+      if (!b) { this.guessed = true; b = this.p.blocks.find((x) => plain(this.names[x.id]) === want); }
       if (!b) throw new FormulaError(`There is no part called “${block}”.`);
       if (prop === "position" && b.mount) { this.railOf(b.id); return { value: this.along[b.id] ?? 0, dim: DIMS.length }; }
       const s = propSpec(b, prop);
@@ -1117,6 +1122,7 @@ class Compiler {
         const mates = t.spec.plug ? terms.filter((x) => x.spec.plug?.id === t.spec.plug!.id) : [t], open = mates.filter((x) => x.spec.required && !used(x) && !isBonded(b, this.p, x.spec.id));
         if (!open.length || said.has(mates[0].ref)) continue;
         said.add(mates[0].ref);
+        if (!radios.length && open.length === 2 && t.spec.plug?.id === "radio") continue; // there is no radio, which has been said
         const whole = open.length === 2, first = open[0], more = { block: b.id, terminal: first.ref };
         if (b.type === "radio") {
           if (radios.length === 1) this.issue("error", "open-terminal", whole ? "Nothing is connected to the radio." : `The ${first.spec.short} of ${this.name(b.id)} isn't connected.`, { ...more, fixes: whole ? this.feedFixes() : [] });
@@ -1218,6 +1224,9 @@ class Compiler {
 
   private returnFixes(hot: string, open: string, b: Block): Fix[] {
     const e = this.endAt(hot), out: Fix[] = [];
+    // What is already there for this purpose, but not connected.
+    const idle = e && this.p.blocks.find((x) => (x.type === "radials" || x.type === "counterpoise") && x.mount?.on === e.block.id && !this.left.has(x.id) && !terminalsOf(x, this.p).some((t) => this.hasLine(t.ref)));
+    if (idle) return [connectFix(`Connect to ${this.name(idle.id)}`, open, terminalsOf(idle, this.p)[0].ref)];
     if (e && (e.block.type === "element" || e.block.type === "wire")) {
       const lam = LIGHT / this.o.designMHz;
       if (e.block.type === "element" && isUpright(e.block)) out.push(addRadialsFix(e.block.id, open, e.height > 0.05 ? "raised" : "buried", lam, this.o.units));
@@ -1395,7 +1404,7 @@ export function blockNames(p: Project, along: Record<string, number> = {}, rails
       const mates = p.blocks.filter((x) => x.type === "element" && x.mount?.on === b.mount?.on && isDriven(x, p));
       const boom = p.blocks.find((x) => x.id === b.mount?.on)?.type === "boom";
       if (isDriven(b, p)) put(isUpright(b) ? "Vertical" : boom ? "Driven element" : isFolded(b, p) ? "Folded dipole" : "Dipole", b);
-      else if (boom && mates.length === 1) put(ahead(b, mates[0]) < 0 ? "Reflector" : "Director", b);
+      else if (boom && mates.length === 1 && b.id in along) put(ahead(b, mates[0]) < 0 ? "Reflector" : "Director", b);
       else put("Parasitic element", b);
     } else if (b.type === "transformer") put(propText(b, "ratio") === "1:1" ? "Balun" : "Transformer", b);
     else if (b.type === "load") put({ coil: "Coil", linear: "Linear loading", trap: "Trap", capacitor: "Capacitor", resistor: "Resistor" }[propText(b, "kind")] ?? "Load", b);
@@ -1412,4 +1421,15 @@ export function blockNames(p: Project, along: Record<string, number> = {}, rails
   return names;
 }
 
-export const compile = (p: Project, o: CompileOptions): Compiled => new Compiler(p, o).run();
+/**
+ * Elements are named by where they are, and a formula can use such a name. But places can depend on formulas. So if one does, everything is worked out
+ * again with the names that came out, until they stay the same.
+ */
+export function compile(p: Project, o: CompileOptions): Compiled {
+  let names = blockNames(p);
+  for (let round = 1; ; round++) {
+    const c = new Compiler(p, o, names), r = c.run();
+    if (!c.guessed || round > 4 || p.blocks.every((b) => r.names[b.id] === names[b.id])) return r;
+    names = r.names;
+  }
+}

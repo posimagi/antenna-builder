@@ -157,6 +157,16 @@ describe("block diagram", () => {
       }
     }
   });
+  it("shows an element past the end of its boom, names a feedpoint beside a mast, and keeps the name of a tiny element off the boom", () => {
+    const beam = STARTERS.find((s) => s.id === "yagi")!.project, but = (id: string, patch: Record<string, unknown>, at?: string) => ({ ...beam, blocks: beam.blocks.map((b) => (b.id === id ? { ...b, ...patch, ...(at ? { mount: { ...b.mount!, at } } : {}) } : b)) });
+    for (const at of ["7 m", "900 m", "-4 m"]) for (const w of [500, 660, 1100]) {
+      const p = but("director", {}, at), s = scene(p, { w, h: 660 }), b = s.bars.find((x) => x.block === "director")!, wide = Math.max(b.title.length * 6.8, b.sub.length * 5.8) / 2;
+      sound(p, s); expect(b.label.x - wide, at).toBeGreaterThan(0); expect(b.label.x + wide, at).toBeLessThan(s.width);
+    }
+    const near = scene(but("driven", {}, "2.4 m")), post = near.bars.find((b) => b.block === "mast")!.pts[0].x, tag = near.pins.find((q) => q.tag && q.block === "driven")!.tag!;
+    expect(tag.text).toBe("arm 1, arm 2"); expect(tag.anchor === "end" ? tag.x : tag.x + 62).toBeLessThan(post - 3);
+    const tiny = scene(but("driven", { length: "10 mm" })), d = tiny.bars.find((b) => b.block === "driven")!; expect(d.label.y + 13).toBeLessThan(d.at!.y - 12);
+  });
   it("keeps names clear of the line of results at the top, also where elements are close together", () => {
     const beam = STARTERS.find((s) => s.id === "yagi")!.project, tight = { ...beam, blocks: beam.blocks.map((b) => (b.id === "driven" ? { ...b, mount: { ...b.mount!, at: "4.9 m" } } : b)) };
     const names = scene(tight, { w: 660, h: 660 }).bars.filter((b) => b.title).map((b) => b.label.y);

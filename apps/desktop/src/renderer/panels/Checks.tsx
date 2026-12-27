@@ -21,7 +21,7 @@ export function Checks() {
   const old = engineInfo?.ok ? engineInfo.problem : undefined;
   return (
     <section className="checks" aria-label="Checks" aria-live="polite">
-      {message && <div className="check error"><b>Problem</b><span>{message}</span><button onClick={() => useApp.setState({ message: null })}>Dismiss</button></div>}
+      {message && <div className={`check ${typeof message === "string" ? "error" : "warn"}`}><b>{typeof message === "string" ? WORD.error : WORD.warn}</b><span>{typeof message === "string" ? message : message.check}</span><button onClick={() => useApp.setState({ message: null })}>Dismiss</button></div>}
       {old && <div className="check warn"><b>Check</b><span>{old}</span></div>}
       {issues.map((i, n) => (
         <div key={`${i.code}${i.block}${n}`} className={`check ${i.level}`}>

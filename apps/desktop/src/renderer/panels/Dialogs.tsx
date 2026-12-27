@@ -38,8 +38,9 @@ function QuickAdd() {
 }
 
 function Deck() {
-  const [text, setText] = useState("Preparing…"), name = useApp((s) => s.project.name), engine = useApp((s) => s.engine?.name ?? "the engine");
-  useEffect(() => { deck().then(setText, (e: Error) => setText(e.message)); }, []);
+  const [text, setText] = useState("Preparing…"), [problem, setProblem] = useState(""), name = useApp((s) => s.project.name), engine = useApp((s) => s.engine?.name ?? "the engine");
+  useEffect(() => { deck().then(setText, (e: Error) => setProblem(e.message)); }, []);
+  if (problem) return <Shell title="Engine input"><p>{problem}</p><div className="actions"><button onClick={() => openDialog(null)}>Close</button></div></Shell>;
   return <Shell title="Engine input" wide>
     <p>This is what {engine} is given for the frequency being shown. It contains conductors only. Transformers, feedlines, coils, chokes, and tuners are computed by the app.</p>
     <pre className="deck" tabIndex={0}>{text}</pre>

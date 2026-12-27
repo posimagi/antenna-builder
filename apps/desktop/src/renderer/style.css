@@ -194,7 +194,7 @@ pre{font:12px/1.4 "Cascadia Mono",Consolas,monospace;white-space:pre-wrap;margin
 .field input[aria-invalid=true]{border-color:var(--bad)}.comes-to{grid-column:2;font-size:12px}
 .field p{grid-column:1/-1;font-size:12px}.trim p:empty{margin:0}.help{font-size:12.5px}
 .fields h3{font-size:12.5px;color:var(--muted);margin:14px 0 2px;border-top:1px solid var(--line);padding-top:9px}
-.detail{display:flex;flex-direction:column;gap:8px;margin:12px 0}.detail label{display:grid;grid-template-columns:1fr 150px;align-items:center;gap:10px}.detail input,.detail select{width:100%}
+.detail{display:flex;flex-direction:column;gap:8px;margin:12px 0}.detail label{display:grid;grid-template-columns:1fr 200px;align-items:center;gap:10px}.detail input,.detail select{width:100%}
 .trim>button{width:100%;padding-inline:4px;font-size:13px}.trim{margin-bottom:8px}.trim>p{margin-top:4px}
 .quick{display:flex;gap:5px;margin:4px 0 6px}.quick button{flex:1;padding:3px 2px;font-size:12px;line-height:15px}.quick small{display:block;color:var(--muted);font-size:11.5px}.quick button[aria-pressed=true] small{color:inherit}
 .plug-group{margin:8px 0 10px;padding-left:8px;border-left:2px solid var(--line)}.plug-group h4{display:flex;align-items:baseline;justify-content:space-between;margin:0;font-size:12.5px;font-weight:600}.plug-group h4 em{color:var(--warn);font-style:normal}

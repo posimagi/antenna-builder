@@ -296,6 +296,8 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const boomPx = Math.min(560, Math.max(380, booms.length > 1 ? 380 : room.w - 130));
   /** Where along a boom the thing that carries it is, from 0 to 1. */
   const hold = (b: Block) => { const n = c.rails[b.id].length; return n ? reach(c.rails[b.id].points, c.places[b.id]) / n : 0; };
+  /** How far along a boom an element is drawn. One that is past the end is drawn past it, but not so far away that nothing else can be seen. */
+  const share = (q: Block, b: Block) => clamp((c.along[q.id] ?? 0) / (c.rails[b.id].length || 1), -0.5, 1.5);
   const fronts: Fronts = Object.fromEntries(booms.map((b) => [b.id, o.fronts?.[b.id] ?? frontOf(p, b.id, c.along, c.rails)]));
   const label = (b: Block) => (b.type === "tree" ? TREE.off + 28 : 52) + 7.4 * Math.max(name(b).length, 7); // supports have their names beside them
   /** Which way a wire that is only tied at one end slopes down. The first one on a support goes to the right, the next one to the left. */
@@ -321,6 +323,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     const more = (l: number, z: number) => { lefts[r] = Math.max(lefts[r], l); rights[r] = Math.max(rights[r], z); };
     if (across(b) && parent(b)?.type !== "boom") more(190, 190);
     if (b.type === "boom") { const k = fronts[b.id] > 0 ? hold(b) : 1 - hold(b); more(boomPx * k + (stacked(b) ? 34 + 7.4 * Math.max(name(b).length, 7) : 60), boomPx * (1 - k) + 74 + DEPTH.x);
+      for (const q of inner) if (q.type === "element" && q.mount?.on === b.id) { const s = share(q, b), at = boomPx * ((fronts[b.id] > 0 ? s : 1 - s) - k); more(60 - at, at + 74 + DEPTH.x); }
       // The names of a feedpoint are to the right of it.
       for (const q of inner) if (q.mount?.on === b.id && (isDriven(q, p) || p.blocks.some((x) => x.type === "gamma" && x.mount?.on === q.id))) { const s = clamp((c.along[q.id] ?? 0) / (c.rails[b.id].length || 1), 0, 1); more(0, boomPx * ((fronts[b.id] > 0 ? s : 1 - s) - k) + 146 + LANE.step * (floors.get(root(b).id)! - 1)); }
     }
@@ -441,12 +444,12 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
           const mates = inner.filter((q) => q.type === "element" && q.mount?.on === up.id).sort((q, r) => (c.along[q.id] ?? 0) - (c.along[r.id] ?? 0));
           const pxPerM = boomPx / host.length, way = { forward: 1, back: -1 }[propText(b, "bend")] ?? 0, span = (q: Block) => c.rails[q.id].length - (["forward", "back"].includes(propText(q, "bend")) ? 2 * v(q, "bendLength") : 0);
           const size = span(b) / Math.max(...mates.map(span)), ahead = fronts[up.id], out = Math.min(tail * pxPerM, 150) * way * ahead;
-          const x = host.pts[0].x + ahead * d * pxPerM, y0 = host.pts[0].y; // past the end of the boom is drawn past the end
+          const x = host.pts[0].x + ahead * share(b, up) * boomPx, y0 = host.pts[0].y;
           // Seen with the front to the right, the end on the right-hand side of the boom is the near one.
           const level = !isUpright(b), [fx, fy] = c.rails[up.id].points.slice(-1)[0].map((q, j) => (q - c.rails[up.id].points[0][j]) * ahead), [ex, ey] = [last[0] - base[0], last[1] - base[1]];
           const starts = fx * ey - fy * ex > 0, far = level ? { x: deep.x * size, y: deep.y * size } : { x: 0, y: -HALF * size }, s = level && !starts ? -1 : 1; // whether the element starts at its near end
           const tips = [{ x: x - far.x * s, y: y0 - far.y * s }, { x: x + far.x * s, y: y0 + far.y * s }], tail1 = (q: Pt) => (way ? [{ x: q.x + out, y: q.y }] : []);
-          put({ block: b.id, kind: "metal", ...hollow, pts: [...tail1(tips[0]), ...tips, ...tail1(tips[1])], length: n, width: thick, ...(level ? { near: starts ? "start" as const : "end" as const } : {}), title: name(b), sub: `${o.show(n)}, at ${o.show(d)}${also}`, label: clear({ x: x + far.x, y: y0 + far.y - 24 }), anchor: "middle", on: up.id, at: { x, y: y0 } });
+          put({ block: b.id, kind: "metal", ...hollow, pts: [...tail1(tips[0]), ...tips, ...tail1(tips[1])], length: n, width: thick, ...(level ? { near: starts ? "start" as const : "end" as const } : {}), title: name(b), sub: `${o.show(n)}, at ${o.show(d)}${also}`, label: clear({ x: x + far.x, y: Math.min(y0 + far.y - 27, y0 - 36) }), anchor: "middle", on: up.id, at: { x, y: y0 } });
         } else if (isUpright(b)) {
           const rod = p.blocks.some((q) => q.type === "gamma" && q.mount?.on === b.id); // it has its name on the right
           put({ block: b.id, kind: "metal", ...hollow, pts: [{ x: at.x, y: y(base[2]) - 8 }, { x: at.x, y: y(last[2]) }], steps: stepsOf(base, last, n), length: n, width: thick, title: name(b), sub: `${o.show(n)}${also}`, label: { x: at.x + (rod ? -16 : 16), y: (y(base[2]) + y(last[2])) / 2 }, anchor: rod ? "end" : "start", ...slide });
@@ -549,7 +552,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         const side = id === "arm1" ? -1 : 1, tag = (x: number, y: number, s = side): Pin["tag"] => ({ text: t.spec.short, x: x + 14 * s, y: y + 5, anchor: s < 0 ? "end" : "start" });
         if (host.on && byId.get(host.on)?.type === "boom") {
           const next = Math.min(...bars.filter((q) => q.on === host.on && q.at!.x > host.at!.x + 1).map((q) => q.at!.x - host.at!.x)), half = (host.near ? clamp(next - 38, 22, PAIR.gap) : PAIR.gap) / 2; // short of the next element
-          const x = host.at!.x + (host.near ? 6 + half : 0) + half * side, y = host.at!.y + 21; pin(t.ref, { x, y, dx: 0, dy: 1 }, host.near ? both(b, side > 0, x, y) : tag(x, y)); // to the right of the near half
+          const x = host.at!.x + (host.near ? 6 + half : 0) + half * side, y = host.at!.y + 21, post = bar.get(byId.get(host.on)!.mount?.on ?? ""), first = host.at!.x + 6;
+          const crossed = !stacked(byId.get(host.on)!) && !!post && Math.abs(post.pts[0].x - post.pts[post.pts.length - 1].x) < 4 && post.pts[0].x > first && post.pts[0].x < first + 2 * half + 82; // the mast is where the names would be, so they go below the near half
+          pin(t.ref, { x, y, dx: 0, dy: 1 }, !host.near ? tag(x, y) : crossed ? both(b, side > 0, first, Math.max(...host.pts.map((q) => q.y)) + 11, -1) : both(b, side > 0, x, y)); // to the right of the near half
         }
         else {
           const f = pointOf(host, c.values[`${b.id}.feed`] ?? host.length / 2);

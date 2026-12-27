@@ -148,7 +148,8 @@ export function settle(p: Project): { project: Project; notes: string[] } {
   const bands = p.bands.filter((id) => BANDS.some((b) => b.id === id));
   if (bands.length < p.bands.length || !bands.length) {
     const lost = p.bands.filter((id) => !bands.includes(id));
-    notes.push(`${lost.length ? `Left out, because they aren't known here: ${lost.join(", ")}.` : "This file names no band."}${bands.length ? "" : " It is shown on 20 m."}`);
+    const all = lost.map((x) => `“${x}”`).join(", "), one = lost.length === 1;
+    notes.push(`${lost.length ? `This file uses ${one ? "a band" : "bands"} called ${all}, which ${one ? "isn't" : "aren't"} known here.` : "This file names no band."} ${bands.length ? `${one ? "It is" : "They are"} left out.` : `20 m is used${lost.length ? " instead" : ""}.`}`);
     next = { ...next, bands: bands.length ? bands : ["20m"] };
   }
   return { project: next, notes };

@@ -41,6 +41,30 @@ describe("placing", () => {
     expect(run(turned).names).toMatchObject({ a: "Director 2", b: "Director 1", driven: "Driven element", r: "Reflector" });
   });
 
+  it("finds elements in formulas and messages by the names in the drawing", () => {
+    const boom = starter("yagi"), ids: Record<string, string> = { reflector: "x1", director: "x2" };
+    const p: Project = { ...boom, blocks: boom.blocks.map((b) => (ids[b.id] ? { ...b, id: ids[b.id] } : b)) }, more = (length: string, at = "8 m"): Project => ({ ...p, blocks: [...p.blocks, { id: "x3", type: "element", orientation: "across", length, mount: { on: "boom", at } }] });
+    const far = run({ ...more("9 m"), blocks: more("9 m").blocks.map((b) => (b.id === "boom" ? { ...b, length: "8 m" } : b)) }); expect(far.names).toMatchObject({ x1: "Reflector", x2: "Director 1", x3: "Director 2" });
+    for (const [text, of] of [["0.9 * Reflector.length", "x1"], ["0.95 * Director1.length", "x2"], ["0.9 * DrivenElement.length", "driven"]]) {
+      const c = run(more(text)), k = +text.slice(0, text.indexOf(" ")); expect(c.issues.filter((i) => i.code === "bad-value"), text).toEqual([]);
+      expect(c.names).toMatchObject({ x1: "Reflector", x2: "Director 1", x3: "Director 2" }); expect(c.values["x3.length"], text).toBeCloseTo(k * c.values[`${of}.length`], 9);
+    }
+    // What is said about a part before its place is known has its final name as well.
+    const said = (q: Project, code: string) => run(q).issues.filter((i) => i.code === code).map((i) => i.message);
+    expect(said(updateBlock(p, "x2", { mount: { on: "boom", at: "7 m" } }), "past-end")).toEqual(["Director is 1.60 m past the end of Boom."]);
+    expect(said(updateBlock(p, "x1", { length: "5 kg" }), "bad-value")[0]).toMatch(/^(Reflector|Director \d), length: /);
+    expect(said(updateBlock(p, "x1", { length: "1e9 m" }), "bad-value")[0]).toContain("at most 5000 m.");
+    expect(JSON.stringify(run(updateBlock(p, "x1", { mount: { on: "gone", at: "1 m" } })).issues)).not.toMatch(/[\ue000\ue001]/);
+  });
+
+  it("says once that there is no radio, and connects radials that are already there", () => {
+    const p = starter("vertical"), bare = { ...p, blocks: p.blocks.filter((b) => b.type !== "radio"), wires: p.wires.filter((w) => !w.some((t) => t.startsWith("radio."))) };
+    expect(run(bare).issues.filter((i) => i.level === "error").map((i) => i.code)).toEqual(["no-radio"]);
+    const loose = { ...p, wires: p.wires.filter((w) => !w.some((t) => t.startsWith("radials."))) }, open = run(loose).issues.find((i) => i.code === "open-terminal" && i.level === "error")!;
+    expect(open.fixes.map((f) => f.label)).toEqual(["Connect to Radials"]); expect(run(open.fixes[0].apply(loose)).ok).toBe(true);
+    const none = { ...loose, blocks: loose.blocks.filter((b) => b.type !== "radials") }; expect(run(none).issues.find((i) => i.code === "open-terminal")!.fixes.map((f) => f.label)).toEqual(["Add radials"]);
+  });
+
   it("holds an upright element on a boom in its middle", () => {
     const [q] = wires(run(updateBlock(starter("yagi"), "director", { orientation: "upright" })), "director");
     near([q.a[2], q.b[2]], [12 - 9.37 / 2, 12 + 9.37 / 2]); expect(q.a[0]).toBeCloseTo(q.b[0], 9);

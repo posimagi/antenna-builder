@@ -54,6 +54,8 @@ describe("files from elsewhere", () => {
   });
   it("leaves good files alone", () => {
     for (const s of STARTERS) expect(settle(s.project)).toEqual({ project: s.project, notes: [] });
+    const lost = (bands: string[]) => settle({ ...STARTERS[0].project, bands }).notes[0];
+    expect(lost(["11m", "20m"])).toBe("This file uses a band called “11m”, which isn't known here. It is left out."); expect(lost(["11m", "9m"])).toBe("This file uses bands called “11m”, “9m”, which aren't known here. 20 m is used instead."); expect(lost([])).toBe("This file names no band. 20 m is used.");
     expect(settle(file({ material: "steel", diameter: "#12", feed: 3 })).notes).toEqual([]);
   });
 });

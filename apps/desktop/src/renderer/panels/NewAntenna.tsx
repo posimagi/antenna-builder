@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { emptyProject, type Project } from "@app/core";
-import { bandMenu, design, DESIGNS } from "@app/parts";
+import { bandMenu, design, DESIGNS, inFeet } from "@app/parts";
 import { changeSettings, load, mayLeave, openProject, useApp } from "../store.ts";
 
 /** Where every antenna begins. It takes the place of the drawing until something is chosen. */
@@ -11,7 +11,7 @@ export function NewAntenna() {
   const chosen = DESIGNS.find((d) => d.id === picked), possible = !!chosen && bands.length > 0;
   const low = bandMenu("global").find((b) => bands.includes(b.id))?.label, note = bands.length < 2 ? undefined : picked === "fan" ? "Makes a dipole for each of the bands" : `Makes it for ${low}, the lowest of the bands`;
   return (
-    <form className="new" onSubmit={(e) => { e.preventDefault(); if (possible) void start(() => design(chosen, bands)); }}>
+    <form className="new" onSubmit={(e) => { e.preventDefault(); if (possible) void start(() => (settings.units === "feet" ? inFeet(design(chosen, bands)) : design(chosen, bands))); }}>
       <div className="top-row"><button type="button" className="primary blank" onClick={() => void start(() => ({ ...emptyProject(), ...(bands.length ? { bands: bandMenu("global").map((b) => b.id).filter((b) => bands.includes(b)) } : {}) }))}>Blank slate</button>
         <button type="button" onClick={() => void ready().then(openProject)}>Open a file</button></div>
       {first && <fieldset className="units"><legend>Units</legend>{([["metric", "Metric"], ["feet", "Feet and inches"]] as const).map(([k, l]) => <label key={k}><input type="radio" name="units" checked={settings.units === k} onChange={() => void changeSettings({ units: k })} />{l}</label>)}</fieldset>}

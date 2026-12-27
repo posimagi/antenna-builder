@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compile, evaluate, type Project, serializeProject } from "@app/core";
-import { BANDS, cableOf, design, DESIGNS, designMHz, groundOf, STARTERS } from "../src/index.ts";
+import { BANDS, cableOf, design, DESIGNS, designMHz, groundOf, inFeet, STARTERS } from "../src/index.ts";
 
 const look = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), of = (id: string) => DESIGNS.find((d) => d.id === id)!;
 const size = (p: Project, id: string, key: string) => evaluate(String(p.blocks.find((b) => b.id === id)![key]), "length");
@@ -48,6 +48,15 @@ describe("a design for a band", () => {
     expect(new Set(arms.map((b) => b.mount?.turn ?? "0")).size).toBe(4);
     expect(p.wires.filter((w) => w.some((t) => t.startsWith("balun.antenna"))).length).toBe(8);
     expect(design(of("fan"), ["40m", "20m", "10m"]).name).toBe("40m, 20m, and 10m fan dipole");
+  });
+  it("can be in feet and inches, and is the same antenna then", () => {
+    const m = design(of("yagi"), ["20m"]), f = inFeet(m), at = (p: Project, id: string) => p.blocks.find((b) => b.id === id)!;
+    expect(at(f, "driven").length).toMatch(/^\d+' [\d.]+"$/); expect(at(f, "mast").height).toBe("39 ft"); expect(at(f, "coax").length).toBe("80 ft"); expect(at(f, "driven").mount!.at).toContain("'");
+    for (const s of DESIGNS) for (const id of ["160m", "20m", "2m", "70cm"]) {
+      const p = design(s, [id]), q = inFeet(p), a = look(p), b = look(q), c = { a: 0, b: 0 };
+      expect(serializeProject(q), `${s.id}, ${id}`).not.toMatch(/: -?[\d.]+ (m|cm|mm)$/m); expect(b.issues.filter((i) => i.level !== "info"), `${s.id}, ${id}`).toEqual([]);
+      a.strands.forEach((x, i) => { const long = (y: typeof x) => y.pieces.reduce((n, z) => n + Math.hypot(...z.a.map((v, k) => v - z.b[k])), 0); c.a = long(x); c.b = long(b.strands[i]); expect(Math.abs(c.b / c.a - 1), `${s.id}, ${id}, ${x.block}`).toBeLessThan(0.004); });
+    }
   });
   it("starts from the version closest to the band", () => {
     expect(DESIGNS.map((d) => d.id)).not.toContain("yagi-2m");
