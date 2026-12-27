@@ -146,6 +146,17 @@ describe("block diagram", () => {
       for (const l of split) expect(Math.abs(l.a.x - l.b.x), id).toBeLessThan(1);
     }
   });
+  it("keeps the names of terminals off masts, off the soil, and off each other", () => {
+    for (const st of STARTERS) for (const w of [560, 660, 850]) {
+      const q = scene(st.project, { w, h: 760 }), soil = q.ground;
+      const names = q.pins.filter((x) => x.tag && x.y < soil + 60).map((x) => { const long = x.tag!.text.length * 5.6, left = x.tag!.anchor === "end" ? x.tag!.x - long : x.tag!.x; return { ref: x.ref, left, right: left + long, top: x.tag!.y - 9, bottom: x.tag!.y + 2 }; });
+      for (const n of names) {
+        for (const b of q.bars) if (st.project.blocks.find((x) => x.id === b.block)!.type === "mast") { const x = b.pts[0].x, [top, foot] = [Math.min(...b.pts.map((r) => r.y)), Math.max(...b.pts.map((r) => r.y))]; expect(n.right < x - 3 || n.left > x + 3 || n.bottom < top || n.top > foot, `${st.id}, ${w}: ${n.ref} on ${b.block}`).toBe(true); }
+        expect(n.bottom <= soil || n.top >= soil, `${st.id}, ${w}: ${n.ref} on the soil`).toBe(true);
+        for (const m of names) if (m !== n) expect(n.right < m.left || n.left > m.right || n.bottom < m.top || n.top > m.bottom, `${st.id}, ${w}: ${n.ref} on ${m.ref}`).toBe(true);
+      }
+    }
+  });
   it("keeps names clear of the line of results at the top, also where elements are close together", () => {
     const beam = STARTERS.find((s) => s.id === "yagi")!.project, tight = { ...beam, blocks: beam.blocks.map((b) => (b.id === "driven" ? { ...b, mount: { ...b.mount!, at: "4.9 m" } } : b)) };
     const names = scene(tight, { w: 660, h: 660 }).bars.filter((b) => b.title).map((b) => b.label.y);

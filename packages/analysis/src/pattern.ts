@@ -69,14 +69,15 @@ export function figures(p: Pattern): PatternFigures {
     return null;
   };
   const l = edge(-1), r = edge(1);
-  /** Plain average of the dBi at every second degree, as in a full pattern. A rough one has other steps, so there the field strength is interpolated. */
+  /** Plain average of the dBi at every second degree, or at every step of a finer pattern. A rough one has wider steps, so there the field strength is interpolated. */
   const average = ({ from, to }: { from: number; to: number }) => {
+    const every = Math.min(2, grid.dTheta), count = Math.round((to - from) / every) + 1;
     let total = 0;
-    for (let up = from; up <= to; up += 2) {
-      const t = (90 - up) / grid.dTheta, lo = Math.floor(t), a = 10 ** (at(p, lo, bp) / 20), b = 10 ** (at(p, Math.ceil(t), bp) / 20);
+    for (let i = 0; i < count; i++) {
+      const t = (90 - from - i * every) / grid.dTheta, lo = Math.floor(t), a = 10 ** (at(p, lo, bp) / 20), b = 10 ** (at(p, Math.ceil(t), bp) / 20);
       total += 20 * Math.log10(a + (b - a) * (t - lo));
     }
-    return total / ((to - from) / 2 + 1);
+    return total / count;
   };
   return {
     gain: best, elevation: 90 - bt * grid.dTheta, bearing: degrees(bp, grid),

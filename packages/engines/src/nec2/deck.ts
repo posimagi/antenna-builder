@@ -50,7 +50,7 @@ export function writeNec2(m: Mesh, p: Plan, points: Nec2Point[]): string {
     if (l) out.push(`LD 2 ${i + 1} 0 0 0 ${l.toExponential(5)} 0`);
   });
   for (const { f, pattern } of points) {
-    const grid = gridFor(g, pattern === "rough");
+    const grid = gridFor(m, f, pattern === "rough");
     out.push(`FR 0 1 0 0 ${n(f)}`);
     if (g.kind !== "free") out.push(g.kind === "perfect" ? "GN 1" : `GN 2 0 0 0 ${n(g.er)} ${n(g.sigma)}`);
     out.push(pattern ? "PT 0" : "PT -1");

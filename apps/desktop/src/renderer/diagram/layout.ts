@@ -531,8 +531,8 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     plugs.push({ ref: `${b.id}.${id}`, block: b.id, x: left + w / 2, y: top + h / 2, dx: at.dx, dy: at.dy, ...(at.via ? { via: at.via } : {}), left, top, w, h, kind, label: `${name(b)}: ${terminalsOf(b, p).find((t) => t.ref === refs[0])!.spec.plug!.label.toLowerCase()}` });
   };
 
-  /** The names of two terminals, both on the right of them, because the near half of an element is on the left. */
-  const both = (b: Block, last: boolean, x: number, y: number): Pin["tag"] => (last ? { text: terminalsOf(b, p).filter((t) => t.spec.plug).map((t) => t.spec.short).join(", "), x: x + 14, y: y + 5, anchor: "start" } : undefined);
+  /** The names of two terminals on the same side of them, because something is in the way on the other: on the right, unless `side` is -1. */
+  const both = (b: Block, last: boolean, x: number, y: number, side = 1): Pin["tag"] => (last ? { text: terminalsOf(b, p).filter((t) => t.spec.plug).map((t) => t.spec.short).join(", "), x: x + 14 * side, y: y + 5, anchor: side < 0 ? "end" : "start" } : undefined);
 
   // Conductors first, because boxes line up with them.
   for (const b of inner) {
@@ -558,13 +558,13 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
           if (upright) pin(t.ref, { x: f.x - 18, y: f.y - half * side, dx: -1, dy: 0 }, { text: t.spec.short, x: f.x - 9, y: side > 0 ? f.y - half * side - 14 : beside(f.y - half * side + 22), anchor: "end" }); // above and below the connector, clear of the lines
           else {
             // The name is beside the connector, or below an arm that slopes down there. Where the lines of another element pass at that place, it is above the arm.
-            const x = f.x + half * side, tree = !!host.on && byId.get(host.on)?.type === "tree", tip = (tree || side > 0) === a.x < z.x ? z : a, reach = Math.min(1, (half + (tree ? 84 : 48)) / Math.max(1, Math.abs(tip.x - f.x))), low = bars.some((q) => q !== host && q.on === host.on && !!q.at && !!host.at && q.at.y > host.at.y + 1);
+            const x = f.x + half * side, aside = host.at ? host.at.x - f.x : 0, blocked = !!host.on && byId.get(host.on)?.type === "mast" && Math.abs(aside) > half && Math.abs(aside) < half + 56, tree = !!host.on && byId.get(host.on)?.type === "tree", tip = (tree || side > 0) === a.x < z.x ? z : a, reach = Math.min(1, (half + (tree || blocked ? 84 : 48)) / Math.max(1, Math.abs(tip.x - f.x))), low = bars.some((q) => q !== host && q.on === host.on && !!q.at && !!host.at && q.at.y > host.at.y + 1);
             const near = Math.min(1, (half + 14) / Math.max(1, Math.abs(tip.x - f.x))), ty = low ? ((tip.y - f.y) * reach > 6 ? f.y + (tip.y - f.y) * near - 9 : f.y + 21) : Math.max(f.y + 21, f.y + (tip.y - f.y) * reach + 13);
-            pin(t.ref, { x, y: f.y + 21, dx: 0, dy: 1 }, tree ? both(b, side > 0, x, ty) : tag(x, ty)); // a trunk is in the way on one side
+            pin(t.ref, { x, y: f.y + 21, dx: 0, dy: 1 }, tree ? both(b, side > 0, x, ty) : blocked ? both(b, side * aside < 0, x, ty, side) : tag(x, ty)); // a trunk or a mast is in the way on one side
           }
         }
       } else {
-        const first = ["base", "end1", "near"].includes(id), q = first ? a : z, base = id === "base", tag = base ? { text: t.spec.short, x: q.x - 12, y: q.y + 12, anchor: "end" as const } : undefined;
+        const first = ["base", "end1", "near"].includes(id), q = first ? a : z, base = id === "base", tag = base ? { text: t.spec.short, x: q.x - 12, y: q.y - 6, anchor: "end" as const } : undefined; // above the soil and the radials
         const next = first ? host.pts[1] : host.pts[host.pts.length - 2]; // a name goes above a wire that leads down
         if (isLoop(b)) pin(t.ref, { x: q.x, y: q.y + 8, dx: 0, dy: 1 }, { text: t.spec.short, x: q.x + 12 * (first === a.x < z.x ? -1 : 1), y: q.y + (next.y > q.y + 4 ? -2 : 13), anchor: first === a.x < z.x ? "end" : "start" });
         else if (base) pin(t.ref, { x: q.x, y: q.y + 5, dx: 0, dy: 1 }, tag);
@@ -607,9 +607,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         pin(element, { ...to(-half), dx: 1, dy: 0 }, tag(to(-half), names[1], 1));
       } else {
         const under = off.x ? 14 : 4, side = off.x ? 1 : Math.sign(u.x) || 1, a = off.x ? to(0) : to(half), z = off.x ? { x: a.x - PAIR.gap, y: a.y } : to(-half), first = { x: a.x, y: a.y + under }, second = { x: z.x, y: z.y + under };
-        const low = off.x ? 0 : 10; // clear of the rod
-        pin(rod, { ...first, dx: 0, dy: 1 }, tag({ x: first.x, y: first.y + low }, names[0], side));
-        pin(element, { ...second, dx: 0, dy: 1 }, tag({ x: second.x, y: second.y + low }, names[1], -side));
+        // Beside something upright, both names are on the right, and above the soil, where the radials aren't in the way. Below a rod, they are clear of it.
+        pin(rod, { ...first, dx: 0, dy: 1 }, off.x ? { text: `${names[1]}, ${names[0]}`, x: first.x + 14, y: Math.abs(first.y - ground) < 24 ? ground - 6 : first.y + 5, anchor: "start" } : tag({ x: first.x, y: first.y + 10 }, names[0], side));
+        pin(element, { ...second, dx: 0, dy: 1 }, off.x ? undefined : tag({ x: second.x, y: second.y + 10 }, names[1], -side));
       }
       addPlug(b, "radio", [rod, element], off.x && tee && !slant ? { dx: 1, dy: 0 } : { dx: 0, dy: 1 }, "elec");
     }

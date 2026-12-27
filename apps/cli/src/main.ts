@@ -48,7 +48,7 @@ try {
         for (const p of a.points) console.log(`  ${p.f.toFixed(3)} MHz  ${p.z.re.toFixed(1).padStart(8)} ${p.z.im < 0 ? "-" : "+"} j${Math.abs(p.z.im).toFixed(1).padEnd(7)} SWR ${p.swr.toFixed(2)}`);
         const x = a.focus;
         if (x) {
-          console.log(`  At ${x.f} MHz: ${x.figures.gain.toFixed(2)} dBi at ${x.figures.elevation}° up, bearing ${x.figures.bearing}°, front-to-back ${x.figures.frontToBack.toFixed(1)} dB`);
+          console.log(`  At ${x.f} MHz: ${x.figures.gain.toFixed(2)} dBi at ${+x.figures.elevation.toFixed(1)}° up, bearing ${x.figures.bearing}°, front-to-back ${x.figures.frontToBack.toFixed(1)} dB`);
           const far = reach(x.figures), r = REACH[far];
           console.log(`  ${r.label}: ${x.figures[far].toFixed(2)} dBi, averaged from ${r.from}° to ${r.to}° up`);
           for (const l of x.losses) console.log(`    ${l.label.padEnd(28)} ${format(l.watts, "power")}`);

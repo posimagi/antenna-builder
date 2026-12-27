@@ -48,7 +48,7 @@ export function writeDeck(m: Mesh, points: DeckPoint[]): string {
     if (l) out.push(`LD 2 ${tagOf(i)} 0 0 0 ${l.toExponential(5)} 0`);
   });
   for (const p of points) {
-    const grid = gridFor(m.ground, p.pattern === "rough");
+    const grid = gridFor(m, p.f, p.pattern === "rough");
     out.push(`FR 0 1 0 0 ${n(p.f)}`);
     const g = groundCard(m.ground, p.table);
     if (g) out.push(g);

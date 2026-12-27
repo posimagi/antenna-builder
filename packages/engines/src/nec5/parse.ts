@@ -32,7 +32,7 @@ export function parseOutput(text: string, m: Mesh, points: DeckPoint[], stdout =
   const lines = text.split("\n"), ports = m.ports.length;
   const signs = m.ports.map((p) => sourceAt(m, p).sign);
   const out: FrequencyResult[] = points.map((p) => {
-    const grid = gridFor(m.ground, p.pattern === "rough");
+    const grid = gridFor(m, p.f, p.pattern === "rough");
     return {
       f: p.f, ports, y: new Float64Array(ports * ports * 2),
       ...(p.pattern ? { grid, rough: p.pattern === "rough", fields: new Float32Array(ports * grid.thetas * grid.phis * 4), currents: new Float32Array(ports * m.segments * 2) } : {}),

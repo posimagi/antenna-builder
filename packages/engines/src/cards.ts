@@ -1,6 +1,6 @@
 // What NEC-2 and NEC-5 have in common when their input is written.
 
-import type { Ground, MeshWire } from "@app/core";
+import type { Mesh, MeshWire } from "@app/core";
 import type { Grid } from "./types.ts";
 
 const MU0 = 4e-7 * Math.PI;
@@ -23,7 +23,16 @@ export function ohmsPerMeter(radius: number, conductivity: number, f: number) {
   return 1 / (Math.PI * conductivity * (skin < radius ? skin * (2 * radius - skin) : radius * radius));
 }
 
-export function gridFor(ground: Ground, rough = false): Grid {
-  if (rough) return ground.kind === "free" ? { thetas: 37, phis: 37, dTheta: 5, dPhi: 10 } : { thetas: 31, phis: 37, dTheta: 3, dPhi: 10 };
-  return ground.kind === "free" ? { thetas: 61, phis: 73, dTheta: 3, dPhi: 5 } : { thetas: 46, phis: 73, dTheta: 2, dPhi: 5 };
+/**
+ * Directions of the pattern. An antenna that is many wavelengths up has many narrow lobes, above one another. Steps of 2° would then miss the lobes, or hit
+ * only the gaps between them, and gain, best angle, and radiated power would all be wrong. So the steps get finer with the height in wavelengths, where the
+ * reflection in the soil counts as well. Around the compass, 5° is enough up to a length of 8 wavelengths. See research/scripts/pattern_steps.ts.
+ */
+export function gridFor(m: Mesh, f: number, rough = false): Grid {
+  const free = m.ground.kind === "free", lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], wave = 299.792458 / f;
+  for (const w of m.wires) for (const q of [w.a, w.b]) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], q[i]); hi[i] = Math.max(hi[i], q[i]); }
+  const long = Math.hypot(hi[0] - lo[0], hi[1] - lo[1]) / wave, tall = (free ? hi[2] - lo[2] : 2 * hi[2]) / wave, most = free ? 3 : 2;
+  const up = [most, 1, 0.5].find((x) => x * tall <= 8) ?? 0.25, round = [5, 3].find((x) => x * long <= 40) ?? 2;
+  const dTheta = !rough ? up : up < most ? up * 2 : free ? 5 : 3, dPhi = !rough ? round : round < 5 ? round * 2 : 10;
+  return { thetas: (free ? 180 : 90) / dTheta + 1, phis: 360 / dPhi + 1, dTheta, dPhi };
 }

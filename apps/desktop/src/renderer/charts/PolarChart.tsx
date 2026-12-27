@@ -29,7 +29,7 @@ export function PolarChart({ title, rays, pinned, outer, up }: { title: string; 
   const now = hover === null ? null : near(rays, hover), then = hover !== null && pinned ? near(pinned, hover) : null;
   const marks: [number, string][] = up ? [[0, "0°"], [30, "30°"], [60, "60°"], [90, "90°"], [120, "60°"], [150, "30°"], [180, "0°"]] : [[0, "N"], [90, "E"], [180, "S"], [270, "W"]];
   return (
-    <figure className="polar">
+    <figure className={`polar ${Math.abs(rays[1].angle - rays[0].angle) < 1 ? "fine" : ""}`}>
       <figcaption>{title}</figcaption>
       <svg ref={svg} viewBox={`0 0 ${S} ${height}`} role="img" aria-label={title} onPointerMove={move} onPointerLeave={() => setHover(null)}>
         {RINGS.map((d) => { const k = R0 * logRadius(outer + d, outer); return up && !full ? <path key={d} className="grid" d={`M${C - k} ${cy}A${k} ${k} 0 0 1 ${C + k} ${cy}`} /> : <circle key={d} className="grid" cx={C} cy={cy} r={k} />; })}

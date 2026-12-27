@@ -21,7 +21,7 @@ export function explainNec2(text: string, said = ""): EngineError {
 export function parseNec2(text: string, m: Mesh, p: Plan, points: Nec2Point[], said = ""): FrequencyResult[] {
   const lines = text.split("\n"), ports = p.sources.length, fail = () => explainNec2(text, said);
   const out = points.map(({ f, pattern }): FrequencyResult => {
-    const grid = gridFor(m.ground, pattern === "rough");
+    const grid = gridFor(m, f, pattern === "rough");
     return { f, ports, y: new Float64Array(ports * ports * 2), ...(pattern ? { grid, rough: pattern === "rough", fields: new Float32Array(ports * grid.thetas * grid.phis * 4), currents: new Float32Array(ports * m.segments * 2) } : {}) };
   });
   let i = 0;

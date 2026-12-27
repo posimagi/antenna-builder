@@ -75,7 +75,7 @@ function PatternSurface({ focus, size, color }: { focus: Focus; size: number; co
   return (
     <group>
       <mesh geometry={geometry} raycast={() => null}><meshLambertMaterial color={color} transparent opacity={0.34} side={THREE.DoubleSide} depthWrite={false} /></mesh>
-      <mesh geometry={geometry} raycast={() => null}><meshBasicMaterial color={color} wireframe transparent opacity={0.13} depthWrite={false} /></mesh>
+      <mesh geometry={geometry} raycast={() => null}><meshBasicMaterial color={color} wireframe transparent opacity={0.13 * Math.min(1, focus.pattern.grid.dTheta / 2) ** 1.5} depthWrite={false} /></mesh>
     </group>
   );
 }
@@ -163,6 +163,7 @@ export function View3d({ hidden }: { hidden: boolean }) {
     const pts = [...pieces.flatMap((p) => [p.a, p.b]), ...posts.flatMap((s) => [s.a, s.b])];
     if (!pts.length) return { center: [0, 0, 2] as Vec3, radius: 6, outline: [[-6, -6, 0], [6, -6, 0], [-6, 6, 0], [6, 6, 0], [0, 0, 6]] as Vec3[] };
     const lo = [0, 1, 2].map((i) => Math.min(...pts.map((p) => p[i]))), hi = [0, 1, 2].map((i) => Math.max(...pts.map((p) => p[i])));
+    if (!free) lo[2] = Math.min(lo[2], 0); // the ground below belongs to it, even if nothing stands on it
     const mid = lo.map((l, i) => (l + hi[i]) / 2) as unknown as Vec3;
     const radius = Math.max(0.3, Math.hypot(...lo.map((l, i) => hi[i] - l)) / 2), size = radius * PATTERN;
     // The room that a pattern can take, whatever its shape turns out to be, so that the view stays put when the results come in or when it is hidden.

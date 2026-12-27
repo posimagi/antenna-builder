@@ -164,6 +164,7 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 .tip rect{fill:var(--panel);stroke:var(--line)}.tip{pointer-events:none}.ring{font-size:10px!important}
 /* Both charts get smaller together when there is less height, so that the table below them stays in sight: a caption, a circle, and a line of text. */
 .body.pattern{display:flex;flex-direction:column}.body.pattern>*{flex:none}.body.pattern>.polar-room{flex:0 1 calc(50cqi + 30px);min-height:180px;container-type:size}.big-results .body.pattern>.polar-room{flex-basis:450px}
+.polar.fine .series{stroke-width:1}
 .polars{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:end;width:min(100%,200cqh - 80px);margin:0 auto}.polar figcaption{font-size:12.5px;text-align:center;color:var(--muted)}.polar svg{display:block;width:100%}.readout{margin:0;font-size:12.5px;text-align:center;color:var(--muted)}.readout b{color:var(--ink)}
 table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
 caption{text-align:left;color:var(--muted);padding:6px 0 3px}

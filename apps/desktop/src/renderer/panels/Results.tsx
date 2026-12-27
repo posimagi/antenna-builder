@@ -10,6 +10,8 @@ import { showEngines } from "./Engines.tsx";
 import { compareWithDipole } from "../solver.ts";
 import { openDialog, setBand, setFocus, useApp } from "../store.ts";
 
+/** The steps of a pattern can be as fine as a quarter of a degree. */
+const angle = (n: number) => String(+n.toFixed(1));
 const db = (n: number) => `${n < -0.05 ? "−" : ""}${Math.abs(n).toFixed(1)}`;
 type Tab = "swr" | "pattern" | "power" | "bands";
 const Tile = ({ label, value, note, about, good }: { label: string; value: ReactNode; note?: string; about: string; good?: boolean }) => <div className="tile" title={about} role="group" tabIndex={0} aria-label={`${label}: ${typeof value === "string" ? value : ""}${note ? `, ${note}` : ""}`}><span>{label}</span><b className={good ? "good" : undefined}>{value}</b>{note && <small>{note}</small>}</div>;
@@ -42,7 +44,7 @@ function AllBands() {
       <tbody>{bands.map((id) => {
         const a = answers[id], sum = a && summarize(a.points), g = a?.focus?.figures;
         return <tr key={id} className={id === now ? "on" : ""}><td><button className="link" onClick={() => setBand(id)}>{bandOf(id).label}</button></td>
-          {sum && g ? <><td>{swrText(sum.best.swr)} at {sum.best.f.toFixed(2)}<small>{sum.usable ? `2 or less: ${sum.usable[0].toFixed(2)} to ${sum.usable[1].toFixed(2)}` : "never 2 or less"}</small></td><td>{db(g.gain)} dBi</td><td>{g.elevation}°<small title={ABOUT[reach(g)]}>{REACH[reach(g)].label} {db(g[reach(g)])}</small></td><td>{Math.round(g.radiated * 100)}%</td></>
+          {sum && g ? <><td>{swrText(sum.best.swr)} at {sum.best.f.toFixed(2)}<small>{sum.usable ? `2 or less: ${sum.usable[0].toFixed(2)} to ${sum.usable[1].toFixed(2)}` : "never 2 or less"}</small></td><td>{db(g.gain)} dBi</td><td>{angle(g.elevation)}°<small title={ABOUT[reach(g)]}>{REACH[reach(g)].label} {db(g[reach(g)])}</small></td><td>{Math.round(g.radiated * 100)}%</td></>
             : <td colSpan={4} className="muted">Calculating…</td>}</tr>;
       })}</tbody></table>
   );
@@ -55,8 +57,8 @@ export function Results({ tools }: { tools: ReactNode }) {
   const lost = s.engine !== undefined && !s.engine?.ok, any = s.settings.engines.length > 0;
   if (!answer || !focus) {
     const why = lost ? `Nothing can be calculated, because ${any ? "no engine is connected" : "there is no engine yet"}. ${s.engine?.problem ?? ""}` : s.failure ? s.failure.message
-      : s.project.blocks.length === 0 ? "Add an antenna and a radio to see results." : errors ? "Fix the problems at the bottom of the window to see results."
-        : s.engine === undefined ? "Connecting to the engine…" : s.engineIssues.some((i) => i.level === "error") ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is at the bottom of the window.` : "Calculating…";
+      : s.project.blocks.length === 0 ? "Add an antenna and a radio to see results." : errors ? "Fix the problems below the block diagram to see results."
+        : s.engine === undefined ? "Connecting to the engine…" : s.engineIssues.some((i) => i.level === "error") ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is below the block diagram.` : "Calculating…";
     return (
       <section className="results" aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
         <div className="empty"><p>{why}</p>
@@ -92,7 +94,7 @@ export function Results({ tools }: { tools: ReactNode }) {
       <div className="tiles">
         <Tile label="SWR" value={focus.swr < 100 ? swrText(focus.swr) : ">100"} good={+focus.swr.toFixed(2) < GOOD.swr} about={`At the radio, for ${format(answer.z0, "resistance")}.`} note={pin ? `${word} ${swrText(swrAt(pin.points, focus.f))}` : undefined} />
         <Tile label="Gain" value={`${db(f.gain)} dBi`} note={old ? `${word} ${db(old.figures.gain)}` : undefined} about={ABOUT.gain} />
-        <Tile label="Best angle" value={`${f.elevation}° up`} note={old ? `${word} ${old.figures.elevation}°` : all ? "all around" : `toward ${f.bearing}°`} about={ABOUT.angle} />
+        <Tile label="Best angle" value={`${angle(f.elevation)}° up`} note={old ? `${word} ${angle(old.figures.elevation)}°` : all ? "all around" : `toward ${f.bearing}°`} about={ABOUT.angle} />
         <Tile label={REACH[far].label} value={`${db(f[far])} dBi`} note={old ? `${word} ${db(old.figures[far])}` : undefined} about={ABOUT[far]} />
         <Tile label="Front-to-back" value={high || f.frontToBack < 0.05 ? "none" : `${f.frontToBack.toFixed(1)} dB`} note={old ? `${word} ${old.figures.frontToBack < 0.05 ? "none" : old.figures.frontToBack.toFixed(1)}` : undefined} about={ABOUT.back} />
         <Tile label="Radiated" value={`${Math.round(f.radiated * 100)}%`} note={old ? `${word} ${Math.round(old.figures.radiated * 100)}%` : undefined} good={Math.round(f.radiated * 100) > GOOD.radiated} about={ABOUT.radiated} />
@@ -108,7 +110,7 @@ export function Results({ tools }: { tools: ReactNode }) {
         {tab === "pattern" && <>
           <div className="polar-room"><div className="polars">
             <PolarChart up title={`From the side, toward ${f.bearing}°`} rays={elevationCut(focus.pattern, f.bearing)} pinned={old ? elevationCut(old.pattern, f.bearing) : undefined} outer={outer} />
-            <PolarChart title={`From above, at ${side}° up`} rays={azimuthCut(focus.pattern, side)} pinned={old ? azimuthCut(old.pattern, side) : undefined} outer={outer} />
+            <PolarChart title={`From above, at ${angle(side)}° up`} rays={azimuthCut(focus.pattern, side)} pinned={old ? azimuthCut(old.pattern, side) : undefined} outer={outer} />
           </div></div>
           <table className="angles" aria-label={`Gain toward ${f.bearing}°, by angle above the horizon`}>
             <thead><tr><th>Angle</th>{[5, 10, 20, 30, 60].map((a) => <th key={a}>{a}°</th>)}</tr></thead>

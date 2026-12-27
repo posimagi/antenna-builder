@@ -110,7 +110,14 @@ describe("NEC-2", () => {
     await quits.dispose();
   });
 
-  it("prints as many directions as the app expects", () => { for (const rough of [true, false]) { const g = gridFor({ kind: "free" } as never, rough); expect((g.thetas - 1) * g.dTheta).toBe(180); } });
+  it("gives a dipole the same gain and radiated power at every height, with finer steps where the lobes are narrow", async () => {
+    const at = async (waves: number) => { const p = { ...starter("dipole"), bands: ["70cm"] }, wave = 299.792458 / 435; p.blocks = p.blocks.map((b) => (b.type === "mast" ? { ...b, height: `${waves * wave} m` } : b.type === "element" ? { ...b, length: "32.8 cm", diameter: "2 mm" } : b)); return solve(p, "70cm"); };
+    const [low, high] = [await at(2), await at(14.5)];
+    expect([low.r.grid!.dTheta, high.r.grid!.dTheta]).toEqual([2, 0.25]);
+    expect(high.figures.radiated / low.figures.radiated).toBeCloseTo(1, 1); expect(Math.abs(high.figures.gain - low.figures.gain)).toBeLessThan(0.6);
+    expect(high.figures.elevation).toBeLessThan(4); expect(Math.abs(high.figures.dx)).toBeLessThan(4);
+  });
+  it("prints as many directions as the app expects", () => { for (const rough of [true, false]) { const g = gridFor({ ground: { kind: "free" }, wires: [] } as never, 14, rough); expect((g.thetas - 1) * g.dTheta).toBe(180); } });
 });
 
 describe("bands that are too much for an engine", () => {
