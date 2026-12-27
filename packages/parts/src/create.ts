@@ -7,7 +7,7 @@ import {
 import { bandOf, designMHz, groundOf, middleOf } from "./catalog.ts";
 
 export type PartId = "mast" | "anchor" | "boom" | "driven" | "parasitic" | "vertical" | "wire" | "radials" | "counterpoise"
-  | "coil" | "trap" | "resistor" | "gamma" | "hairpin" | "feedline" | "transformer" | "choke" | "remote-tuner" | "network" | "stub" | "radio" | "tuner";
+  | "coil" | "linear" | "trap" | "resistor" | "gamma" | "hairpin" | "feedline" | "transformer" | "choke" | "remote-tuner" | "network" | "stub" | "radio" | "tuner";
 
 export type PartGroup = "Supports" | "Antenna" | "On the antenna" | "Feedline" | "Shack";
 export interface Part { id: PartId; type: BlockType; label: string; group: PartGroup; about: string }
@@ -23,6 +23,7 @@ export const PARTS: Part[] = [
   { id: "radials", type: "radials", label: "Radials", group: "Antenna", about: "Buried, on the ground, or raised" },
   { id: "counterpoise", type: "counterpoise", label: "Counterpoise", group: "Antenna", about: "A short return wire" },
   { id: "coil", type: "load", label: "Coil", group: "On the antenna", about: "Makes a short wire act longer" },
+  { id: "linear", type: "load", label: "Linear loading", group: "On the antenna", about: "Wire folded back along the conductor" },
   { id: "trap", type: "load", label: "Trap", group: "On the antenna", about: "Cuts off the rest of the wire on one band" },
   { id: "resistor", type: "load", label: "Resistor", group: "On the antenna", about: "A termination" },
   { id: "gamma", type: "gamma", label: "Gamma match", group: "On the antenna", about: "A rod beside an element that isn't cut. Also omega and T, and shunt feed for a tower" },
@@ -135,7 +136,7 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const mount = target ?? (w && { on: w.id, at: "near" });
       return wired(put({ type: "counterpoise", length: L(0.05), heading: "180 deg", droop: "30 deg", diameter: thick("#14"), ...(mount ? { mount } : {}) }));
     }
-    case "coil": case "trap": case "resistor": {
+    case "coil": case "linear": case "trap": case "resistor": {
       const hosts = p.blocks.filter((b) => (b.type === "wire" || b.type === "element") && c.rails[b.id]), host = targetBlock ?? hosts.find((b) => isDriven(b, p)) ?? hosts[0];
       const length = host ? c.rails[host.id]?.length ?? 0 : 0, there = p.blocks.filter((b) => b.mount?.on === host?.id).map((b) => (c.along[b.id] ?? 0) / (length || 1));
       const free = [0.25, 0.75].find((k) => there.every((x) => Math.abs(x - k) > 0.02)) ?? largestGap([0.5, ...there], 1); // one on each side, and then between
@@ -143,6 +144,7 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const f = designMHz(p), l = 5e-6;
       return put({
         type: "load", kind: part, ...(mount ? { mount } : {}),
+        ...(part === "linear" ? { length: L(0.03), spacing: L(small ? 0.01 : 0.002), diameter: thick("#12") } : {}),
         ...(part === "trap" ? { inductance: "5 uH", capacitance: toInput(1 / ((2 * Math.PI * f * 1e6) ** 2 * l), "capacitance") } : {}),
       });
     }

@@ -3,7 +3,7 @@ import { areasOf, compile, emptyProject, format, parseProject, type Project, rem
 import { addPart, designMHz, groundOf, PARTS, STARTERS } from "@app/parts";
 import { along, curve, layout, PAIR, project as nearest, type Scene } from "./layout.ts";
 
-const scene = (p: Project, room = { w: 660, h: 660 }): Scene => layout(p, compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), { show: (v) => format(v, "length"), room });
+const scene = (p: Project, room = { w: 660, h: 660 }, readings?: Record<string, string[]>): Scene => layout(p, compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), { show: (v) => format(v, "length"), room, ...(readings ? { readings } : {}) });
 const everything = () => PARTS.reduce((p, part) => addPart(p, part.id).project, emptyProject());
 
 function sound(p: Project, s: Scene) {
@@ -222,6 +222,21 @@ ${parts.trim().split("\n").map((l) => `  ${l.trim()}`).join("\n")}
 connections:
 ${lines.map((l) => `  - ${l}`).join("\n")}
 `);
+  it("writes what a coil reads where no name of a terminal is", () => {
+    const p = parseProject(`
+format: 2
+bands: [40m]
+parts:
+  mast: {type: mast, on: ground, height: 15 m}
+  driven: {type: element, on: mast at top, length: 13 m, fed: center}
+  near: {type: coil, on: driven at 5 m}
+  far: {type: coil, on: driven at 1 m, name: Linear loading}
+  radio: {type: radio}
+connections: [radio.antenna.pin to driven.arm1, radio.antenna.shield to driven.arm2]
+`), boxes = scene(p, undefined, { near: ["0.7 kV, 2.6 W"], far: ["0.7 kV, 2.6 W"] }).boxes, of = (id: string) => boxes.find((b) => b.block === id)!;
+    expect(of("near").over).toBe(true); expect(of("far").over).toBe(false);
+    expect(of("far").w).toBeGreaterThan("Linear loading".length * 6.2);
+  });
   const fed = (part: string, by: string) => [`${part}.antenna.pin to ${by}.arm1`, `${part}.antenna.shield to ${by}.arm2`];
   const at = (s: Scene, id: string) => s.boxes.find((b) => b.block === id)!;
   const apart = (s: Scene) => { const all = s.boxes.filter((b) => !b.chip); for (const x of all) for (const y of all) if (x !== y) expect(x.x + x.w <= y.x || y.x + y.w <= x.x || x.y + x.h <= y.y || y.y + y.h <= x.y, `${x.block} and ${y.block}`).toBe(true); };

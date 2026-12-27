@@ -18,14 +18,14 @@ const UNITS: Partial<Record<PropSpec["kind"], string>> = {
 };
 function values(b: Block, s: PropSpec): string {
   if (s.key === "fed") return "`true`, or the place of the feedpoint";
-  if (s.key === "setBy") return `With \`to\`: ${list(wireSetBy({ ...b, to: { on: "mast" } }))}<br>Without: ${list(wireSetBy(b))}`;
+  if (s.key === "setBy" && b.type === "wire") return `With \`to\`: ${list(wireSetBy({ ...b, to: { on: "mast" } }))}<br>Without: ${list(wireSetBy(b))}`;
   if (s.key === "orientation") return list(s.choices!);
   if (s.key === "cable") return "a cable from the list below";
   return s.choices ? list(s.choices) : UNITS[s.kind]!;
 }
 function usual(s: PropSpec): string {
   if (s.key === "fed") return "not fed";
-  if (s.key === "setBy") return "the first one";
+  if (s.key === "setBy" && !s.default) return "the first one";
   if (s.key === "orientation") return "`upright` on the ground, otherwise `across`";
   return s.default === "" ? s.empty ?? "none" : `\`${forFiles(String(s.default))}\``;
 }
@@ -71,7 +71,7 @@ describe("the documentation of antenna files", () => {
   it("lists what the code knows", async () => { await expect(reference()).toMatchFileSnapshot("../../../docs/FILE-PARTS.md"); });
   it("has examples that work", () => {
     const text = ["FILE-FORMAT", "PLAN"].map((f) => readFileSync(new URL(`../../../docs/${f}.md`, import.meta.url), "utf8")).join("\n"), whole = [...text.matchAll(/```yaml\r?\n([\s\S]*?)```/g)].map((m) => m[1]).filter((x) => /^parts:/m.test(x));
-    expect(whole).toHaveLength(3);
+    expect(whole).toHaveLength(4);
     for (const x of whole) {
       const { project, notes } = settle(parseProject(x)), c = compile(project, { ground: groundOf(project), designMHz: designMHz(project) });
       expect(notes, x).toEqual([]);

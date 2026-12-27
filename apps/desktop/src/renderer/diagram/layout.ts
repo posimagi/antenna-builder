@@ -39,8 +39,8 @@ export interface Box {
   block: string; kind: "metal" | "elec"; x: number; y: number; w: number; h: number; title: string; sub: string; readings?: string[];
   /** The top of its area, which positions chosen by the user count from. */
   top: number;
-  /** Small, and on something else. */
-  chip?: boolean; loose?: boolean;
+  /** Small, and on something else. `over` puts what it reads above it. */
+  chip?: boolean; over?: boolean; loose?: boolean;
   /** Where its text starts, and how much room there is. */
   text?: { x: number; y: number; w: number };
   /** Where the SWR on each side is written. */
@@ -536,9 +536,10 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       const at = b.mount && spot(b.mount.on, c.along[b.id] ?? 0);
       const host = at && byId.get(b.mount!.on)!, h = host && bar.get(host.id);
       if (!at || !host || !h) continue;
+      const w = clamp(name(b).length * 6.4 + 10, 76, 104);
       // On a driven element of a beam it goes beside it, clear of the feedpoint.
-      if (h.on && byId.get(h.on)?.type === "boom" && isDriven(host, p)) { const side = at.y < h.at!.y ? -1 : 1; chip(b, at.x - 84, h.at!.y + side * Math.max(44, Math.abs(at.y - h.at!.y)) - 13); }
-      else chip(b, at.x - 38, at.y - 13);
+      if (h.on && byId.get(h.on)?.type === "boom" && isDriven(host, p)) { const side = at.y < h.at!.y ? -1 : 1; chip(b, at.x - 8 - w, h.at!.y + side * Math.max(44, Math.abs(at.y - h.at!.y)) - 13, w); }
+      else chip(b, at.x - w / 2, at.y - 13, w);
     } else if (b.type === "gamma") {
       const host = b.mount && bar.get(b.mount.on), at = b.mount && spot(b.mount.on, c.along[b.id] ?? 0);
       if (!host || !at) continue;
@@ -734,6 +735,11 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       return x > tag.x - off && x < tag.x + w + off && y > tag.y - 9 - off && y < tag.y + 3 + off;
     }));
     for (let i = 0; i < 4 && bars.some(hit); i++) tag.y += 11;
+  }
+  // What a coil reads goes above it where the name of a terminal is in the way.
+  for (const b of boxes) if (b.chip && b.readings?.[0]) {
+    const half = b.readings[0].length * 2.9, x = b.x + b.w / 2, y = b.y + b.h + 12;
+    b.over = pins.some(({ tag }) => { if (!tag) return false; const w = tag.text.length * 5.6, from = tag.anchor === "end" ? tag.x - w : tag.anchor === "middle" ? tag.x - w / 2 : tag.x; return Math.abs(tag.y - y) < 12 && from < x + half + 4 && from + w > x - half - 4; });
   }
   return { scene: { width: right, height, ground, zones, bars, boxes, pins, plugs, lines, fans, tray, fronts, heights, soil }, lean };
 }

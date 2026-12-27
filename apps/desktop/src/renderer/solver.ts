@@ -131,7 +131,7 @@ export const trim = (block: string, prop: string) => {
   const { project, band, focus, settings } = get();
   return ask<Trimmed | null>((id) => ({ t: "trim", id, project, block, prop, band, focus, units: settings.units }));
 };
-/** The values of a gamma match, hairpin, stub, or L network that give the lowest SWR. */
+/** The values of a matching part, a coil, or linear loading that give the lowest SWR. */
 export const match = (block: string) => {
   const { project, band, focus, settings } = get();
   return ask<Match | null>((id) => ({ t: "match", id, project, block, band, focus, units: settings.units }));

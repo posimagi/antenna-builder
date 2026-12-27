@@ -314,6 +314,50 @@ describe.skipIf(!path)("with NEC-5", () => {
     close(out[1], out[0].re, out[0].im, 0.05);
   });
 
+  const loaded = (loads: Partial<Block>[], more: Partial<Block> = {}, band = "40m") => project([
+    { id: "m", type: "mast", height: "15 m", mount: { on: "ground" } },
+    { id: "d", type: "element", length: "13 m", fed: true, orientation: "across", diameter: "2 mm", material: "copper", mount: { on: "m" }, ...more },
+    ...loads.map((l, i): Block => ({ id: `l${i}`, type: "load", mount: { on: "d", at: i ? "9.8 m" : "3.2 m" }, ...l })), radio], direct("d.arm1", "d.arm2"), "free-space", band);
+  const twice = (l: Partial<Block>) => [l, { ...l }];
+
+  it("agrees with NEC-2 about linear loading, where NEC-2 is good at it", async () => {
+    // NEC-2 with aligned segments and conductors of the same thickness, without losses: research/results/loading-2026-12-26.txt
+    for (const [length, spacing, re, im] of [["1.5 m", "5 cm", 22.3, -412.5], ["3 m", "10 cm", 21, -63.4], ["1.5 m", "20 cm", 22.7, -286.9]] as const) {
+      const s = await solve(loaded(twice({ kind: "linear", length, spacing, diameter: "2 mm" })), 7.15, false, "fine", NEC5_RULES);
+      close(s.z, re + 1.5, im, 8);
+    }
+  });
+
+  it("finds the coils, the turns, and the folded wires that a short dipole needs", async () => {
+    for (const l of [{ kind: "coil", inductance: "3 uH" }, { kind: "coil", setBy: "size", turns: "9", coilDiameter: "50 mm", coilLength: "80 mm", coilWire: "#14" }, { kind: "linear", length: "1 m", spacing: "10 cm", diameter: "2 mm" }]) {
+      const p = loaded(twice(l), { diameter: "25 mm" }), m = (await sim.match(p, "l0", "40m", 7.15, never))!;
+      expect(m.changes.map((c) => c.block)).toEqual(["l0", "l1"]); expect(m.changes[1].props).toEqual(m.changes[0].props); // both sides together
+      expect(Object.keys(m.changes[0].props)).toEqual([l.setBy ? "turns" : l.kind === "coil" ? "inductance" : "length"]);
+      expect(m.swr).toBeLessThan(1.8); expect(m.before).toBeGreaterThan(20);
+      const s = await solve(m.changes.reduce((q, c) => updateBlock(q, c.block, c.props), p), 7.15, false, "fine", NEC5_RULES);
+      expect(Math.abs(s.z.im), JSON.stringify(m.changes)).toBeLessThan(3); // resonant
+    }
+    const uneven = loaded([{ kind: "coil", inductance: "3 uH" }, { kind: "coil", inductance: "8 uH" }]);
+    expect((await sim.match(uneven, "l0", "40m", 7.15, never))!.changes.map((c) => c.block)).toEqual(["l0"]); // not a pair
+  });
+
+  it("makes a loaded reflector resonant, and a trap for a frequency", async () => {
+    const beam = loaded(twice({ kind: "coil", inductance: "3 uH" }), { fed: false, diameter: "25 mm" });
+    beam.blocks.push({ id: "e", type: "element", length: "20 m", fed: true, orientation: "across", diameter: "25 mm", mount: { on: "ground", offset: ["6 m", "0 m", "15 m"] } }); beam.wires = direct("e.arm1", "e.arm2");
+    const m = (await sim.match(beam, "l0", "40m", 7.15, never))!, l = parseFloat(m.changes[0].props.inductance);
+    expect(m.resonant).toBe(true); expect(m.changes).toHaveLength(2);
+    // Alone, the same dipole needs about the same coils.
+    expect(l).toBeGreaterThan(7.5); expect(l).toBeLessThan(10);
+    const trap = (await sim.match(loaded(twice({ kind: "trap", inductance: "5 uH", capacitance: "10 pF" })), "l0", "20m", 14.1, never))!;
+    expect(trap.changes[0].props.capacitance).toBe("25.5 pF"); expect(trap.changes).toHaveLength(2);
+  });
+
+  it("finds the ratio of a transformer", async () => {
+    const p = structuredClone(STARTERS.find((s) => s.id === "folded")!.project), balun = p.blocks.find((b) => b.type === "transformer")!.id, m = (await sim.match(updateBlock(p, balun, { ratio: "1:1" }), balun, "40m", 7.15, never))!;
+    expect(["4:1", "6:1"]).toContain(m.changes[0].props.ratio); expect(m.swr).toBeLessThan(2); expect(m.before).toBeGreaterThan(4);
+    expect((await sim.match(updateBlock(p, balun, m.changes[0].props), balun, "40m", 7.15, never))!.changes).toEqual([]);
+  });
+
   it("loads a short vertical at its base", async () => {
     const short = (more: Block[] = []) => project([
       { id: "v", type: "element", fed: true, feed: "base", orientation: "upright", length: "5 m", diameter: "25 mm", mount: { on: "ground" } },

@@ -280,7 +280,7 @@ export function Diagram() {
                 {b.readings?.map((r) => <tspan key={r} className="reading" x={t.x} dy={BOX.line}>{r}</tspan>)}</text>
             )}
             {marks.map((m) => <text key={m.side} className="reading side" data-side={m.side} x={m.x} y={m.y} textAnchor="middle" transform={m.turned ? `rotate(-90 ${m.x} ${m.y})` : undefined}><title>{m.about}</title>{m.text}</text>)}
-            {chip && b.readings?.[0] && <text className="reading" x={b.x + b.w / 2} y={b.y + b.h + 12} textAnchor="middle">{b.readings[0]}</text>}
+            {chip && b.readings?.[0] && <text className="reading" x={b.x + b.w / 2} y={b.over ? b.y - 6 : b.y + b.h + 12} textAnchor="middle">{b.readings[0]}</text>}
           </g>
         );
       })}

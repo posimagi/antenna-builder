@@ -1,12 +1,13 @@
 // From blocks to physics: evaluates formulas, walks the mounts, and produces conductors, terminal pairs, and a circuit.
 // Nothing here knows about any engine. Segment counts are decided later, in mesh.ts.
 
+import { coilInductance } from "./coil.ts";
 import { addCounterpoiseFix, addRadialsFix, bondFix, connectFix, feedFix, type Fix, includeShieldFix, radioFix, setPropFix, setPropsFix } from "./fixes.ts";
 import { evaluate, FormulaError, type Quantity } from "./formula.ts";
 import { INSULATION } from "./materials.ts";
 import { removeLine, turnAround } from "./edits.ts";
 import type { Block, Mount, Project } from "./project.ts";
-import { conducts, endIds, feedPlace, isBalanced, isBonded, isDriven, isLoop, isUpright, plugOf, propSpec, propText, setByOf, SPECS, type Terminal, terminalsOf, wireInputs } from "./specs.ts";
+import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isBonded, isDriven, isLoop, isUpright, plugOf, propSpec, propText, setByOf, SPECS, type Terminal, terminalsOf, wireInputs } from "./specs.ts";
 import { DIMS, format, type Kind, LIGHT, type UnitSystem } from "./units.ts";
 import { add, approach, clean, cross, dist, dot, fromBearing, lerp, norm, reach, rotate, scale, sub, toBearing, UP, type Vec3 } from "./vec.ts";
 import { Groups, outward, sharesReturn, sideOf, terminalsAt, TWO_SIDED } from "./wiring.ts";
@@ -191,6 +192,7 @@ class Compiler {
     for (const b of this.p.blocks) if (conducts(b) && this.rails[b.id]) this.cuts.set(b.id, this.cutsOn(b, this.rails[b.id]));
     this.makeJoints();
     for (const b of this.p.blocks) if (b.type === "gamma") this.rod(b);
+    for (const b of this.p.blocks) if (b.type === "load" && b.kind === "linear") this.folded(b);
     for (const b of this.p.blocks) {
       if (SPECS[b.type].family === "feed" || this.left.has(b.id)) continue;
       this.conductors(b);
@@ -248,6 +250,7 @@ class Compiler {
       return this.values[id];
     }
     if (this.busy.has(id)) throw new FormulaError("These formulas refer to each other in a circle.");
+    if (key === "inductance" && coilBySize(b)) return (this.values[id] = this.wound(b));
     this.busy.add(id);
     let v: number;
     try {
@@ -264,6 +267,16 @@ class Compiler {
       v = this.text(String(spec.default || 0), spec.kind as Kind); // so that the drawing survives
     } finally { this.busy.delete(id); }
     return (this.values[id] = v);
+  }
+
+  /** The inductance of a coil that is given by its size. */
+  private wound(b: Block): number {
+    const turns = this.val(b, "turns"), diameter = this.val(b, "coilDiameter"), wire = Math.min(this.val(b, "coilWire"), diameter / 2), length = this.val(b, "coilLength"), least = turns * wire;
+    if (length < least * 0.995) {
+      this.issue("warn", "tight-coil", `The turns of ${this.name(b.id)} don't fit side by side. They need ${this.show(least)}.`,
+        { block: b.id, prop: "coilLength", fixes: [setPropFix("Make the coil longer", b.id, "coilLength", { value: least * 1.05, kind: "length" }, this.o.units)] });
+    }
+    return Math.max(0, coilInductance({ turns, diameter, length, wire }));
   }
 
   /** A place along something: a name, a percentage, or a distance. */
@@ -713,6 +726,28 @@ class Compiler {
     this.ties.get(`${b.id}.mount`)!.joined = true;
   }
 
+  /**
+   * Linear loading: a wire from one side of a gap, along the conductor to where it folds, and back to the other side. The conductor and the two
+   * wires are equally far from each other, so that the wires can meet the gap without crossing.
+   */
+  private folded(b: Block) {
+    const on = this.byId.get(b.mount?.on ?? ""), r = on && this.rails[on.id], d = this.along[b.id];
+    if (!on || !r || d === undefined || this.left.has(b.id) || !this.cuts.get(on.id)) return;
+    const n = this.val(b, "length"), s = this.val(b, "spacing"), radius = this.val(b, "diameter") / 2;
+    // The middle of an element that isn't fed carries the most current, as a feedpoint does.
+    const fed = this.values[`${on.id}.feed`] ?? (on.type === "element" && !isUpright(on) ? r.length / 2 : fedEnd(on, this.p) === "end" ? r.length : 0);
+    const inward = d > fed + this.same ? -1 : 1, way = propText(b, "runs") === "out" ? -inward : inward, room = way < 0 ? d - (fed < d ? fed : 0) : (fed > d ? fed : r.length) - d;
+    if (n > room + this.same) {
+      this.left.add(b.id);
+      this.issue("error", "long-rod", `${this.name(b.id)} is longer than there is room for on ${this.name(on.id)}. From here, it can be up to ${this.show(Math.max(0, room))} long.`, { block: b.id, prop: "length" });
+      return;
+    }
+    const a = pointAt(r, d), away = pointAt(r, Math.max(0, Math.min(r.length, d + way * Math.min(n, 0.01)))), axis = scale(sub(away, a), 1 / dist(away, a)), out = this.offSide(b, on, r, d), flat = cross(axis, out);
+    const [u, v] = [0.5, -0.5].map((k) => add(scale(out, s * Math.sqrt(3) / 2), scale(flat, s * k))), far = pointAt(r, d + way * n);
+    const path = [a, add(a, u), add(far, u), add(far, v), add(a, v), a];
+    this.strand(b, path.slice(1).map((q, i) => ({ a: path[i], b: q, radius })), [`${b.id}.p`, `${b.id}.q`], "copper", "none");
+  }
+
   /** Which way a rod stands off from what it runs along. */
   private offSide(b: Block, on: Block, r: Rail, d: number): Vec3 {
     if (on.type === "mast" || (on.type === "element" && isUpright(on))) return fromBearing(this.val(b, "heading"));
@@ -1015,7 +1050,8 @@ class Compiler {
           break;
         case "load": {
           if (!b.mount?.on || !this.places[b.id]) { this.issue("warn", "unmounted", `${this.name(b.id)} isn't on a conductor, so it is left out.`, { block: b.id }); break; }
-          parts.push({ kind: "load", block: b.id, p: n(`${b.id}.p`), q: n(`${b.id}.q`), load: this.loadOf(b) });
+          if (b.kind === "linear") break; // conductors, not a circuit
+          parts.push({ kind: "load", block: b.id, p: n(`${b.id}.p`), q: n(`${b.id}.q`), load: this.loadOf(b), prop: { capacitor: "capacitance", resistor: "resistance" }[propText(b, "kind")] ?? "inductance" });
           break;
         }
         case "gamma": {
@@ -1247,11 +1283,11 @@ class Compiler {
       const near = approach(p.a, p.b, q.a, q.b);
       if (near.d > close) return;
       const add = (code: string, say: () => void) => { const key = `${p.block} ${q.block} ${code}`, old = found.get(key); if (!old || x < old.x || (x === old.x && y < old.y)) found.set(key, { x, y, say }); };
-      const [a, b] = [this.name(p.block), this.name(q.block)], rod = [p.block, q.block].map((id) => this.byId.get(id)!).find((r) => r.type === "gamma"), ends = this.sharedEnd(p, q);
+      const [a, b] = [this.name(p.block), this.name(q.block)], rod = [p.block, q.block].map((id) => this.byId.get(id)!).find((r) => r.type === "gamma" || r.type === "load"), ends = this.sharedEnd(p, q);
       if (ends) {
         if (ends.along) add("overlap", () => this.issue("error", "overlap", `${a} and ${b} lie on top of each other.`, { block: q.block }));
       } else if (near.d < p.radius + q.radius + 1e-4) {
-        add("touching", () => this.issue("error", "touching", `${a} and ${b} touch where they cross. ${rod ? "Put the rod on another side, or further away." : "Separate them, or tie one to the other there."}`, { block: rod?.id ?? q.block, ...(rod ? { prop: "side" } : {}) }));
+        add("touching", () => this.issue("error", "touching", `${a} and ${b} touch where they cross. ${rod ? "Put it on another side, or further away." : "Separate them, or tie one to the other there."}`, { block: rod?.id ?? q.block, ...(rod ? { prop: "side" } : {}) }));
       } else if (!rod && !this.isHeld(p.block, q.block)) add("crossing", () => this.issue("warn", "crossing", `${a} and ${b} pass ${this.show(near.d)} apart. They are treated as not connected.`, { block: q.block }));
     });
     for (const f of [...found.values()].sort((p, q) => p.x - q.x || p.y - q.y)) f.say();
@@ -1362,7 +1398,7 @@ export function blockNames(p: Project, along: Record<string, number> = {}, rails
       else if (boom && mates.length === 1) put(ahead(b, mates[0]) < 0 ? "Reflector" : "Director", b);
       else put("Parasitic element", b);
     } else if (b.type === "transformer") put(propText(b, "ratio") === "1:1" ? "Balun" : "Transformer", b);
-    else if (b.type === "load") put({ coil: "Coil", trap: "Trap", capacitor: "Capacitor", resistor: "Resistor" }[propText(b, "kind")] ?? "Load", b);
+    else if (b.type === "load") put({ coil: "Coil", linear: "Linear loading", trap: "Trap", capacitor: "Capacitor", resistor: "Resistor" }[propText(b, "kind")] ?? "Load", b);
     else if (b.type === "gamma") put({ omega: "Omega match", tee: "T match" }[propText(b, "kind")] ?? "Gamma match", b);
     else if (b.type === "stub") put({ hairpin: "Hairpin", coil: "Shunt coil", capacitor: "Shunt capacitor" }[propText(b, "kind")] ?? "Stub", b);
     else if (b.type === "feedline") put(isBalanced(b) ? "Ladder line" : "Coax", b);

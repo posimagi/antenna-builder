@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  bareUnit, type Block, blockNames, cableAt, canConnect, compile, conducts, connect, endIds, format, isDriven, isLoop, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
-  propText, setByOf, shownTerminals, SPECS, swapSides, type Terminal, terminalsOf, tiesOf, toInput, updateBlock, wireInputs, wireSetBy,
+  bareUnit, type Block, blockNames, cableAt, canConnect, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, format, isDriven, isLoop, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
+  propText, setByOf, shownTerminals, SPECS, swapSides, type Terminal, terminalsOf, tiesOf, toInput, turnsFor, updateBlock, wireInputs, wireSetBy,
 } from "@app/core";
 import { bandOf, CABLES, cableOf, designMHz, frequencyIn, groundOf, middleOf, sectionsOf } from "@app/parts";
 import { mhz } from "../charts/scale.ts";
@@ -107,6 +107,7 @@ function Prop({ b, s }: { b: Block; s: PropSpec }) {
   const values = useApp((st) => st.compiled.values), set = (v: unknown) => edit((p) => updateBlock(p, b.id, { [s.key]: v }));
   if (s.kind === "flag") return <Choice label={s.label} value={propText(b, s.key)} options={s.choices!} onPick={(v) => set(v === "true")} help={s.help} />;
   if (s.kind === "choice") {
+    if (s.key === "setBy" && b.type !== "wire") return <Choice label={s.label} value={propText(b, s.key)} options={s.choices!} onPick={(v) => edit((p) => rewind(p, b, v, values[`${b.id}.inductance`]))} help={s.help} />;
     if (s.key === "setBy") return <Choice label={s.label} value={setByOf(b)} options={wireSetBy(b)} onPick={(v) => edit((p) => freeze(p, b, v, values))} help={s.help} />;
     if (s.key === "cable") return <Choice label={s.label} value={propText(b, s.key)} options={CABLES.map((c) => [c.id, c.label])} onPick={(v) => edit((p) => updateBlock(p, b.id, { cable: v, ...(cableOf(v).coax || b.type !== "feedline" ? {} : { outside: "ignore" }) }))} />;
     if (s.key === "outside" && !cableOf(propText(b, "cable")).coax) return null;
@@ -120,6 +121,7 @@ function Prop({ b, s }: { b: Block; s: PropSpec }) {
     if (b.via?.length && s.key !== "length") return null; // it doesn't run straight, so the others say little
     return <Computed label={s.label} value={format(v ?? NaN, s.kind as Kind, units())} from="Computed from the other values" />;
   }
+  if (s.key === "inductance" && coilBySize(b)) return <Computed label={s.label} value={v === undefined ? "–" : format(v, "inductance")} from="Computed from the turns and the size, for one layer." />;
   const step = s.whole ? 1 : s.kind === "length" && v ? niceStep(v, units()) : s.kind === "angle" ? Math.PI / 180 : undefined;
   const place = s.kind === "place";
   return <Field label={s.label} kind={s.kind as Kind | "place" | "text"} value={propText(b, s.key) || (place && s.key === "feed" ? (b.type === "element" && b.orientation === "upright" ? "base" : "center") : "")} help={s.help} empty={s.empty} computed={v} step={step}
@@ -132,6 +134,13 @@ function freeze(p: Project, b: Block, setBy: string, values: Record<string, numb
   const kinds: Record<string, Kind> = { length: "length", spacing: "length", endHeight: "length", slope: "angle" };
   for (const k of wireInputs(next)) if (!wireInputs(b).includes(k) && Number.isFinite(values[`${b.id}.${k}`])) patch[k] = toInput(values[`${b.id}.${k}`], kinds[k], units());
   return updateBlock(p, b.id, patch);
+}
+
+/** The same coil, given by its inductance or by a size that someone could wind. */
+function rewind(p: Project, b: Block, setBy: string, l = 1e-6): Project {
+  if (setBy !== "size") return updateBlock(p, b.id, { setBy: undefined, inductance: toInput(+l.toPrecision(3), "inductance") });
+  const c = coilFor(l), show = (v: number) => (units() === "feet" ? toInput(v, "length", "feet") : `${+(v * 1000).toPrecision(3)} mm`), coilDiameter = show(c.diameter), coilLength = show(+c.length.toPrecision(2)), size = { diameter: evaluate(coilDiameter, "length"), length: evaluate(coilLength, "length"), wire: c.wire };
+  return updateBlock(p, b.id, { setBy, turns: String(+turnsFor(l, size).toPrecision(3)), coilDiameter, coilLength, coilWire: c.gauge });
 }
 
 /** What holds a part at one of its ends, or at a bend: `mount`, `from`, `to`, or `via0` and up. */
@@ -256,7 +265,7 @@ function Target({ f, word, onBad }: { f: number; word: string; onBad: (bad: bool
   </>;
 }
 
-interface Found { changes: { block: string; props: Record<string, string> }[]; swr: number; before: number }
+interface Found { changes: { block: string; props: Record<string, string> }[]; swr: number; before: number; resonant?: boolean }
 
 /** A button that looks for better values, and says what it changed. */
 function Finder({ word, button, already, find }: { word: string; button: (f: string) => string; already: string; find: () => Promise<Found | null> }) {
@@ -274,12 +283,13 @@ function Finder({ word, button, already, find }: { word: string; button: (f: str
       about.current = at;
       if (!r) { setState("Nothing nearby gives an answer."); return; }
       const news = r.changes.map((c) => ({ ...c, b: at.project.blocks.find((x) => x.id === c.block)! })).map((c) => ({ ...c, props: Object.entries(c.props).filter(([k, v]) => propText(c.b, k) !== v) })).filter((c) => c.props.length);
-      if (!news.length || r.swr >= r.before - 0.005) { setState(`${already}: SWR ${swrText(r.before)} at ${mhz(at.f)} MHz.`); return; }
+      if (!news.length || (!r.resonant && r.swr >= r.before - 0.005)) { setState(`${already}: SWR ${swrText(r.before)} at ${mhz(at.f)} MHz.`); return; }
       edit((p) => r.changes.reduce((q, c) => updateBlock(q, c.block, c.props), p));
       about.current = now();
-      const alone = news.length === 1 && news[0].props.length === 1;
-      const said = alone ? news[0].props[0][1] : news.map((c) => `${news.length > 1 ? `${names[c.block] ?? c.block}: ` : ""}${c.props.map(([k, v]) => { const s = propSpec(c.b, k)!; return `${s.label.toLowerCase()} ${s.choices?.find(([id]) => id === v)?.[1].toLowerCase() ?? v}`; }).join(", ")}`).join(". ");
-      setState(`Set to ${prettyUnits(said)}. SWR ${swrText(r.swr)} at ${mhz(at.f)} MHz, was ${swrText(r.before)}.${r.swr > 1.5 ? " It can't get closer than this." : ""}`);
+      const same = news.every((c) => JSON.stringify(c.props) === JSON.stringify(news[0].props)), alone = same && news[0].props.length === 1; // coils on both sides of an element
+      const said = alone ? `${news[0].props[0][1]}${news[0].props[0][0] === "turns" ? " turns" : ""}` : news.map((c) => `${news.length > 1 ? `${names[c.block] ?? c.block}: ` : ""}${c.props.map(([k, v]) => { const s = propSpec(c.b, k)!; return `${s.label.toLowerCase()} ${s.choices?.find(([id]) => id === v)?.[1].toLowerCase() ?? v}`; }).join(", ")}`).join(". ");
+      if (r.resonant) { setState(`${news.length > 1 ? "Both set" : "Set"} to ${prettyUnits(said)}. Resonant at ${mhz(at.f)} MHz.`); return; }
+      setState(`${alone && news.length > 1 ? "Both set" : "Set"} to ${prettyUnits(said)}. SWR ${swrText(r.swr)} at ${mhz(at.f)} MHz, was ${swrText(r.before)}.${r.swr > 1.5 ? " It can't get closer than this." : ""}`);
     } catch (e) { setState(e instanceof Error ? e.message : String(e)); }
   };
   return <div className="trim"><Target f={f} word={word} onBad={setBad} />
@@ -294,10 +304,19 @@ function Trim({ b }: { b: Block }) {
     find={async () => { const r = await trim(b.id, "length"); return r && { changes: [{ block: b.id, props: { length: r.value } }], swr: r.swr, before: r.before }; }} />;
 }
 
-/** Gamma matches, hairpins, stubs, and L networks have values that only a search can find. */
+/** Coils, capacitors, traps, and linear loading that make the antenna resonant. */
+function Tune({ b }: { b: Block }) {
+  const on = useApp((s) => s.project.blocks.some((x) => x.id === b.mount?.on)), kind = propText(b, "kind");
+  if (!on || kind === "resistor") return null;
+  const what = kind === "linear" ? "length" : kind !== "coil" ? "capacitance" : coilBySize(b) ? "turns" : "inductance";
+  return <Finder word="Tune" button={(f) => `Find ${what} for ${f} MHz`} already="Already at the lowest SWR" find={() => match(b.id)} />;
+}
+
+/** Matching parts have values that only a search can find. */
 function MatchIt({ b }: { b: Block }) {
   const project = useApp((s) => s.project);
-  if (!["gamma", "stub", "network"].includes(b.type) || !project.wires.some((w) => w.some((t) => t.startsWith(`${b.id}.`)))) return null;
+  if (b.type === "load") return <Tune b={b} />;
+  if (!["gamma", "stub", "network", "transformer"].includes(b.type) || !project.wires.some((w) => w.some((t) => t.startsWith(`${b.id}.`)))) return null;
   return <Finder word="Match" button={(f) => `Match it at ${f} MHz`} already="It is already as good as it gets" find={() => match(b.id)} />;
 }
 

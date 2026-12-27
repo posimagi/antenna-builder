@@ -136,6 +136,29 @@ connections:
 - Without `to`, the far end hangs free, and `set by` says which two values decide where it is: `length+slope`, `length+height`, or `spacing+height`.
 - With `to` and `set by: length`, the wire has exactly that length, and the support at its far end moves to fit. `set by: spacing` moves it to that distance.
 
+## Coils
+
+A coil has an inductance, or the size of a winding with one layer. Linear loading is a wire folded along the conductor and back:
+
+```yaml
+format: 2
+name: Short dipole for 40 m
+bands: [40m]
+
+parts:
+  mast: {type: mast, on: ground, height: 12 m}
+  dipole: {type: element, on: mast at top, length: 13 m, fed: center, diameter: 14 AWG}
+  left: {type: coil, on: dipole at 3.2 m, inductance: 10 uH}
+  right: {type: coil, on: dipole at 9.8 m, set by: size, turns: 18.5, coil diameter: 50 mm, coil length: 60 mm, coil wire: 14 AWG}
+  radio: {type: radio}
+
+connections:
+  - radio.antenna.pin to dipole.arm1
+  - radio.antenna.shield to dipole.arm2
+```
+
+For linear loading, the line would be `left: {type: linear loading, on: dipole at 3.2 m, length: 2 m, spacing: 10 cm}`.
+
 ## Connections
 
 Each line joins two terminals: `coax.antenna.pin to dipole.arm1`. A terminal is the name of the part, then the terminal, with a dot between.

@@ -119,8 +119,21 @@ const metalProps = (diameter: string): PropSpec[] => [
   { key: "metal", label: "Made of", kind: "flag", default: false, choices: [["false", "Wood or fiberglass"], ["true", "Metal"]], help: "Metal is calculated as part of the antenna. Wood and fiberglass are invisible to radio." },
   { ...wireSize(diameter, "Diameter"), when: (b) => b.metal === true },
 ];
+/** The coil in a part, given by its inductance or by its size. */
+const COIL = (inductance: string, min: number): PropSpec[] => [
+  { key: "setBy", label: "Coil defined by", kind: "choice", default: "inductance", choices: [["inductance", "Inductance"], ["size", "Turns and size"]], when: hasCoil },
+  { key: "inductance", label: "Inductance", kind: "inductance", default: inductance, min, when: hasCoil },
+  { key: "turns", label: "Turns", kind: "number", default: "10", min: 1, max: 10000, when: coilBySize },
+  { key: "coilDiameter", label: "Coil diameter", kind: "length", default: "50 mm", min: 1e-4, max: 5, when: coilBySize, help: "From the center of the wire on one side to that on the other." },
+  { key: "coilLength", label: "Coil length", kind: "length", default: "35 mm", min: 1e-4, max: 20, when: coilBySize, help: "From the first turn to the last." },
+  { key: "coilWire", label: "Coil wire", kind: "length", default: "#14", min: 1e-6, max: 0.1, when: coilBySize, help: "A wire gauge such as #14, or a diameter such as 2 mm." },
+  { key: "q", label: "Coil Q", kind: "number", default: "200", min: 1, max: 5000, when: hasCoil },
+];
 const FED = (b: Block, p: Project) => b.fed === true && !isMatched(b, p);
 export const kindOf = (b: Block) => String(b.kind ?? SPECS[b.type].props[0].default);
+export const hasCoil = (b: Block) => b.type === "network" || (b.type === "load" && ["coil", "trap"].includes(kindOf(b))) || (b.type === "stub" && kindOf(b) === "coil");
+/** Whether the inductance of a coil follows from its turns and its size. */
+export const coilBySize = (b: Block) => hasCoil(b) && b.setBy === "size";
 /** Ladder line and the like: two equal wires instead of a pin and a shield. */
 export const isBalanced = (b: Block) => /line/i.test(String(b.cable ?? ""));
 /** Rods that stand along something upright point away from it by compass, others go above or below. */
@@ -225,13 +238,18 @@ export const SPECS: Record<BlockType, BlockSpec> = {
   },
   load: {
     type: "load", label: "Coil or trap", family: "feed", mountsOn: ["element", "wire", "counterpoise"],
-    about: "A coil, capacitor, resistor, or trap in series with the conductor it sits on.",
+    about: "A coil, linear loading, a trap, a capacitor, or a resistor in series with the conductor it sits on.",
     props: [
-      { key: "kind", label: "Kind", kind: "choice", default: "coil", choices: [["coil", "Coil"], ["trap", "Trap"], ["capacitor", "Capacitor"], ["resistor", "Resistor"]], help: "A trap is a coil and a capacitor in parallel." },
-      { key: "inductance", label: "Inductance", kind: "inductance", default: "10 uH", min: 0, when: (b) => ["coil", "trap"].includes(String(b.kind ?? "coil")) },
-      { key: "q", label: "Coil Q", kind: "number", default: "200", min: 1, max: 5000, when: (b) => ["coil", "trap"].includes(String(b.kind ?? "coil")) },
+      { key: "kind", label: "Kind", kind: "choice", default: "coil", choices: [["coil", "Coil"], ["linear", "Linear loading"], ["trap", "Trap"], ["capacitor", "Capacitor"], ["resistor", "Resistor"]], help: "Linear loading is wire folded back along the conductor. A trap is a coil and a capacitor in parallel." },
+      ...COIL("10 uH", 0),
       { key: "capacitance", label: "Capacitance", kind: "capacitance", default: "50 pF", min: 1e-15, when: (b) => ["capacitor", "trap"].includes(String(b.kind)) },
       { key: "resistance", label: "Resistance", kind: "resistance", default: "450 ohm", min: 0, when: (b) => b.kind === "resistor" },
+      { key: "length", label: "Folded length", kind: "length", default: "0.05 * wavelength", min: 1e-4, max: 500, when: (b) => b.kind === "linear", help: "From the gap in the conductor to the fold. The wire goes there and back." },
+      { key: "runs", label: "Folded toward", kind: "choice", default: "in", choices: [["in", "The feedpoint"], ["out", "The tip"]], when: (b) => b.kind === "linear" },
+      { key: "spacing", label: "Spacing", kind: "length", default: "0.003 * wavelength", min: 1e-4, max: 20, when: (b) => b.kind === "linear", help: "Between the centers of the conductor and of both wires, which are equally far apart." },
+      { ...wireSize("#12"), when: (b) => b.kind === "linear" },
+      { key: "side", label: "Runs", kind: "choice", default: "above", when: (b, p) => b.kind === "linear" && !besideUpright(b, p), choices: [["above", "Above it"], ["below", "Below it"], ["front", "In front of it"], ["behind", "Behind it"]] },
+      { key: "heading", label: "Stands off toward", kind: "angle", default: "0 deg", when: (b, p) => b.kind === "linear" && besideUpright(b, p), help: "Compass bearing: 0° is north, 90° is east." },
     ],
     terminals: () => [],
   },
@@ -259,8 +277,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
       { key: "spacing", label: "Spacing", kind: "length", default: "50 mm", min: 1e-4, max: 5, when: (b) => kindOf(b) === "hairpin", help: "Between the centers of its two sides." },
       { ...wireSize("6 mm", "Diameter"), when: (b) => kindOf(b) === "hairpin" },
       { key: "cable", label: "Type", kind: "choice", default: "RG-213", when: (b) => ["shorted", "open"].includes(kindOf(b)) },
-      { key: "inductance", label: "Inductance", kind: "inductance", default: "1 uH", min: 1e-12, when: (b) => kindOf(b) === "coil" },
-      { key: "q", label: "Coil Q", kind: "number", default: "200", min: 1, max: 5000, when: (b) => kindOf(b) === "coil" },
+      ...COIL("1 uH", 1e-12),
       { key: "capacitance", label: "Capacitance", kind: "capacitance", default: "100 pF", min: 1e-15, when: (b) => kindOf(b) === "capacitor" },
     ],
     terminals: () => plug("across", "Across", ["side1", "side2"], ["side 1", "side 2"]),
@@ -271,8 +288,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     props: [
       { key: "kind", label: "Kind", kind: "choice", default: "lowpass", choices: [["lowpass", "Low-pass"], ["highpass", "High-pass"]], help: "Low-pass has the coil in series and the capacitor across. High-pass has the capacitor in series and the coil across." },
       { key: "across", label: "Part across is on", kind: "choice", default: "antenna", choices: [["antenna", "Antenna side"], ["line", "Radio side"]], help: "On the antenna side for a high impedance, and on the radio side for a low one." },
-      { key: "inductance", label: "Inductance", kind: "inductance", default: "1 uH", min: 1e-12 },
-      { key: "q", label: "Coil Q", kind: "number", default: "200", min: 1, max: 5000 },
+      ...COIL("1 uH", 1e-12),
       { key: "capacitance", label: "Capacitance", kind: "capacitance", default: "100 pF", min: 1e-15 },
     ],
     terminals: () => [...plug("antenna", "Antenna side", STUDS), ...plug("radio", "Radio side", COAX_PLUG)],

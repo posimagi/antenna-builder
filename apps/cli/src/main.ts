@@ -1,6 +1,6 @@
 // Runs an antenna file or a starter without the interface:  npm run cli -- antenna.yaml [--band 20m] [--json] [--deck] [--yaml]
 // --engine takes the path of a NEC-5 program, or nec2. Without it, NEC-5 is used where it is found, and NEC-2 otherwise.
-// --match <part> finds the values of a gamma match, hairpin, stub, or L network for the lowest SWR, and shows what to change.
+// --match <part> finds the values of a matching part, coil, capacitor, trap, or linear loading for the lowest SWR, and shows what to change.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -32,7 +32,7 @@ try {
   if (focus !== undefined && !(focus >= bandOf(band).from && focus <= bandOf(band).to)) fail(`--focus takes a frequency in MHz. The ${bandOf(band).label} band goes from ${bandOf(band).from} to ${bandOf(band).to}.`);
   if (o.match) {
     const t = performance.now(), m = await sim.match(project, o.match, band, focus, new AbortController().signal);
-    if (!m) fail(`“${o.match}” can't be matched. Name a gamma match, hairpin, stub, or L network that is connected.`);
+    if (!m) fail(`“${o.match}” can't be matched. Name a gamma match, hairpin, stub, L network, transformer, coil, capacitor, trap, or linear loading that is connected.`);
     else console.log(`SWR ${m.before.toFixed(2)} before, ${m.swr.toFixed(2)} after, ${((performance.now() - t) / 1000).toFixed(1)} s\n${m.changes.map((c) => `  ${c.block}: ${Object.entries(c.props).map(([k, v]) => `${k} ${v}`).join(", ")}`).join("\n")}`);
   } else if (o.deck) console.log(sim.deck(project, band, focus));
   else {

@@ -11,7 +11,7 @@ export const FILE_FORMAT = 2;
 /** What files call each part. Some names stand for a type together with its kind. */
 export const FILE_TYPES: [name: string, type: BlockType, kind?: string][] = [
   ["mast", "mast"], ["anchor point", "anchor"], ["boom", "boom"], ["element", "element"], ["wire", "wire"], ["radials", "radials"], ["counterpoise", "counterpoise"],
-  ["coil", "load", "coil"], ["trap", "load", "trap"], ["capacitor", "load", "capacitor"], ["resistor", "load", "resistor"],
+  ["coil", "load", "coil"], ["linear loading", "load", "linear"], ["trap", "load", "trap"], ["capacitor", "load", "capacitor"], ["resistor", "load", "resistor"],
   ["gamma match", "gamma", "gamma"], ["omega match", "gamma", "omega"], ["T match", "gamma", "tee"],
   ["hairpin", "stub", "hairpin"], ["shunt coil", "stub", "coil"], ["shunt capacitor", "stub", "capacitor"], ["shorted stub", "stub", "shorted"], ["open stub", "stub", "open"],
   ["L network", "network"], ["tuner", "tuner"], ["transformer", "transformer"], ["feedline", "feedline"], ["choke", "choke"], ["radio", "radio"],

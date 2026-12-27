@@ -79,6 +79,8 @@ export class Nec2Engine implements Engine {
       if (lying) say("warn", "lying", `${name(lying.block)} lie on the ground, and NEC-2 gets the impedance of such an antenna wrong. Raised by 10 cm, they come out right.`, lying.block);
     }
     if (m.segments > this.capabilities.maxSegments || out.some((i) => i.level === "error")) return out; // too many segments are reported where the band is known
+    const fold = c.strands.find((s) => s.ends[0] === `${s.block}.p` && s.ends[1] === `${s.block}.q`);
+    if (fold) say("warn", "fold", `NEC-2 isn't exact for linear loading. With ${name(fold.block)}, the SWR can be far off.`, fold.block);
     const worst = thickest(c);
     if (worst && worst.ratio >= 4) say("warn", "thick", `NEC-2 isn't exact where thin wire meets thick tubing, as at ${worst.a === worst.b ? name(worst.a) : `${name(worst.a)} and ${name(worst.b)}`}. The gain can be about 0.5 dB off. With a gamma match or a shunt-fed tower, SWR and gain can both be far off, so don't rely on them.`, worst.a);
     else if (worst && worst.ratio >= 1.2) say("info", "tapered", `NEC-2 isn't exact for tubing of several diameters, as in ${name(worst.a)}. Expect the real antenna to resonate a little elsewhere.`, worst.a);

@@ -139,18 +139,29 @@ Can be on: a wire, an element, a mast, an anchor point.
 
 Terminals: `near`
 
-## coil, trap, capacitor, resistor
+## coil, linear loading, trap, capacitor, resistor
 
-A coil, capacitor, resistor, or trap in series with the conductor it sits on.
+A coil, linear loading, a trap, a capacitor, or a resistor in series with the conductor it sits on.
 
 Can be on: an element, a wire, a counterpoise.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
+| `set by` | Coil defined by | `inductance`<br>`size`: turns and size | `inductance` |
 | `inductance` | Inductance | inductance | `10 uH` |
+| `turns` | Turns | number | `10` |
+| `coil diameter` | Coil diameter. From the center of the wire on one side to that on the other. | length | `50 mm` |
+| `coil length` | Coil length. From the first turn to the last. | length | `35 mm` |
+| `coil wire` | Coil wire. A wire gauge such as 14 AWG, or a diameter such as 2 mm. | length | `14 AWG` |
 | `q` | Coil Q | number | `200` |
 | `capacitance` | Capacitance | capacitance | `50 pF` |
 | `resistance` | Resistance | resistance | `450 ohm` |
+| `length` | Folded length. From the gap in the conductor to the fold. The wire goes there and back. | length | `0.05 * wavelength` |
+| `runs` | Folded toward | `in`: the feedpoint<br>`out`: the tip | `in` |
+| `spacing` | Spacing. Between the centers of the conductor and of both wires, which are equally far apart. | length | `0.003 * wavelength` |
+| `diameter` | Wire size. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `12 AWG` |
+| `side` | Runs | `above`: above it<br>`below`: below it<br>`front`: in front of it<br>`behind`: behind it | `above` |
+| `heading` | Stands off toward. Compass bearing: 0° is north, 90° is east. | angle | `0 deg` |
 
 No terminals.
 
@@ -186,7 +197,12 @@ A hairpin, coil, capacitor, or short piece of cable across a feedpoint. It is ca
 | `spacing` | Spacing. Between the centers of its two sides. | length | `50 mm` |
 | `diameter` | Diameter. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `6 mm` |
 | `cable` | Type | a cable from the list below | `RG-213` |
+| `set by` | Coil defined by | `inductance`<br>`size`: turns and size | `inductance` |
 | `inductance` | Inductance | inductance | `1 uH` |
+| `turns` | Turns | number | `10` |
+| `coil diameter` | Coil diameter. From the center of the wire on one side to that on the other. | length | `50 mm` |
+| `coil length` | Coil length. From the first turn to the last. | length | `35 mm` |
+| `coil wire` | Coil wire. A wire gauge such as 14 AWG, or a diameter such as 2 mm. | length | `14 AWG` |
 | `q` | Coil Q | number | `200` |
 | `capacitance` | Capacitance | capacitance | `100 pF` |
 
@@ -200,7 +216,12 @@ A coil and a capacitor that match an antenna at one frequency.
 |---|---|---|---|
 | `kind` | Kind. Low-pass has the coil in series and the capacitor across. High-pass has the capacitor in series and the coil across. | `lowpass`: low-pass<br>`highpass`: high-pass | `lowpass` |
 | `across` | Part across is on. On the antenna side for a high impedance, and on the radio side for a low one. | `antenna`: antenna side<br>`line`: radio side | `antenna` |
+| `set by` | Coil defined by | `inductance`<br>`size`: turns and size | `inductance` |
 | `inductance` | Inductance | inductance | `1 uH` |
+| `turns` | Turns | number | `10` |
+| `coil diameter` | Coil diameter. From the center of the wire on one side to that on the other. | length | `50 mm` |
+| `coil length` | Coil length. From the first turn to the last. | length | `35 mm` |
+| `coil wire` | Coil wire. A wire gauge such as 14 AWG, or a diameter such as 2 mm. | length | `14 AWG` |
 | `q` | Coil Q | number | `200` |
 | `capacitance` | Capacitance | capacitance | `100 pF` |
 

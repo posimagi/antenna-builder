@@ -774,6 +774,42 @@ test("a gamma match is found by itself, and tuners do their work", async ({ page
   await shot(page, "tuner");
 });
 
+test("coils and linear loading are found for a short dipole", async ({ page }) => {
+  const side = page.locator(".inspector"), said = page.locator(".trim [role=status]");
+  await open(page, "Dipole");
+  await settled(page);
+  await page.locator("svg.diagram").getByText("Dipole", { exact: true }).click();
+  await side.getByLabel("Length", { exact: true }).fill("7 m"); await side.getByLabel("Length", { exact: true }).press("Enter");
+  await page.locator(".palette").getByText("Coil", { exact: true }).click();
+  await side.getByRole("button", { name: "Duplicate" }).click(); // lands on the other side
+  await settled(page);
+  expect(await number(page, "SWR")).toBeGreaterThan(2);
+  await side.getByRole("button", { name: /^Find inductance for/ }).click();
+  await expect(said).toContainText(/Both set to [\d.]+ µH\. SWR 1\.\d+ at/, { timeout: 30_000 });
+  const henry = await side.getByLabel("Inductance").inputValue();
+  // The same coil by its size, and back.
+  await side.getByLabel("Coil defined by").selectOption({ label: "Turns and size" });
+  await expect(side.getByLabel("Coil diameter")).toHaveValue(/^[\d.]+ mm$/);
+  const wound = await side.locator(".field", { hasText: /^Inductance/ }).textContent();
+  expect(Math.abs(parseFloat(wound!.replace("Inductance", "")) / parseFloat(henry) - 1)).toBeLessThan(0.02);
+  const turns = parseFloat(await side.getByLabel("Turns").inputValue());
+  await side.getByLabel("Turns").fill(String(turns * 2)); await side.getByLabel("Turns").press("Enter");
+  await settled(page);
+  await side.getByRole("button", { name: /^Find turns for/ }).click();
+  await expect(said).toContainText(/Set to [\d.]+ turns/, { timeout: 30_000 });
+  expect(Math.abs(parseFloat(await side.getByLabel("Turns").inputValue()) / turns - 1)).toBeLessThan(0.05);
+  await shot(page, "coils");
+  await side.getByLabel("Coil defined by").selectOption({ label: "Inductance" });
+  expect(Math.abs(parseFloat(await side.getByLabel("Inductance").inputValue()) / parseFloat(henry) - 1)).toBeLessThan(0.05);
+  // Folded wire in place of the coil.
+  await side.getByLabel("Kind").selectOption({ label: "Linear loading" });
+  await expect(page.locator(".checks")).not.toContainText("Problem");
+  await side.getByRole("button", { name: /^Find length for/ }).click();
+  await expect(said).toContainText(/Set to [\d.]+ m/, { timeout: 30_000 });
+  await expect(page.locator(".box.chip text").filter({ hasText: "Linear loading" })).toHaveCount(1); // in full
+  await shot(page, "linear-loading");
+});
+
 test("wires bend, close into loops, and connect to what they meet", async ({ page }) => {
   const side = page.locator(".inspector"), checks = page.locator(".checks");
   await open(page, "Delta loop");
