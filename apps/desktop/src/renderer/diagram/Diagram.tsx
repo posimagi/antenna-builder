@@ -4,10 +4,22 @@ import { areasOf, cableAt, canConnect, connect, endIds, format, isPost, isWired,
 import { addPart, type Between, duplicatePart, mountOn, type PartId, partOf, removePart } from "@app/parts";
 import { someWatts } from "../charts/scale.ts";
 import { beginGesture, edit, endGesture, mostZoom, select, selectLine, units, useApp } from "../store.ts";
-import { BOX, brief, curve, type End, layout, PAIR, type Pin, type Plug, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
+import { type Bar, BOX, brief, curve, type End, layout, PAIR, type Pin, type Plug, pointOf, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
+
+/** While something is being dragged, Esc puts it back, and other keys do nothing. */
+export function useEsc(dragging: boolean, cancel: () => void) {
+  const last = useRef(cancel);
+  last.current = cancel;
+  useEffect(() => {
+    if (!dragging) return;
+    const on = (e: KeyboardEvent) => { if (e.altKey) return; e.preventDefault(); e.stopPropagation(); if (e.key === "Escape") last.current(); };
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, [dragging]);
+}
 
 type Drag =
-  | { t: "slide"; id: string; on: string; grab: number; from: Pt; moved: boolean }
+  | { t: "slide"; id: string; on: string; grab: Pt; from: Pt; moved: boolean }
   | { t: "box"; id: string; grab: Pt; from: Pt; moved: boolean; loose: boolean; top: number }
   | { t: "link"; from: End & { ref: string }; to: Pt }
   | { t: "pan"; /** On screen. */ from: Pt; /** What was in the middle. */ mid: Pt; moved: boolean };
@@ -90,11 +102,13 @@ export function Diagram() {
   /** The middle of what is seen, never so far out that there is an empty edge. */
   const middle = (x: number, y: number): Pt => ({ x: seen.w >= scene.width ? scene.width / 2 : clamp(x * scene.width, seen.w / 2, scene.width - seen.w / 2), y: seen.h >= scene.height ? scene.height / 2 : clamp(y * scene.height, seen.h / 2, scene.height - seen.h / 2) });
   const mid = middle(view.x, view.y), goTo = (q: Pt, zoom = view.zoom) => useApp.setState({ view: { zoom, x: q.x / scene.width, y: q.y / scene.height } });
+  /** The part of the drawing on screen. It stays the same while a box is dragged. If the scale changed with each move, the box would run away from the mouse. */
+  const box = view.zoom > 1 ? `${mid.x - seen.w / 2} ${mid.y - seen.h / 2} ${seen.w} ${seen.h}` : `0 0 ${scene.width} ${scene.height}`, frame = useRef(box);
   const wheel = useRef<(e: WheelEvent) => void>(() => {});
   wheel.current = (e) => {
     if (!e.ctrlKey && !e.metaKey) return; // Ctrl, or ⌘ on a Mac. Pinching on a touchpad arrives as Ctrl with many small steps, and one notch of a wheel as a large one
     e.preventDefault();
-    if (drag.current?.t === "pan") return;
+    if (drag.current?.t === "pan" || drag.current?.t === "box") return;
     const p = at(e), zoom = clamp(view.zoom * Math.exp(clamp(-(e.deltaMode ? e.deltaY * 33 : e.deltaY) * 0.01, -0.22, 0.22)), 1, most), k = view.zoom / zoom;
     if (zoom !== view.zoom) goTo({ x: p.x + (mid.x - p.x) * k, y: p.y + (mid.y - p.y) * k }, zoom); // what is under the pointer stays there
   };
@@ -160,29 +174,32 @@ export function Diagram() {
   /** How a terminal or connector looks while a line is being drawn. A connector goes with its terminals. */
   const look = (ref: string) => { const all = terminalsAt(project, ref), mine = (r: string | null | undefined) => !!r && (r === ref || terminalsAt(project, r).includes(ref)); return !link ? "" : mine(target) ? "target" : !mine(from) && !all.some((r) => possible.has(r) || r === from) ? "dim" : ""; };
 
+  /** How far from its place on its support a part was taken. A dish or a slanted element reaches past the end of it, and still moves with the mouse. */
+  const grabbed = (host: Bar, id: string, p: Pt): Pt => { const q = pointOf(host, compiled.along[id] ?? 0); return { x: p.x - q.x, y: p.y - q.y }; };
   const start = (e: React.PointerEvent, d: Drag, id?: string) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     if (id) { select(id); (e.currentTarget as SVGElement).focus({ preventScroll: true }); }
     svg.current!.setPointerCapture(e.pointerId);
-    drag.current = d;
+    drag.current = d; frame.current = box;
     setLive(d);
   };
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) return;
+    if (!(e.buttons & 1)) { cancel(); return; } // the button was let go while another program had the mouse
     if (d.t === "pan") {
       const s = view.zoom * share, x = e.clientX - d.from.x, y = e.clientY - d.from.y;
       if (d.moved || Math.hypot(x, y) > 3) { d.moved = true; goTo({ x: d.mid.x - x / s, y: d.mid.y - y / s }); }
       return;
     }
-    const p = at(e);
+    const r = svg.current!.getBoundingClientRect(), p = at(d.t === "box" && !d.loose ? { clientX: clamp(e.clientX, r.left, r.right), clientY: clamp(e.clientY, r.top, r.bottom) } : e); // a box stays in sight
     if (d.t === "link") { drag.current = { ...d, to: p }; setLive(drag.current); return; }
     if (!d.moved && Math.hypot(p.x - d.from.x, p.y - d.from.y) < 4) return;
     if (!d.moved) { d.moved = true; if (d.t === "slide" || !d.loose) beginGesture(d.t === "slide"); }
     if (d.t === "slide") {
       const host = scene.bars.find((b) => b.block === d.on);
-      if (host) edit((q) => setAt(q, d.id, snap(nearest(host, p).metres + d.grab, host.length)));
+      if (host) edit((q) => setAt(q, d.id, snap(nearest(host, { x: p.x - d.grab.x, y: p.y - d.grab.y }).metres, host.length)));
     } else if (d.loose) {
       drag.current = { ...d, from: p };
       setLive(drag.current);
@@ -204,6 +221,12 @@ export function Diagram() {
     }
     if (d.moved) endGesture();
   };
+  useEsc(!!live, () => {
+    const d = drag.current;
+    drag.current = null;
+    setLive(null); setGlow(null);
+    if (d?.t === "pan") goTo(d.mid); else if (d?.t === "slide" || (d?.t === "box" && !d.loose)) endGesture(false);
+  });
   const cancel = () => { if (drag.current && drag.current.t !== "link" && drag.current.t !== "pan") endGesture(); drag.current = null; setLive(null); setGlow(null); };
 
   const nudge = (e: React.KeyboardEvent, id: string, on?: string) => {
@@ -225,7 +248,7 @@ export function Diagram() {
   const ghost = live?.t === "box" && live.loose && live.moved ? live : null;
   const on = (id: string) => selected === id;
   return (
-    <svg ref={svg} className={`diagram ${fresh ? "" : "stale"} ${view.zoom > 1 ? "zoomed" : ""}`} viewBox={view.zoom > 1 ? `${mid.x - seen.w / 2} ${mid.y - seen.h / 2} ${seen.w} ${seen.h}` : `0 0 ${scene.width} ${scene.height}`} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Block diagram"
+    <svg ref={svg} className={`diagram ${fresh ? "" : "stale"} ${view.zoom > 1 ? "zoomed" : ""}`} viewBox={live?.t === "box" && live.moved && !live.loose ? frame.current : box} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Block diagram"
       onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onFocus={(e) => { if (e.target.matches(":focus-visible")) reveal(e.target); }}
       onPointerDown={(e) => { if (e.button === 0) { if (view.zoom > 1) start(e, { t: "pan", from: { x: e.clientX, y: e.clientY }, mid, moved: false }); else select(null); } }}>
       {scene.zones.map((z, i) => (
@@ -250,7 +273,7 @@ export function Diagram() {
             onKeyDown={(e) => nudge(e, b.block, b.on)}
             onPointerDown={(e) => {
               const host = slides && scene.bars.find((q) => q.block === b.on), p = at(e);
-              if (host) start(e, { t: "slide", id: b.block, on: host.block, grab: (compiled.along[b.block] ?? 0) - nearest(host, p).metres, from: p, moved: false }, b.block);
+              if (host) start(e, { t: "slide", id: b.block, on: host.block, grab: grabbed(host, b.block, p), from: p, moved: false }, b.block);
               else { e.stopPropagation(); select(b.block); }
             }}>
             <path className="hit" d={d + limbs} strokeWidth={Math.max(28, b.width)} />
@@ -281,7 +304,7 @@ export function Diagram() {
             transform={ghost?.id === b.block ? `translate(${ghost.from.x - b.x - ghost.grab.x} ${ghost.from.y - b.y - ghost.grab.y})` : undefined}
             onPointerDown={(e) => {
               const p = at(e), host = onto && scene.bars.find((q) => q.block === onto);
-              if (host && canSlide(project, b.block)) start(e, { t: "slide", id: b.block, on: host.block, grab: (compiled.along[b.block] ?? 0) - nearest(host, p).metres, from: p, moved: false }, b.block);
+              if (host && canSlide(project, b.block)) start(e, { t: "slide", id: b.block, on: host.block, grab: grabbed(host, b.block, p), from: p, moved: false }, b.block);
               else if (chip) { e.stopPropagation(); select(b.block); }
               else start(e, { t: "box", id: b.block, grab: { x: p.x - b.x, y: p.y - b.y }, from: p, moved: false, loose: !!b.loose, top: b.top }, b.block);
             }}>

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ElectronApplication, Page } from "@playwright/test";
+import type { ElectronApplication, Locator, Page } from "@playwright/test";
 import { findNec5 } from "../../../packages/engines/src/index.ts";
 import { bandOf, BANDS, DESIGNS, PARTS } from "../../../packages/parts/src/index.ts";
 import { expect, launch, shot, test } from "./launch.ts";
@@ -1155,6 +1155,42 @@ test("the menus work with the mouse and the keyboard, and show their shortcuts",
   await pick(page, "File", "Exit"); await expect(page.locator("dialog")).toContainText("Save your changes?"); await page.locator("dialog").getByRole("button", { name: "Cancel" }).click();
   await expect(page.locator("dialog")).toHaveCount(0);
   await app.evaluate(() => { process.emit("message", "close", undefined); }); await expect(page.locator("dialog")).toContainText("Save your changes?"); // Ctrl+C in tools/start.mjs
+});
+
+test("a box that is dragged stays in the drawing, and Esc takes back a drag", async ({ page }) => {
+  await open(page, "Three-element Yagi"); await settled(page);
+  const drawing = page.locator("svg.diagram"), wide = async () => +(await drawing.getAttribute("viewBox"))!.split(" ")[2], pane = (await drawing.boundingBox())!, before = await wide(), radio = block(page, "radio").locator("rect").first();
+  const take = async (l: Locator) => { const b = (await l.boundingBox())!, q = { x: b.x + b.width - 30, y: b.y + b.height / 2 }; await page.mouse.move(q.x, q.y); await page.mouse.down(); return q; };
+  const from = await take(radio);
+  await page.mouse.move(pane.x + pane.width + 200, from.y, { steps: 10 }); for (let i = 0; i < 30; i++) await page.mouse.move(pane.x + pane.width + 200 + (i % 2), from.y);
+  expect(await wide(), "the scale stays the same meanwhile").toBe(before); await page.mouse.up();
+  expect(await wide()).toBeGreaterThan(before); expect(await wide()).toBeLessThan(before + 200);
+  await page.keyboard.press("Control+z"); await expect.poll(wide).toBe(before);
+
+  // Esc takes it back, also when the mouse goes on, and there is nothing to undo then. Other keys wait.
+  const place = () => radio.evaluate((r) => ["x", "y"].map((k) => r.getAttribute(k)).join()), boom = page.locator('.bar[data-block="boom"]'), reflector = page.locator('.bar[data-block="reflector"]'), undo = page.locator('.drop [data-label="Undo"]'), was = await place(), high = await boom.getAttribute("aria-label");
+  const a = await take(radio); await page.mouse.move(a.x - 90, a.y, { steps: 5 }); expect(await place()).not.toBe(was);
+  await page.keyboard.press("Escape"); expect(await place()).toBe(was); await page.mouse.move(a.x - 200, a.y, { steps: 5 }); await page.mouse.up(); expect(await place()).toBe(was);
+  const b = (await boom.locator(".edge").boundingBox())!, h = { x: b.x + b.width * 0.75, y: b.y + b.height / 2 };
+  await page.mouse.move(h.x, h.y); await page.mouse.down(); await page.mouse.move(h.x, h.y + 60, { steps: 5 }); await expect(boom).not.toHaveAttribute("aria-label", high!);
+  for (const k of ["Delete", "Control+z", "Control+d"]) await page.keyboard.press(k);
+  await expect(boom).not.toHaveAttribute("aria-label", high!); await expect(page.locator(".bar")).toHaveCount(5); await page.keyboard.press("Escape"); await expect(boom).toHaveAttribute("aria-label", high!); await page.mouse.up();
+  await page.locator(".menubar .top", { hasText: "Edit" }).click(); await expect(undo).toHaveAttribute("aria-disabled", "true"); await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
+  const part = (await page.getByRole("button", { name: "Tree", exact: true }).boundingBox())!, r = (await reflector.boundingBox())!;
+  await page.mouse.move(part.x + 20, part.y + 10); await page.mouse.down(); await page.mouse.move(r.x + 200, r.y + 100, { steps: 6 }); await expect(page.locator(".ghost")).toHaveCount(1);
+  await page.keyboard.press("Escape"); await expect(page.locator(".ghost")).toHaveCount(0); await page.mouse.up(); await expect(page.locator(".bar")).toHaveCount(5);
+
+  // The button was let go where the app couldn't notice. The next movement ends the drag, and the keys work again.
+  await take(radio); await page.mouse.move(a.x - 60, a.y, { steps: 3 });
+  await drawing.dispatchEvent("pointermove", { buttons: 0, clientX: a.x - 80, clientY: a.y, bubbles: true }); const now = await place(); expect(now).not.toBe(was);
+  await page.mouse.move(a.x - 160, a.y, { steps: 3 }); expect(await place()).toBe(now); await page.mouse.up(); await page.keyboard.press("Control+z"); await expect.poll(place).toBe(was);
+
+  // A dish reaches above its mast. Taken there, it moves with the mouse all the same.
+  await open(page, "Dish with feedhorn"); const dish = page.locator('.bar[data-block="dish"]'), d = (await dish.locator(".edge").first().boundingBox())!, mast = (await page.locator('.bar[data-block="mast"] .edge').first().boundingBox())!, at = async () => +(await dish.getAttribute("aria-valuenow"))!, top = await at();
+  const spot = await dish.locator(".hit").evaluate((path, y) => { const p = path as SVGPathElement, m = p.getScreenCTM()!; for (let i = 0; i <= 200; i++) { const q = p.getPointAtLength((p.getTotalLength() * i) / 200).matrixTransform(m); if (q.y < y) return { x: q.x, y: q.y }; } return null; }, mast.y - 20);
+  expect(spot, `the dish starts at ${d.y}, and the mast at ${mast.y}`).not.toBeNull();
+  await page.mouse.move(spot!.x, spot!.y); await page.mouse.down(); await page.mouse.move(spot!.x, spot!.y + mast.height / 4, { steps: 5 }); await page.mouse.up();
+  expect(Math.abs(await at() - top * 0.75)).toBeLessThan(top * 0.08);
 });
 
 test("the drawing arranges itself again when a connection is made or broken, and the antenna stays as it is", async ({ page }) => {

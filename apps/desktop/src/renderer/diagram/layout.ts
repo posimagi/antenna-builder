@@ -164,7 +164,7 @@ export const along = (pts: Pt[], t: number): Pt => {
 };
 
 /** The point of a bar at a distance along it. */
-const pointOf = (bar: Pick<Bar, "pts" | "length" | "steps">, metres: number): Pt => {
+export const pointOf = (bar: Pick<Bar, "pts" | "length" | "steps">, metres: number): Pt => {
   const d = clamp(metres, 0, bar.length);
   return bar.steps ? { x: bar.pts[0].x, y: lookUp(bar.steps, d) } : along(bar.pts, bar.length ? d / bar.length : 0);
 };

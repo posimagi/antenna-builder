@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { type Part, PARTS } from "@app/parts";
-import { dropZone, insertPart } from "../diagram/Diagram.tsx";
+import { dropZone, insertPart, useEsc } from "../diagram/Diagram.tsx";
 import { openDialog, showDrawing } from "../store.ts";
 
 /** Two columns of about the same height, so that the list fits above the settings without scrolling. */
@@ -8,6 +8,7 @@ const COLUMNS = [["Supports", "Antenna"], ["On the antenna", "Feedline", "Shack"
 
 export function Palette() {
   const [ghost, setGhost] = useState<{ part: Part; x: number; y: number } | null>(null), from = useRef<{ part: Part; x: number; y: number; moved: boolean } | null>(null), dragged = useRef(false);
+  useEsc(!!ghost, () => { from.current = null; setGhost(null); dropZone.find?.(-1, -1, "mast"); });
   const kind = (g: Part["group"]) => ({ Supports: "support", Antenna: "metal", "On the antenna": "elec", Feedline: "elec", Shack: "elec" })[g];
   return (
     <section className="palette" aria-label="Parts">
@@ -20,6 +21,7 @@ export function Palette() {
               onPointerMove={(e) => {
                 const f = from.current;
                 if (!f) return;
+                if (!(e.buttons & 1)) { from.current = null; setGhost(null); return; }
                 if (!f.moved && Math.hypot(e.clientX - f.x, e.clientY - f.y) < 5) return;
                 f.moved = dragged.current = true;
                 showDrawing();
