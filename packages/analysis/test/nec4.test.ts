@@ -1,7 +1,7 @@
 // Tests what can be tested of NEC-4 without having it. A stand-in takes its place: see nec4-standin.mjs. What this can't show is whether NEC-4 itself
 // understands what the app writes.
 
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,6 +110,19 @@ describe("NEC-4", () => {
     const own = await mkdtemp(join(dir, "own-")), other = new Nec4Engine({ path: process.execPath, first: [join(here, "nec4-standin.mjs")], tempDir: own });
     await other.detect(); await other.dispose();
     expect(await readdir(own)).toEqual([]);
+  });
+
+  it("takes another folder where files are held, or where a run was stopped", async () => {
+    const own = await mkdtemp(join(dir, "own-")), e = new Nec4Engine({ path: process.execPath, first: [join(here, "nec4-standin.mjs")], tempDir: own, parallel: 1 }), { m, f } = prepare(starter("dipole"));
+    open.push(e);
+    const run = (signal = never) => e.run({ mesh: m, frequencies: [f], patterns: [f] }, () => {}, signal), folders = async () => (await readdir(join(own, (await readdir(own))[0]))).sort();
+    await run(); expect(await folders()).toEqual(["0"]);
+    await run(); expect(await folders()).toEqual(["0"]); // the same one again
+    const held = join(own, (await readdir(own))[0], "0", "in.nec"); await rm(held); await mkdir(held); // now nothing can be written there
+    await run(); expect(await folders()).toContain("1");
+    const stop = new AbortController(), stopped = run(stop.signal); setTimeout(() => stop.abort(), 60);
+    await expect(stopped).rejects.toThrow("Cancelled");
+    await run(); expect(await folders()).toContain("2");
   });
 
   it("can't start a program that isn't there any more", async () => {

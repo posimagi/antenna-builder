@@ -34,6 +34,16 @@ const patience = (segments: number) => 120_000 + 780_000 * Math.min(1, segments 
 /** The engine keeps a square of complex numbers in memory. All of them together may take 40% of what the PC has. */
 const atOnce = (segments: number) => Math.max(1, Math.floor((0.4 * totalmem()) / (16 * segments ** 2)));
 
+/** Reads a file again that something else holds for a moment, such as a virus scanner. */
+async function insist<T>(read: () => Promise<T>): Promise<T> {
+  for (let wait = 20; ; wait *= 2) {
+    try { return await read(); } catch (e) {
+      if (wait > 400 || !["EBUSY", "EPERM", "EACCES", "UNKNOWN"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+      await new Promise((done) => setTimeout(done, wait));
+    }
+  }
+}
+
 export abstract class ProgramEngine implements Engine {
   abstract readonly id: string;
   abstract readonly rules: MeshRules;
@@ -109,7 +119,7 @@ export abstract class ProgramEngine implements Engine {
   async dispose() {
     this.closing.abort();
     await Promise.allSettled(this.active);
-    if (this.root) await rm(await this.root, { recursive: true, force: true }).catch(() => {});
+    if (this.root) await rm(await this.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
     this.root = null; this.free = [];
   }
 
@@ -151,21 +161,40 @@ export abstract class ProgramEngine implements Engine {
 
   private async launchNow(deck: string, around: Around, signal: AbortSignal, timeout: number) {
     await this.slot(signal);
-    let dir = "";
+    let dir = "", over = false;
     try {
-      dir = await this.folder();
-      const input = join(dir, "in.nec"), output = join(dir, "out.txt");
-      await Promise.all([rm(output, { force: true }), writeFile(input, deck, "latin1")]);
-      await around.before?.(dir);
+      dir = await this.prepare(deck, around);
       const stdout = await this.spawn(dir, signal, timeout);
       let text = "";
-      try { text = await readFile(output, "latin1"); } catch { throw this.failed(stdout); }
+      try { text = await insist(() => readFile(join(dir, "out.txt"), "latin1")); } catch { throw this.failed(stdout); }
       await around.after?.(dir);
+      over = true;
       return { text, stdout };
     } finally {
-      if (dir) this.free.push(dir);
+      if (dir) this.leave(dir, over);
       this.release();
     }
+  }
+
+  /** A folder with the input in it. If something still holds a file there, another folder takes its place. */
+  private async prepare(deck: string, around: Around): Promise<string> {
+    for (let left = 3; ; left--) {
+      const dir = await this.folder();
+      try {
+        await Promise.all([rm(join(dir, "out.txt"), { force: true }), writeFile(join(dir, "in.nec"), deck, "latin1")]);
+        await around.before?.(dir);
+        return dir;
+      } catch (e) {
+        this.leave(dir, false);
+        if (!left) throw new EngineError("The temporary files for the engine couldn't be written.", String(e));
+      }
+    }
+  }
+
+  /** Windows can hold the files of a program for a moment after it was stopped, so its folder isn't used again. */
+  private leave(dir: string, again: boolean) {
+    if (again) this.free.push(dir);
+    else void rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   }
 
   private spawn(cwd: string, signal: AbortSignal, timeout: number): Promise<string> {

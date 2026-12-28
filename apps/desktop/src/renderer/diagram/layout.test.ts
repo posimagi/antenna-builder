@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areasOf, canConnect, compile, connect, emptyProject, facing, followFeed, format, parseProject, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
+import { areasOf, canConnect, compile, connect, emptyProject, facing, followFeed, format, parseProject, type Project, removeBlock, removeLine, terminalsOf, updateBlock } from "@app/core";
 import { addPart, design, DESIGNS, designMHz, duplicatePart, groundOf, PARTS, removePart, STARTERS } from "@app/parts";
 import { along, curve, layout, PAIR, project as nearest, type Scene, sideways, trace } from "./layout.ts";
 
@@ -26,6 +26,8 @@ function sound(p: Project, s: Scene) {
   }
   expect(s.lines.reduce((n, l) => n + (l.look === "wire" ? 1 : 2), 0)).toBe(p.wires.length); // a cable stands for two lines
   expect(new Set(s.pins.map((q) => q.ref)).size).toBe(s.pins.length);
+  const net = (r: string) => [r, ...p.wires.flatMap(([m, n]) => (m === r ? [n] : n === r ? [m] : []))];
+  s.pins.forEach((a, i) => { for (const b of s.pins.slice(i + 1)) if (!net(a.ref).some((r) => net(b.ref).includes(r))) expect(Math.hypot(a.x - b.x, a.y - b.y), `${a.ref} on ${b.ref}`).toBeGreaterThan(6); }); // each can be seen and reached
   // Everything sits in its own area, so that only lines cross from one to another.
   const areas = areasOf(p), zone = (id: string) => s.zones.find((z) => z.id === areas.get(id))!;
   expect(s.zones.map((z) => z.id)).toEqual(["antenna", "feedline", "shack"]);
@@ -309,6 +311,47 @@ describe("block diagram", () => {
         for (const m of names) if (m !== n) expect(n.right < m.left || n.left > m.right || n.bottom < m.top || n.top > m.bottom, `${st.id}, ${w}: ${n.ref} on ${m.ref}`).toBe(true);
       }
     }
+  });
+  it("keeps both connectors of a box apart, wherever they lead", () => {
+    const line = (p: Project, ...ends: [string, string][]) => ends.reduce((q, [a, b]) => connect(q, a, b), p), yagi = design(DESIGNS.find((d) => d.id === "yagi")!, ["20m"]);
+    const one = removeBlock(line(yagi, ["reflector.end1", "balun.radio.pin"]), "coax"), plugs = (s: Scene, id: string) => s.plugs.filter((q) => q.block === id);
+    const plain = design(DESIGNS.find((d) => d.id === "ground-plane")!, ["2m"]), two = line(removeBlock(plain, "radio"), ["coax.radio.pin", "radials.hub"]);
+    for (const [p, id] of [[one, yagi.blocks.some((b) => b.id === "balun") ? "balun" : "coax"], [two, "coax"]] as const) for (const w of [430, 660, 1000]) {
+      const s = scene(p, { w, h: 660 }), [a, b] = plugs(s, id);
+      sound(p, s); expect(Math.hypot(a.x - b.x, a.y - b.y), `${id}, ${w}`).toBeGreaterThan(40);
+    }
+  });
+  it("shows a second counterpoise beside the first one", () => {
+    let p = design(DESIGNS.find((d) => d.id === "efhw")!, ["40m"]);
+    for (const h of [90, 135]) p = { ...p, blocks: [...p.blocks, { ...p.blocks.find((b) => b.id === "counterpoise")!, id: `c${h}`, name: `Counterpoise ${h}`, heading: `${h} deg` }] };
+    for (const w of [430, 660, 1000]) {
+      const s = scene(p, { w, h: 660 }), all = s.bars.filter((b) => typeOf(p, b.block) === "counterpoise");
+      sound(p, s); expect(all).toHaveLength(3);
+      all.forEach((a, i) => { for (const b of all.slice(i + 1)) { expect(Math.abs(a.pts[0].x - b.pts[0].x)).toBeGreaterThan(20); expect(Math.abs(a.label.y - b.label.y)).toBeGreaterThan(28); } expect(a.label.x - (a.anchor === "end" ? 6 * a.title.length : 0)).toBeGreaterThan(0); });
+    }
+  });
+  it("moves the name of a counterpoise away from a wire that runs over it", () => {
+    let p = design(DESIGNS.find((d) => d.id === "efhw")!, ["40m"]);
+    for (let i = 0; i < 2; i++) p = followFeed(p, duplicatePart(p, "wire", "metric").project);
+    const s = scene(p), b = s.bars.find((q) => typeOf(p, q.block) === "counterpoise")!, long = 6 * b.title.length, left = b.anchor === "end" ? b.label.x - long : b.label.x;
+    sound(p, s);
+    for (const w of s.bars.filter((q) => typeOf(p, q.block) === "wire")) for (let f = 0; f <= 1; f += 0.01) { const q = along(w.pts, f); expect(q.x > left + 3 && q.x < left + long - 3 && q.y > b.label.y - 7 && q.y < b.label.y + 14, `${w.title} at ${f}`).toBe(false); }
+  });
+  it("has room for the size of a feedhorn without a dish", () => {
+    for (const heading of [0, 90, 180, 215]) for (const kind of ["round", "rect", "known"]) for (const w of [430, 660]) {
+      const two = design(DESIGNS.find((d) => d.id === "dipole")!, ["40m"]), p = addPart(duplicatePart(two, "mast", "metric").project, "horn", { units: "metric" }), q = updateBlock(p.project, p.id, { heading: `${heading} deg`, tilt: "12 deg", kind }), s = scene(q, { w, h: 660 }), b = s.bars.find((x) => x.block === p.id)!, long = 5.4 * Math.max(b.sub.length, b.title.length), l = b.anchor === "end" ? b.label.x - long : b.label.x;
+      expect(l, `${heading}° ${b.sub}`).toBeGreaterThan(0); expect(l + long, `${heading}° ${b.sub}`).toBeLessThan(s.width);
+    }
+  });
+  it("keeps names of booms and terminals clear of lines and of the soil", () => {
+    const text = (t: { x: number; y: number }, w: number, anchor: string) => ({ l: anchor === "end" ? t.x - w : anchor === "middle" ? t.x - w / 2 : t.x, r: anchor === "end" ? t.x : anchor === "middle" ? t.x + w / 2 : t.x + w });
+    const moxon = design(DESIGNS.find((d) => d.id === "moxon")!, ["2m"]), p = followFeed(moxon, duplicatePart(moxon, "boom", "metric").project), s = scene(p), free = s.bars.find((b) => typeOf(p, b.block) === "boom" && b.block !== "boom")!, at = text(free.label, 5.5 * free.sub.length, free.anchor);
+    sound(p, s);
+    for (const l of s.lines) for (const q of trace(curve(l.a, l.b))) expect(q.x > at.l && q.x < at.r && q.y > free.label.y - 8 && q.y < free.label.y + 16, `line ${l.index} through ${free.title}`).toBe(false);
+    const v = design(DESIGNS.find((d) => d.id === "inverted-v")!, ["20m"]), low = scene(updateBlock(v, "driven", { mount: { on: "mast", at: "1 m" } }));
+    for (const { tag } of low.pins) if (tag) expect(tag.y - 8 >= low.ground - 1 || tag.y + 2 <= low.ground + 1, tag.text).toBe(true);
+    const plain = removeLine(design(DESIGNS.find((d) => d.id === "ground-plane")!, ["2m"]), "coax.antenna.pin", "vertical.base"), shunt = addPart(plain, "gamma", { units: "metric" }).project;
+    sound(shunt, scene(shunt));
   });
   it("has room for a counterpoise or radials at the end of a dipole", () => {
     for (const id of ["dipole", "inverted-v"]) for (const at of ["0%", "20%", "100%"]) for (const type of ["counterpoise", "radials"] as const) for (const w of [420, 660, 1000]) {
