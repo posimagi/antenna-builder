@@ -825,7 +825,9 @@ test("pinned results stay on the charts, in the dark as well", async ({ page }) 
   await page.getByRole("button", { name: "Back to all panes" }).click();
   // Esc goes back too. In the drawing, it takes back the selection first.
   await expect(page.locator(".blocks")).toBeVisible();
-  await page.getByRole("button", { name: "Enlarge" }).nth(1).click(); await page.keyboard.press("Escape"); await expect(page.locator(".blocks")).toBeVisible();
+  const part = page.locator("svg.diagram"), whole = await part.getAttribute("viewBox");
+  await page.getByRole("button", { name: "Enlarge" }).nth(1).click(); await page.keyboard.press("Control+="); await page.keyboard.press("Escape"); await expect(page.locator(".blocks")).toBeVisible();
+  await expect(part).toHaveAttribute("viewBox", whole!); // nothing zooms out of sight
   await page.getByRole("button", { name: "Enlarge" }).nth(0).click(); await page.locator('.box[aria-label^="Coax"]').click(); await expect(page.locator(".results")).toBeHidden();
   await page.keyboard.press("Escape"); await expect(page.locator(".results")).toBeHidden(); await expect(page.locator(".inspector")).toContainText("Select a part");
   await page.keyboard.press("Escape"); await expect(page.locator(".results")).toBeVisible();

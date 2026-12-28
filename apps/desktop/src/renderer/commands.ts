@@ -31,6 +31,8 @@ const choice = <K extends keyof Settings>(key: K, label: string, value: Settings
 
 /** One step of the zoom buttons. */
 export const ZOOM_STEP = 1.3;
+/** Whether the drawing is on screen. */
+const drawing = (s: State) => !s.choosing && (!s.big || s.big === "blocks");
 export const mac = navigator.platform.startsWith("Mac");
 
 export const MENUS: Menu[] = [
@@ -49,9 +51,9 @@ export const MENUS: Menu[] = [
     ] },
   ] },
   { label: "View", sections: [{ items: [
-    { label: "Zoom in", keys: "Ctrl+Plus", also: ["Ctrl+Shift+Plus", "Ctrl+="], always: true, aside: true, run: () => zoomDrawing(ZOOM_STEP), off: (s) => s.choosing || s.view.zoom >= s.most, hint: `Makes the drawing larger. ${mac ? "⌘" : "Ctrl"} and the mouse wheel do the same` },
-    { label: "Zoom out", keys: "Ctrl+Minus", always: true, aside: true, run: () => zoomDrawing(1 / ZOOM_STEP), off: (s) => s.choosing || s.view.zoom <= 1 },
-    { label: "Reset zoom", keys: "Ctrl+0", always: true, aside: true, run: () => zoomDrawing(0), off: (s) => s.choosing || s.view.zoom <= 1, hint: "Shows all of it" },
+    { label: "Zoom in", keys: "Ctrl+Plus", also: ["Ctrl+Shift+Plus", "Ctrl+="], always: true, aside: true, run: () => zoomDrawing(ZOOM_STEP), off: (s) => !drawing(s) || s.view.zoom >= s.most, hint: `Makes the drawing larger. ${mac ? "⌘" : "Ctrl"} and the mouse wheel do the same` },
+    { label: "Zoom out", keys: "Ctrl+Minus", always: true, aside: true, run: () => zoomDrawing(1 / ZOOM_STEP), off: (s) => !drawing(s) || s.view.zoom <= 1 },
+    { label: "Reset zoom", keys: "Ctrl+0", always: true, aside: true, run: () => zoomDrawing(0), off: (s) => !drawing(s) || s.view.zoom <= 1, hint: "Shows all of it" },
   ] }, { title: "Interface scaling", items: [0.8, 1, 1.25, 1.5, 2].map((z) => choice("zoom", `${z * 100}%`, z)) },
     { title: "Theme", items: [choice("theme", "System", "system", "Follows the system setting"), choice("theme", "Light", "light"), choice("theme", "Dark", "dark")] },
     { items: [{ label: "Reset interface…", run: () => openDialog("reset"), hint: "The panes, the window, and the interface scaling" }] }] },
