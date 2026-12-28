@@ -242,6 +242,7 @@ class Compiler {
     const order = { error: 0, warn: 1, info: 2 }, named = (text: string) => text.replace(/\ue000(.*?)\ue001/g, (_, id: string) => this.names[id] ?? id);
     for (const i of this.issues) { i.message = named(i.message); i.fixes = i.fixes.map((f) => ({ ...f, label: named(f.label) })); }
     this.issues.sort((a, b) => order[a.level] - order[b.level]);
+    this.rest();
     return {
       strands: this.strands, supports: this.supports, outlines: this.outlines(), ports, ...(aperture ? { aperture } : {}), parts, values: this.values, places: this.places, along: this.along, ties: [...this.ties.values()],
       rails: this.rails, shorter: this.shorter, names: this.names, turned: [...this.turned], outward: this.order, same: this.same, touch: this.touch, issues: this.issues, ok: !this.issues.some((i) => i.level === "error"),
@@ -304,6 +305,17 @@ class Compiler {
       v = this.text(String(spec.default || 0), spec.kind as Kind); // so that the drawing survives
     } finally { this.busy.delete(id); }
     return (this.values[id] = v);
+  }
+
+  /** Values that nothing needed, such as those of a part that isn't mounted yet, for whoever reads its settings. What is wrong with them isn't reported. */
+  private rest() {
+    const said = this.issues.length;
+    for (const b of this.p.blocks) for (const s of SPECS[b.type].props) {
+      const id = `${b.id}.${s.key}`;
+      if (!(s.kind in DIMS) || id in this.values || !propText(b, s.key) || (b.type === "wire" && !wireInputs(b).includes(s.key) && ["length", "spacing", "endHeight", "slope"].includes(s.key))) continue;
+      this.val(b, s.key);
+      if (this.issues.length > said) { this.issues.length = said; delete this.values[id]; }
+    }
   }
 
   /** The inductance of a coil that is given by its size. */

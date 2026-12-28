@@ -30,6 +30,12 @@ describe("placing", () => {
     for (const type of ["tree", "building", "anchor point"]) expect(on(type)).toEqual(mast);
   });
 
+  it("also has the values of a part that isn't mounted, and says nothing about them", () => {
+    const p = starter("dipole"), loose = { ...p, blocks: [...p.blocks, { id: "cp", type: "counterpoise" as const, length: "wavelength / 4", diameter: "#14" }, { id: "bad", type: "counterpoise" as const, length: "abc" }] }, c = run(loose);
+    expect(c.values["cp.diameter"]).toBeCloseTo(0.001628, 5); expect(c.values["cp.length"]).toBeGreaterThan(1);
+    expect(c.values["bad.length"]).toBeUndefined();
+    expect(c.issues.map((i) => i.code).sort()).toEqual(["unmounted", "unmounted"]);
+  });
   it("names elements by where they sit", () => {
     let p = starter("yagi");
     expect(run(p).names).toMatchObject({ reflector: "Reflector", driven: "Driven element", director: "Director" });
