@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Block, cableAt, compile, conducts, dist, emptyProject, evaluate, followFeed, LIGHT, mesh, parseProject, ProjectSchema, type Project, removeBlock, removeLine, serializeProject, updateBlock, type Vec3 } from "@app/core";
+import { type Block, cableAt, compile, conducts, dist, emptyProject, evaluate, followFeed, LIGHT, mesh, parseProject, ProjectSchema, type Project, removeBlock, removeLine, serializeProject, SPECS, updateBlock, type Vec3 } from "@app/core";
 import { addPart, bandFor, bandOf, BANDS, choose, design, designMHz, DESIGNS, duplicatePart, findParts, freeEnd, frequencyIn, groundOf, inFeet, middleOf, PARTS, removePart, sectionsOf, settle, STARTERS } from "../src/index.ts";
 
 const starter = (id: string) => structuredClone(STARTERS.find((s) => s.id === id)!.project);
@@ -395,5 +395,17 @@ describe("adding", () => {
   it("uses wire for an element dropped on a mast, even with a boom around", () => {
     const p = starter("yagi"), mast = p.blocks.find((b) => b.type === "mast")!, r = addPart(p, "driven", { target: { on: mast.id, at: "5 m" } });
     expect(r.project.blocks.find((b) => b.id === r.id)).toMatchObject({ diameter: "#14", material: "copper" });
+  });
+  it("can still be drawn when a setting can't be used", () => {
+    const wrong: string[] = [];
+    for (const d of DESIGNS) {
+      const p = design(d, [d.id === "dish" ? "3cm" : "20m"]);
+      for (const b of p.blocks) for (const { key } of SPECS[b.type].props) for (const value of ["0", "-1", "abc"]) {
+        const q = choose(p, b.id, key, value), c = compile(q, { ground: groundOf(q), designMHz: designMHz(q) });
+        const drawn = [...c.outlines.flatMap((o) => o.lines), ...c.strands.flatMap((s) => s.pieces.map((x) => [x.a, x.b])), ...c.supports.map((s) => [s.a, s.b]), ...Object.values(c.places).map((x) => [x])].flat(2);
+        if (!drawn.every(Number.isFinite)) wrong.push(`${d.id}: ${b.type}.${key} = ${value}`);
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 });

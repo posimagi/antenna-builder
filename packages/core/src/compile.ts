@@ -312,7 +312,7 @@ class Compiler {
     } catch (e) {
       if (!(e instanceof FormulaError)) throw e;
       this.issue("error", "bad-value", `${this.name(b.id)}, ${inside(spec.label)}: ${e.message}`, { block: b.id, prop: key });
-      v = this.text(String(spec.default || 0), spec.kind as Kind); // so that the drawing survives
+      v = this.text(String(spec.default || (typeof spec.empty === "function" ? spec.empty(b) : 0)), spec.kind as Kind); // so that the drawing survives
     } finally { this.busy.delete(id); }
     return (this.values[id] = v);
   }
