@@ -58,20 +58,21 @@ function expand(c: Compiled) {
 
 /** A pattern with steps of at least 1°, which is as fine as this view can show. Each point has the highest gain around it, so that no narrow beam gets lost. */
 function coarser({ grid: g, gain }: Focus["pattern"]): Pick<Focus["pattern"], "grid" | "gain"> {
-  const k = Math.round(1 / g.dTheta), half = Math.floor(k / 2);
-  if (k < 2 || (g.thetas - 1) % k || (g.phis - 1) % k) return { grid: g, gain };
-  const grid = { ...g, thetas: (g.thetas - 1) / k + 1, phis: (g.phis - 1) / k + 1, dTheta: g.dTheta * k, dPhi: g.dPhi * k }, out = new Float32Array(grid.thetas * grid.phis).fill(-999), round = g.phis - 1;
+  const [k, n] = [g.dTheta, g.dPhi].map((d) => Math.max(1, Math.round(1 / d))), half = Math.floor(k / 2), side = Math.floor(n / 2); // around the compass, the steps can be 5° already
+  if (k * n < 2 || (g.thetas - 1) % k || (g.phis - 1) % n) return { grid: g, gain };
+  const grid = { ...g, thetas: (g.thetas - 1) / k + 1, phis: (g.phis - 1) / n + 1, dTheta: g.dTheta * k, dPhi: g.dPhi * n }, out = new Float32Array(grid.thetas * grid.phis).fill(-999), round = g.phis - 1;
   for (let p = 0; p < grid.phis; p++) for (let t = 0; t < grid.thetas; t++) {
     let most = -999;
-    for (let i = -half; i <= half; i++) { const row = ((p * k + i + round) % round) * g.thetas; for (let j = Math.max(0, t * k - half); j <= Math.min(g.thetas - 1, t * k + half); j++) most = Math.max(most, gain[row + j]); }
+    for (let i = -side; i <= side; i++) { const row = ((p * n + i + round) % round) * g.thetas; for (let j = Math.max(0, t * k - half); j <= Math.min(g.thetas - 1, t * k + half); j++) most = Math.max(most, gain[row + j]); }
     out[p * grid.thetas + t] = most;
   }
   return { grid, gain: out };
 }
 
 function PatternSurface({ focus, size, at: from, color }: { focus: Focus; size: number; at: Vec3; color: THREE.Color }) {
+  const drawn = useMemo(() => coarser(focus.pattern), [focus]);
   const geometry = useMemo(() => {
-    const { grid, gain } = coarser(focus.pattern), at: number[] = [], index: number[] = [], top = focus.figures.gain;
+    const { grid, gain } = drawn, at: number[] = [], index: number[] = [], top = focus.figures.gain;
     for (let p = 0; p < grid.phis; p++) for (let t = 0; t < grid.thetas; t++) {
       const r = size * logRadius(gain[p * grid.thetas + t], top), th = (t * grid.dTheta * Math.PI) / 180, ph = (p * grid.dPhi * Math.PI) / 180;
       at.push(r * Math.sin(th) * Math.cos(ph), r * Math.sin(th) * Math.sin(ph), r * Math.cos(th));
@@ -82,12 +83,12 @@ function PatternSurface({ focus, size, at: from, color }: { focus: Focus; size: 
     g.setIndex(index);
     g.computeVertexNormals();
     return g;
-  }, [focus, size]);
+  }, [drawn, size]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
     <group position={from}>
       <mesh geometry={geometry} raycast={() => null}><meshLambertMaterial color={color} transparent opacity={0.34} side={THREE.DoubleSide} depthWrite={false} /></mesh>
-      <mesh geometry={geometry} raycast={() => null}><meshBasicMaterial color={color} wireframe transparent opacity={0.13 * Math.min(1, focus.pattern.grid.dTheta / 2) ** 1.5} depthWrite={false} /></mesh>
+      <mesh geometry={geometry} raycast={() => null}><meshBasicMaterial color={color} wireframe transparent opacity={0.13 * Math.min(1, drawn.grid.dTheta / 2) ** 1.5} depthWrite={false} /></mesh>
     </group>
   );
 }

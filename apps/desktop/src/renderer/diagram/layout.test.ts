@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { areasOf, canConnect, compile, connect, emptyProject, facing, followFeed, format, parseProject, type Project, removeBlock, terminalsOf, updateBlock } from "@app/core";
-import { addPart, design, DESIGNS, designMHz, groundOf, PARTS, removePart, STARTERS } from "@app/parts";
+import { addPart, design, DESIGNS, designMHz, duplicatePart, groundOf, PARTS, removePart, STARTERS } from "@app/parts";
 import { along, curve, layout, PAIR, project as nearest, type Scene, sideways, trace } from "./layout.ts";
 
 const scene = (p: Project, room = { w: 660, h: 660 }, readings?: Record<string, string[]>): Scene => layout(p, compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), { show: (v) => format(v, "length"), room, ...(readings ? { readings } : {}) });
+const typeOf = (p: Project, id: string) => p.blocks.find((b) => b.id === id)?.type;
 const everything = () => PARTS.reduce((p, part) => addPart(p, part.id).project, emptyProject());
 
 function sound(p: Project, s: Scene) {
@@ -17,6 +18,7 @@ function sound(p: Project, s: Scene) {
   }
   expect(s.way.y).toBeLessThan(s.ground); expect(s.way.x).toBeLessThanOrEqual(s.width - 13); expect(s.way.x).toBeGreaterThan(60);
   for (const { tag } of s.pins) if (tag) { const w = 5.6 * tag.text.length, l = tag.anchor === "end" ? tag.x - w : tag.x; expect(l, tag.text).toBeGreaterThan(0); expect(l + w, tag.text).toBeLessThan(s.width); }
+  for (const b of s.bars) if (typeOf(p, b.block) === "boom" && b.anchor !== "middle") { const w = 5.5 * Math.max(b.title.length, b.sub.length), l = b.anchor === "end" ? b.label.x - w : b.label.x; expect(l, b.sub).toBeGreaterThan(0); expect(l + w, b.sub).toBeLessThan(s.width); }
   for (const f of s.fans) { // the names of radials are inside, and the ground loss isn't on them
     const w = 5.5 * Math.max(f.title.length, f.sub.length), l = f.anchor === "end" ? f.label.x - w : f.label.x, t = f.label.y - 10, over = (x: number, y: number, wide: number) => l < x && l + w > x - wide && t < y + 2 && t + 27 > y - 9;
     expect(l, f.sub).toBeGreaterThan(0); expect(l + w, f.sub).toBeLessThan(s.width); expect(over(s.soil.x, s.soil.y, 104), `the ground loss on ${f.title}`).toBe(false);
@@ -306,6 +308,9 @@ describe("block diagram", () => {
         for (const m of names) if (m !== n) expect(n.right < m.left || n.left > m.right || n.bottom < m.top || n.top > m.bottom, `${st.id}, ${w}: ${n.ref} on ${m.ref}`).toBe(true);
       }
     }
+  });
+  it("keeps the names of booms inside the drawing if there are several on a mast", () => {
+    for (const id of ["yagi", "moxon", "gamma-yagi"]) for (const band of ["20m", "33cm", "3cm"]) for (const w of [420, 660, 850]) { const p = duplicatePart(design(DESIGNS.find((d) => d.id === id)!, [band]), "boom").project; sound(p, scene(p, { w, h: 660 })); }
   });
   it("keeps the names of terminals inside the drawing wherever an element is fed", () => {
     for (const st of STARTERS) for (const b of st.project.blocks) if (b.type === "element" && b.fed && b.orientation !== "upright") {

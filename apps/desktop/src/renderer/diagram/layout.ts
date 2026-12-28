@@ -355,6 +355,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   };
   /** How far along its support a boom or a horizontal element is, from the start of that support: the foot of a mast. */
   const upAt = (b: Block): string => { const q = parent(b); return q && c.rails[q.id] ? `, at ${o.show(c.along[b.id] ?? reach(c.rails[q.id].points, c.places[b.id]))}` : ""; };
+  const boomSays = (b: Block): string => `${o.show(c.rails[b.id].length)}${upAt(b)}${b.metal === true ? ", metal" : ""}${elsewhereTo(b)}`;
   /** The size of something that stands on the ground, and how far in front of the drawing's plane or behind it that is, because left and right don't show it. */
   const sizeOf = (b: Block): string => {
     const q = c.places[b.id], off = q && through ? away(q) - away(through) : 0, across = q && through ? ahead(q) - ahead(through) : 0, s = Math.sign(off);
@@ -410,7 +411,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     if (r === undefined) continue;
     const more = (l: number, z: number) => { lefts[r] = Math.max(lefts[r], l); rights[r] = Math.max(rights[r], z); };
     if (across(b) && parent(b)?.type !== "boom") more(190, 190);
-    if (b.type === "boom") { const k = fronts[b.id] > 0 ? hold(b) : 1 - hold(b); more(boomPx * k + (stacked(b) ? 34 + 7.4 * Math.max(brief(name(b)).length, 7) : 60), boomPx * (1 - k) + 74 + DEPTH.x);
+    if (b.type === "boom") { const k = fronts[b.id] > 0 ? hold(b) : 1 - hold(b), beside = stacked(b) ? 34 + Math.max(7.4 * Math.max(brief(name(b)).length, 7), 5.9 * boomSays(b).length) : 0; more(boomPx * k + Math.max(60, beside), boomPx * (1 - k) + Math.max(74 + DEPTH.x, beside));
       for (const q of inner) if (q.type === "element" && q.mount?.on === b.id) { const s = share(q, b), at = boomPx * ((fronts[b.id] > 0 ? s : 1 - s) - k); more(60 - at, at + (loaded(q) ? 160 + DEPTH.x : stacked(b) && isUpright(q) ? 150 : 74 + DEPTH.x)); }
       // The names of a feedpoint are to the right of it.
       for (const q of inner) if (q.mount?.on === b.id && (isDriven(q, p) || p.blocks.some((x) => x.type === "gamma" && x.mount?.on === q.id))) { const s = clamp((c.along[q.id] ?? 0) / (c.rails[b.id].length || 1), 0, 1); more(0, boomPx * ((fronts[b.id] > 0 ? s : 1 - s) - k) + 146 + LANE.step * (floors.get(root(b).id)! - 1)); }
@@ -532,7 +533,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         const way = fronts[b.id], share = (d: number) => (way > 0 ? d : 1 - d);
         const fedRight = inner.some((q) => q.mount?.on === b.id && isDriven(q, p) && boomPx * (1 - share((c.along[q.id] ?? 0) / (rail.length || 1))) < 130);
         const by = Math.min(at.y, ground - 110), x0 = at.x - boomPx * share(hold(b)), x1 = x0 + boomPx, n = rail.length, step = [1, 2.5, 5, 10, 20, 50, 100].map((s) => s * 10 ** (Math.floor(Math.log10(n)) - 1)).find((s) => n / s <= 14) ?? n;
-        const sub = `${o.show(n)}${upAt(b)}${b.metal === true ? ", metal" : ""}${elsewhereTo(b)}`, need = Math.max(7.4 * brief(name(b)).length, 6.2 * sub.length) + 16;
+        const sub = boomSays(b), need = Math.max(7.4 * brief(name(b)).length, 6.2 * sub.length) + 16;
         const trunk = up?.type === "tree" ? bar.get(up.id)!.drawn![0].x : at.x;
         const busy = [[x0, x0], [Math.min(at.x, trunk) - 14, Math.max(at.x, trunk) + 14], ...inner.filter((q) => q.mount?.on === b.id).map((q) => {
           const x = x0 + boomPx * share((c.along[q.id] ?? 0) / (n || 1)), more = isUpright(q) || hasStub(q) || p.blocks.some((z) => z.mount?.on === q.id && z.type !== "gamma") ? 110 : 0;

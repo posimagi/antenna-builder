@@ -258,6 +258,10 @@ describe("NEC-2", () => {
     expect([low.r.grid!.dTheta, high.r.grid!.dTheta]).toEqual([2, 0.25]);
     expect(high.figures.radiated / low.figures.radiated).toBeCloseTo(1, 1); expect(Math.abs(high.figures.gain - low.figures.gain)).toBeLessThan(0.6);
     expect(high.figures.elevation).toBeLessThan(4); expect(Math.abs(high.figures.dx)).toBeLessThan(4);
+    for (const [up, step] of [[46, 0.25], [95, 0.1], [192, 0.05]] as const) { // as on 23, 13, and 5 cm
+      const { r, figures: f } = await at(up); expect(r.grid!.dTheta).toBe(step);
+      expect(f.radiated / low.figures.radiated, `${up} up`).toBeCloseTo(1, 1); expect(Math.abs(f.gain - high.figures.gain), `${up} up`).toBeLessThan(0.4); expect(f.elevation, `${up} up`).toBeLessThan(1);
+    }
   });
   it("prints as many directions as the app expects", () => { for (const rough of [true, false]) { const g = gridFor({ ground: { kind: "free" }, wires: [] } as never, 14, rough); expect((g.thetas - 1) * g.dTheta).toBe(180); } });
 });

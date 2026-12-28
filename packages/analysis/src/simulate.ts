@@ -58,7 +58,7 @@ function noPower(f: Focus, p: Project, c: Compiled): Issue {
   return { level: "warn", code: "engine-no-power", message: `Almost no power reaches the antenna. ${why}`, ...(most ? { block: most } : {}), fixes: [] };
 }
 /** More lost there than the radio gives means that power comes out of the antenna. The stability check says so. */
-const starved = (f: NonNullable<Answer["focus"]>) => { const lost = f.losses.reduce((sum, l) => sum + (l.kind === "part" ? l.watts : 0), 0) / f.power; return lost > 0.999 && lost < 1.001; };
+const starved = (f: NonNullable<Answer["focus"]>) => { const lost = f.losses.reduce((sum, l) => sum + (l.kind === "part" ? l.watts : 0), 0) / f.power; return lost > 0.99 && lost < 1.001; };
 
 type Known = Map<number, FrequencyResult>;
 /** Never trades a better pattern for a worse one, or for none. */

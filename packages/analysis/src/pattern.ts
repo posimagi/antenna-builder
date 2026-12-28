@@ -56,6 +56,21 @@ const at = (p: Pattern, theta: number, phi: number) => {
   const n = p.grid.phis - 1; // the last column repeats the first
   return p.gain[(((phi % n) + n) % n) * p.grid.thetas + theta];
 };
+/**
+ * The lowest of many lobes that are practically equal. Many wavelengths up, an antenna has dozens of them, one above another, and which of them the steps hit
+ * best is a matter of luck. The average power over some lobes doesn't depend on that. If it is as high at the horizon as around the strongest direction, the
+ * first lobe counts. A beam that points up keeps its angle.
+ */
+function lowest(p: Pattern, theta: number, phi: number): number {
+  const { thetas, dTheta } = p.grid, count = 24, g = (t: number) => at(p, t, phi), horizon = thetas - 1;
+  if (dTheta > 0.25 || horizon * dTheta > 90) return theta;
+  const mean = (from: number) => { let sum = 0; for (let t = from; t > from - count; t--) sum += 10 ** (g(t) / 10); return sum / count; };
+  if (mean(horizon) < 0.966 * mean(Math.min(horizon, Math.max(count, theta + count / 2)))) return theta; // 0.15 dB
+  let best = -Infinity;
+  for (let t = horizon; t > horizon - count; t--) best = Math.max(best, g(t));
+  for (let t = horizon - 1; t > horizon - count; t--) if (g(t) > best - 1 && g(t) >= g(t - 1) && g(t) >= g(t + 1)) return t;
+  return theta;
+}
 const degrees = (phi: number, g: Grid) => (360 - phi * g.dPhi + 360) % 360;
 
 export function figures(p: Pattern): PatternFigures {
@@ -67,14 +82,15 @@ export function figures(p: Pattern): PatternFigures {
     const edge = th === grid.thetas - 1 && (grid.thetas - 1) * grid.dTheta < 179 ? 0.5 : 1;
     sum += edge * 10 ** (g / 10) * Math.sin((th * grid.dTheta * Math.PI) / 180);
   }
-  const step = ((grid.dTheta * Math.PI) / 180) * ((grid.dPhi * Math.PI) / 180);
+  bt = lowest(p, bt, bp);
+  const front = at(p, bt, bp), step = ((grid.dTheta * Math.PI) / 180) * ((grid.dPhi * Math.PI) / 180);
   let rear = -Infinity;
   const quarter = n / 4;
   for (let k = Math.ceil(quarter); k <= Math.floor(3 * quarter); k++) rear = Math.max(rear, at(p, bt, bp + k));
   const edge = (dir: 1 | -1) => {
     for (let k = 1; k <= n / 2; k++) {
       const g = at(p, bt, bp + dir * k);
-      if (g < best - 3) { const before = at(p, bt, bp + dir * (k - 1)); return (k - 1 + (best - 3 - before) / (g - before)) * grid.dPhi; }
+      if (g < front - 3) { const before = at(p, bt, bp + dir * (k - 1)); return (k - 1 + (front - 3 - before) / (g - before)) * grid.dPhi; }
     }
     return null;
   };
@@ -89,10 +105,10 @@ export function figures(p: Pattern): PatternFigures {
     }
     return total / count;
   };
-  const top = p.peak?.gain ?? best;
+  const top = p.peak?.gain ?? best, ahead = p.peak?.gain ?? front;
   return {
     gain: top, elevation: 90 - bt * grid.dTheta, bearing: degrees(bp, grid),
-    frontToBack: top - at(p, bt, bp + n / 2), frontToRear: top - rear,
+    frontToBack: ahead - at(p, bt, bp + n / 2), frontToRear: ahead - rear,
     beamwidth: l !== null && r !== null ? l + r : null, radiated: (sum * step) / (4 * Math.PI),
     dx: average(REACH.dx), nvis: average(REACH.nvis),
     ...(p.peak ? { elevation: p.peak.elevation, bearing: p.peak.bearing, beamwidth: p.peak.beamwidth, radiated: p.peak.radiated } : {}),

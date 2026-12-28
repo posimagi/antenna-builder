@@ -13,7 +13,7 @@ import { openDialog, setBand, setFocus, useApp } from "../store.ts";
 import { Tabs } from "./Tabs.tsx";
 
 /** The steps of a pattern can be as fine as a quarter of a degree. */
-const angle = (n: number) => String(+n.toFixed(1));
+const angle = (n: number) => String(n > 0 && n < 0.1 ? +n.toPrecision(1) : +n.toFixed(1));
 /** A gain, or "none" where next to nothing goes. */
 const db = (n: number, unit = "") => (n <= -60 ? "none" : `${n < -0.05 ? "−" : ""}${Math.abs(n).toFixed(1)}${unit}`);
 type Tab = "swr" | "pattern" | "power" | "bands";

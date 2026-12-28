@@ -503,14 +503,14 @@ connections:
 
 test("the chip of a band says when its results take a while", async ({ page }) => {
   test.setTimeout(120_000);
-  await open(page, "Shunt-fed tower", ["10 m", "70 cm"].map((label) => BANDS.find((b) => b.label === label)!.id)); await settled(page);
-  const chip = page.locator(".bands .band", { hasText: "70 cm" }), others = page.locator(".bands .band", { hasText: "10 m" });
+  await open(page, "Shunt-fed tower", ["10 m", "2 m"].map((label) => BANDS.find((b) => b.label === label)!.id)); await settled(page);
+  const chip = page.locator(".bands .band", { hasText: "2 m" }), others = page.locator(".bands .band", { hasText: "10 m" });
   await expect(others).toContainText("lowest SWR"); await expect(chip.locator("small")).toHaveText("calculating…");
   // With some of its frequencies, nothing can be said about the whole band yet.
-  await chip.getByRole("button", { name: "70 cm", exact: false }).first().click();
+  await chip.getByRole("button", { name: "2 m", exact: false }).first().click();
   // That lasts less than a second, so it is looked for in every frame, and everything is read at the same moment.
   const during = await page.waitForFunction(() => {
-    const text = (at: Element | Document, what: string) => at.querySelector(what)?.textContent ?? "", band = [...document.querySelectorAll(".bands .band")].find((x) => x.textContent?.includes("70 cm"));
+    const text = (at: Element | Document, what: string) => at.querySelector(what)?.textContent ?? "", band = [...document.querySelectorAll(".bands .band")].find((x) => x.textContent?.includes("2 m"));
     return /calculating ([2-9]|1\d|20) of 21/.test(text(document, ".results .busy")) && { caption: text(document, ".results figcaption"), chip: band ? text(band, "small") : "" };
   }, undefined, { timeout: 60_000 }).then((x) => x.jsonValue());
   expect(during).toMatchObject({ caption: expect.not.stringContaining("MHz"), chip: "calculating…" });
@@ -518,7 +518,7 @@ test("the chip of a band says when its results take a while", async ({ page }) =
   await expect(chip).toContainText("lowest SWR", { timeout: 60_000 }); await page.locator('.bar[data-block="tower"]').focus(); await page.keyboard.press("Enter");
   const height = page.getByRole("region", { name: "Selected part" }).getByLabel("Height", { exact: true }); await height.fill("2.2 m"); await height.press("Enter"); await expect(chip.locator("small")).toHaveText("calculating…"); await expect(page.locator(".results")).toHaveClass(/stale/);
   await others.getByRole("button").first().click(); await expect(page.locator(".results figcaption")).toContainText("Lowest");
-  await chip.getByRole("button", { name: "Remove 70 cm" }).click(); await expect(chip).toHaveCount(0); await expect(others).toContainText("lowest SWR");
+  await chip.getByRole("button", { name: "Remove 2 m" }).click(); await expect(chip).toHaveCount(0); await expect(others).toContainText("lowest SWR");
 });
 
 test("only the boom that would take a part lights up", async ({ app, page }) => {

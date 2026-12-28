@@ -21,6 +21,14 @@ describe("gain at the angles that matter", () => {
     const of = (best: number, step: number) => REACH[reach(figures(pattern(beam(best), step)))].label;
     expect(of(44, 2)).toBe("DX gain"); expect(of(60, 3)).toBe("DX gain"); expect(of(60, 2)).toBe("DX gain"); expect(of(62, 2)).toBe("NVIS gain"); expect(of(90, 2)).toBe("NVIS gain");
   });
+  it("has its best angle at the lowest of many equal lobes, and in the middle of a beam that points up", () => {
+    const lobes = (waves: number) => (up: number) => 20 * Math.log10(Math.abs(Math.sin(2 * Math.PI * waves * Math.sin((up * Math.PI) / 180))) + 1e-4) - up / 30; // the soil reflects less, the steeper the angle
+    for (const [waves, step] of [[16, 0.25], [40, 0.25], [79, 0.1], [95, 0.1], [110, 0.1], [192, 0.05], [342, 0.025]]) {
+      const first = (Math.asin(1 / (4 * waves)) * 180) / Math.PI, f = figures(pattern(lobes(waves), step)); expect(f.elevation, `${waves} wavelengths up`).toBeLessThan(3 * first + step); expect(f.elevation).toBeGreaterThan(0);
+      expect(Math.abs(figures(pattern((up) => lobes(waves)(up) - 12 * ((up - 30) / 30) ** 2, step)).elevation - 30), `${waves} wavelengths up, tilted`).toBeLessThan(4);
+    }
+    expect(figures(pattern((up) => lobes(3)(up) - (up < 10 ? 1 : 0), 1)).elevation).toBe(14); // few lobes, each as strong as the pattern says
+  });
   it("is nearly the same from the rough pattern while something is dragged", () => {
     const low = (up: number) => 20 * Math.log10(Math.sin((up * Math.PI) / 60) + 1e-5); // nothing at the horizon, and most at 30 degrees
     expect(figures(pattern(low, 3)).dx).toBeCloseTo(figures(pattern(low)).dx, 1);
