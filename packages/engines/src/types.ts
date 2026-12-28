@@ -44,6 +44,10 @@ export interface FrequencyResult {
   rough?: boolean;
   /** For each port and direction: E-theta re, im, E-phi re, im, in volts at unit distance. */
   fields?: Float32Array;
+  /** Instead of fields, for a dish or a horn: gain in each direction, not in dB, for the power that goes into its one port. */
+  power?: Float32Array;
+  /** The strongest direction, for a beam that is narrower than the steps of the grid, and the share of its power that isn't lost in the ground. */
+  peak?: { gain: number; elevation: number; bearing: number; beamwidth: number | null; radiated: number };
   /** For each port and segment: current re, im in amps. */
   currents?: Float32Array;
 }

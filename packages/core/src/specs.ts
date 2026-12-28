@@ -3,7 +3,8 @@
 import type { Block, BlockType, Mount, Project } from "./project.ts";
 import type { Kind } from "./units.ts";
 
-export type Family = "support" | "conductor" | "feed";
+/** An aperture is a dish or a horn: a surface that radiates, which engines for conductors can't handle. */
+export type Family = "support" | "conductor" | "aperture" | "feed";
 
 export interface PropSpec {
   key: string;
@@ -18,7 +19,7 @@ export interface PropSpec {
   when?: (b: Block, p: Project) => boolean;
   help?: string;
   /** What the field says while nothing is set. */
-  empty?: string;
+  empty?: string | ((b: Block) => string);
 }
 
 /** One point that a line can go to. */
@@ -81,7 +82,7 @@ export function meantBy(text: string, choices: readonly (readonly [value: string
 }
 
 /** What people call the named places along something. */
-const PLACE_NAMES: Record<string, string> = { start: "Start", center: "Center", end: "End", base: "Base", top: "Top", near: "Near end", far: "Far end", end1: "End 1", end2: "End 2" };
+const PLACE_NAMES: Record<string, string> = { start: "Start", center: "Center", end: "End", base: "Base", top: "Top", near: "Near end", far: "Far end", end1: "End 1", end2: "End 2", focus: "Focus" };
 /** “Near end” for `near`, and nothing for a distance or a percentage. */
 export function placeName(place: string): string | undefined {
   const t = place.trim().toLowerCase();
@@ -97,7 +98,7 @@ export function placeFrom(text: string): string {
 export const shareOf = (text: string): number | null => { const m = /^\s*(-?\d+(?:[.,]\d+)?)\s*%\s*$/.exec(text); return m && +m[1].replace(",", ".") / 100; };
 
 /** Where something sits on the part that carries it, if nothing is said about it. */
-export const usualPlace = (on: Block): string => (isPost(on.type) ? "top" : on.type === "element" && isUpright(on) ? "base" : on.type === "wire" ? "near" : "center");
+export const usualPlace = (on: Block): string => (isPost(on.type) ? "top" : on.type === "dish" ? "focus" : on.type === "element" && isUpright(on) ? "base" : on.type === "wire" ? "near" : "center");
 
 export const feedPlace = (b: Block): string => {
   const f = b.feed;
@@ -139,6 +140,11 @@ const metalProps = (diameter: string): PropSpec[] => [
   { key: "metal", label: "Made of", kind: "flag", default: false, choices: [["false", "Wood or fiberglass"], ["true", "Metal"]], help: "Only conductive materials contribute to the calculation." },
   { ...wireSize(diameter, "Diameter"), when: (b) => b.metal === true },
 ];
+/** The f/D of a dish for which nothing is said: usual for one with its feed in the middle, and for satellite dishes. */
+export const usualFocal = (b: Block) => (b.kind === "offset" ? "0.65" : "0.4");
+/** Whether a horn has a direction of its own. In front of a dish, it looks at that. */
+const aimed = (b: Block, p: Project) => parentOf(b, p)?.type !== "dish";
+const TILT: PropSpec = { key: "tilt", label: "Points up by", kind: "angle", default: "0 deg", min: -1.571, max: 1.571, help: "0° is the horizon, 90° is straight up." };
 /** The coil in a part, given by its inductance or by its size. */
 const COIL = (inductance: string, min: number): PropSpec[] => [
   { key: "setBy", label: "Coil defined by", kind: "choice", default: "inductance", choices: [["inductance", "Inductance"], ["size", "Turns and size"]], when: hasCoil },
@@ -275,6 +281,36 @@ export const SPECS: Record<BlockType, BlockSpec> = {
       wireSize("#14"), MATERIAL, INSULATION, SEGMENTS,
     ],
     terminals: () => [point("near", "Near end", true)],
+  },
+  dish: {
+    type: "dish", label: "Dish", family: "aperture", mountsOn: ["mast", ...FIXED],
+    about: "A parabolic reflector, with a feedhorn at its focus.",
+    props: [
+      { key: "kind", label: "Kind", kind: "choice", default: "prime", choices: [["prime", "Prime focus"], ["offset", "Offset"]], help: "The feed of an offset dish is below the beam, where it has no shadow. Most satellite dishes are offset." },
+      { key: "diameter", label: "Diameter", kind: "length", default: "60 cm", min: 1e-4, max: 1e5, help: "Across. An offset dish is a little taller than that." },
+      { key: "focal", label: "f/D", kind: "number", default: "", min: 0.15, max: 3, empty: usualFocal, help: "Focal length divided by diameter. For an offset dish, that of a round one that its feed sees under the same angle: 0.6 to 0.8 for most." },
+      { key: "heading", label: "Points toward", kind: "angle", default: "0 deg", help: "Compass bearing: 0° is north, 90° is east." },
+      TILT,
+      { key: "error", label: "Surface error", kind: "length", default: "0.5 mm", min: 0, max: 1, help: "Average distance from the ideal shape (RMS)." },
+    ],
+    terminals: () => [],
+  },
+  horn: {
+    type: "horn", label: "Feedhorn", family: "aperture", mountsOn: ["dish", "mast", ...FIXED],
+    about: "An open waveguide or a horn, in front of a dish or by itself.",
+    props: [
+      { key: "kind", label: "Kind", kind: "choice", default: "round", choices: [["round", "Round"], ["rect", "Rectangular"], ["known", "Defined by its beamwidth"]], help: "Beamwidth is for horns with rings, steps, or a septum." },
+      { key: "diameter", label: "Diameter", kind: "length", default: "0.76 * wavelength", min: 1e-5, max: 1e4, when: (b) => kindOf(b) === "round", help: "Of the opening, inside." },
+      { key: "width", label: "H-plane width", kind: "length", default: "1.2 * wavelength", min: 1e-5, max: 1e4, when: (b) => kindOf(b) === "rect", help: "Of the opening, inside, across the electric field. This is the wide side of the waveguide." },
+      { key: "height", label: "E-plane width", kind: "length", default: "0.9 * wavelength", min: 1e-5, max: 1e4, when: (b) => kindOf(b) === "rect", help: "Of the opening, inside, along the electric field. This is the narrow side of the waveguide." },
+      { key: "flare", label: "Flare length", kind: "length", default: "0 mm", min: 0, max: 1e5, when: (b) => kindOf(b) !== "known", help: "From where the waveguide begins to widen to the opening. 0 for an open pipe." },
+      { key: "beam", label: "10 dB beamwidth", kind: "angle", default: "120 deg", min: 0.05, max: 2.96, when: (b) => kindOf(b) === "known", help: "The full angle between the directions where it is 10 dB down." },
+      { key: "polarization", label: "Polarization", kind: "choice", default: "horizontal", choices: [["horizontal", "Horizontal"], ["vertical", "Vertical"], ["circular", "Circular"]] },
+      { key: "heading", label: "Points toward", kind: "angle", default: "0 deg", when: aimed, help: "Compass bearing: 0° is north, 90° is east." },
+      { ...TILT, when: aimed },
+      { key: "swr", label: "SWR", kind: "number", default: "1.2", min: 1, max: 100, help: "At its connector, as measured or from a data sheet. It isn't computed." },
+    ],
+    terminals: () => plug("feedpoint", "Connector", COAX_PLUG),
   },
   load: {
     type: "load", label: "Coil or trap", family: "feed", mountsOn: ["element", "wire", "counterpoise"],

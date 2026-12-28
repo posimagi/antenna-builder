@@ -27,7 +27,7 @@ function usual(s: PropSpec): string {
   if (s.key === "fed") return "not fed";
   if (s.key === "setBy" && !s.default) return "the first one";
   if (s.key === "orientation") return "`upright` on the ground, otherwise `across`";
-  return s.default === "" ? s.empty ?? "none" : `\`${forFiles(String(s.default))}\``;
+  return s.default === "" ? (typeof s.empty === "function" ? "0.4, or 0.65 for an offset dish" : s.empty) ?? "none" : `\`${forFiles(String(s.default))}\``;
 }
 
 /** What each part can be connected by, in every form that has terminals of its own. */

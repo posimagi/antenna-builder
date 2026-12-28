@@ -1,6 +1,7 @@
 // From blocks to physics: evaluates formulas, walks the mounts, and produces conductors, terminal pairs, and a circuit.
 // Nothing here knows about any engine. Segment counts are decided later, in mesh.ts.
 
+import { above, type Aperture, dishLines, type DishShape, fieldOf, focusOf, hornLength, hornLines, type HornShape, toward } from "./aperture.ts";
 import { shorterBy, takenBy } from "./boom.ts";
 import { highest } from "./coax.ts";
 import { coilInductance } from "./coil.ts";
@@ -10,7 +11,7 @@ import { gaps } from "./gaps.ts";
 import { INSULATION } from "./materials.ts";
 import { addBlock, removeBlock, removeLine, turnAround, updateBlock } from "./edits.ts";
 import type { Block, Mount, Project } from "./project.ts";
-import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isDriven, isFolded, isLoop, isMatched, isPost, isUpright, plugOf, propSpec, onMetalBoom, propText, setByOf, shareOf, SPECS, type Terminal, terminalsOf, usualPlace, wireInputs } from "./specs.ts";
+import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isDriven, isFolded, isLoop, isMatched, isPost, isUpright, plugOf, propSpec, onMetalBoom, propText, setByOf, shareOf, SPECS, type Terminal, terminalsOf, usualPlace, wireInputs, usualFocal } from "./specs.ts";
 import { DIMS, FEET, format, type Kind, LIGHT, toInput, type UnitSystem } from "./units.ts";
 import { add, approach, clean, cross, dist, dot, fromBearing, lerp, norm, reach, rotate, scale, sub, toBearing, UP, type Vec3 } from "./vec.ts";
 import { Groups, leadsTo, onlyRadials, outward, sharesReturn, sideOf, terminalsAt, TWO_SIDED } from "./wiring.ts";
@@ -82,7 +83,11 @@ export interface Compiled {
   strands: Strand[];
   /** Inert parts, for drawing only. */
   supports: { block: string; a: Vec3; b: Vec3 }[];
+  /** The edges of dishes and horns, for drawing only. */
+  outlines: { block: string; lines: [Vec3, Vec3][] }[];
   ports: Port[];
+  /** Set when the radio feeds a horn. Then there is one port, and no conductor is part of the calculation. */
+  aperture?: Aperture;
   parts: CircuitPart[];
   /** Every evaluated setting, including those the app works out, as `block.setting`. SI units. */
   values: Record<string, number>;
@@ -223,8 +228,8 @@ class Compiler {
     this.settleEnds();
     const loads = this.p.blocks.filter((b) => b.type === "load" && b.kind !== "linear" && this.places[b.id]), loaded = (id: string) => { const all = loads.filter((b) => b.mount?.on === id); return !all.length ? undefined : all.every((b) => b.kind === "resistor") ? "resistive" as const : "reactive" as const; };
     for (const s of this.strands) { const b = this.byId.get(s.block)!; if (propText(b, "segments")) s.segments = this.val(b, "segments"); const has = loaded(s.block); if (has) s.loaded = has; }
-    const ports = this.ports();
-    const parts = this.circuit();
+    const joints = this.ports(), parts = this.circuit(), aperture = this.aperture(parts);
+    const ports: Port[] = aperture ? [{ strand: -1, end: 0, node: this.find(`${aperture.horn}.feedpoint.pin`), ref: this.find(`${aperture.horn}.feedpoint.shield`) }] : joints;
     this.checkTerminals(ports, parts);
     this.checkGeometry();
     // A part that is left out takes with it what it carries, which is said once.
@@ -238,7 +243,7 @@ class Compiler {
     for (const i of this.issues) { i.message = named(i.message); i.fixes = i.fixes.map((f) => ({ ...f, label: named(f.label) })); }
     this.issues.sort((a, b) => order[a.level] - order[b.level]);
     return {
-      strands: this.strands, supports: this.supports, ports, parts, values: this.values, places: this.places, along: this.along, ties: [...this.ties.values()],
+      strands: this.strands, supports: this.supports, outlines: this.outlines(), ports, ...(aperture ? { aperture } : {}), parts, values: this.values, places: this.places, along: this.along, ties: [...this.ties.values()],
       rails: this.rails, shorter: this.shorter, names: this.names, turned: [...this.turned], outward: this.order, same: this.same, touch: this.touch, issues: this.issues, ok: !this.issues.some((i) => i.level === "error"),
     };
   }
@@ -355,7 +360,7 @@ class Compiler {
 
   /** A button for each support that carries nothing yet, for something that has none. Without any support, a button for a mast. */
   private homes(b: Block, prop: string): Fix[] {
-    if (!["element", "boom", "wire"].includes(b.type) || (prop !== "mount" && prop !== "from")) return [];
+    if (!["element", "boom", "wire", "dish", "horn"].includes(b.type) || (prop !== "mount" && prop !== "from")) return [];
     if (!this.p.blocks.some((s) => s !== b && SPECS[s.type].family === "support")) return [{ label: "Add a mast", apply: (p) => onNewMast(p, b.id, prop, this.o) }];
     const used = new Set(this.p.blocks.flatMap((x) => [x.mount, x.from, x.to, ...(x.via ?? [])].flatMap((m) => m?.on ?? [])));
     return this.p.blocks.filter((s) => s !== b && SPECS[s.type].family === "support" && SPECS[b.type].mountsOn.includes(s.type) && s.mount?.on && !used.has(s.id) && !(b.type === "wire" && s.mount.on === b.to?.on)).slice(0, 2)
@@ -470,8 +475,61 @@ class Compiler {
         const { at } = this.mounted(b, b.mount, "mount");
         return rail([at, add(at, [this.val(b, "length"), 0, 0])], [1, 0, 0], { base: 0 });
       }
+      case "dish": {
+        const { at } = this.mounted(b, b.mount, "mount"), { ahead, below } = focusOf(this.dishOf(b)), axis = toward(this.val(b, "heading"), this.val(b, "tilt"));
+        const focus = add(at, add(scale(axis, ahead), scale(above(axis), -below)));
+        return rail([at, focus], axis, { focus: dist(at, focus) });
+      }
+      case "horn": {
+        const { at: held, on } = this.mounted(b, b.mount, "mount"), long = hornLength(this.hornOf(b), LIGHT / this.o.designMHz), dish = on?.type === "dish" ? this.places[on.id] : undefined;
+        const at = dish ? this.rails[on!.id].points[1] : held; // at the focus, whatever a file says
+        const axis = dish ? scale(sub(dish, at), 1 / dist(dish, at)) : toward(this.val(b, "heading"), this.val(b, "tilt")), back = dish ? sub(at, scale(axis, long)) : at;
+        this.places[b.id] = at;
+        return rail([back, add(back, scale(axis, long))], axis);
+      }
       default: throw new Left();
     }
+  }
+
+  // ---------- dishes and horns ----------
+
+  private dishOf(b: Block): DishShape {
+    return { diameter: this.val(b, "diameter"), focal: propText(b, "focal") ? this.val(b, "focal") : (this.values[`${b.id}.focal`] = +usualFocal(b)), offset: b.kind === "offset", error: this.val(b, "error") };
+  }
+  private hornOf(b: Block): HornShape {
+    switch (propText(b, "kind")) {
+      case "known": return { kind: "known", beam: this.val(b, "beam") };
+      case "rect": return { kind: "rect", width: this.val(b, "width"), height: this.val(b, "height"), flare: this.val(b, "flare") };
+      default: return { kind: "round", diameter: this.val(b, "diameter"), flare: this.val(b, "flare") };
+    }
+  }
+
+  private outlines(): Compiled["outlines"] {
+    return this.p.blocks.flatMap((b) => {
+      const r = this.rails[b.id];
+      if (!r || (b.type !== "dish" && b.type !== "horn")) return [];
+      return [{ block: b.id, lines: b.type === "dish" ? dishLines(this.dishOf(b), r.points[0], r.axis) : hornLines(this.hornOf(b), LIGHT / this.o.designMHz, r.points[0], r.axis, fieldOf(r.axis, propText(b, "polarization") as Aperture["polarization"])) }];
+    });
+  }
+
+  /** The horn that the radio feeds, with its dish. */
+  private aperture(parts: CircuitPart[]): Aperture | undefined {
+    const seen = this.fed(parts), reached = (b: Block) => terminalsOf(b, this.p).filter((t) => seen.has(this.find(t.ref))).length;
+    const horns = this.p.blocks.filter((b) => b.type === "horn" && this.rails[b.id]), fed = horns.filter((b) => reached(b) === 2), b = fed[0];
+    for (const d of this.p.blocks) if (d.type === "dish" && this.rails[d.id] && !horns.some((h) => h.mount?.on === d.id)) {
+      const loose = this.p.blocks.find((h) => h.type === "horn" && !h.mount?.on);
+      this.issue("warn", "no-feedhorn", `${this.name(d.id)} has no feedhorn, so it does nothing.`, { block: d.id, fixes: [loose ? setPropsFix(`Put ${this.name(loose.id)} at its focus`, loose.id, { mount: { on: d.id, at: "focus" } })
+        : { label: "Add a feedhorn", apply: (p) => addBlock(p, { type: "horn", mount: { on: d.id, at: "focus" } }).project }] });
+    }
+    if (!b) return undefined;
+    if (fed[1]) this.issue("error", "two-antennas", `The radio is connected to ${this.name(b.id)} and to ${this.name(fed[1].id)}. Only one feedhorn can be calculated at a time.`, { block: fed[1].id });
+    const wires = this.p.blocks.filter((x) => SPECS[x.type].family === "conductor" && this.rails[x.id]), both = wires.find(reached);
+    if (both) this.issue("error", "two-antennas", `The radio is connected to ${this.name(b.id)} and to ${this.name(both.id)}. A feedhorn can't be calculated together with conductors.`, { block: both.id });
+    else if (wires.length) this.issue("info", "left-aside", `The radio feeds ${this.name(b.id)}, so ${wires.length > 1 ? "the other antennas aren't" : `${this.name(wires[0].id)} ${this.is(wires[0].id)}n't`} part of the calculation.`, { block: wires[0].id });
+    const on = this.byId.get(b.mount?.on ?? ""), dish = on?.type === "dish" ? on : undefined, r = this.rails[(dish ?? b).id], reflector = dish && this.dishOf(dish);
+    const at = dish ? r.points[0] : r.points[1], low = at[2] - (reflector ? (reflector.diameter / 2) * Math.hypot(r.axis[0], r.axis[1]) : 0);
+    if (this.o.ground.kind !== "free" && low < -1e-6) this.issue("warn", "below-ground", `${this.name((dish ?? b).id)} goes ${this.show(-low)} below ground. Raise it.`, { block: (dish ?? b).id, prop: "mount" });
+    return { horn: b.id, ...(dish ? { dish: dish.id, reflector } : {}), feed: this.hornOf(b), at, axis: r.axis, polarization: propText(b, "polarization") as Aperture["polarization"], swr: this.val(b, "swr") };
   }
 
   private turn(b: Block, text: string) {
@@ -724,7 +782,7 @@ class Compiler {
 
   private conductors(b: Block) {
     const r = this.rails[b.id];
-    if (!r) return;
+    if (!r || SPECS[b.type].family === "aperture") return;
     if (!conducts(b)) { this.supports.push({ block: b.id, a: r.points[0], b: r.points[1] }); return; }
     const radius = this.val(b, "diameter") / 2;
     if (b.type === "mast" || b.type === "boom") { const off = this.aside(b); this.divide(b, [{ a: add(r.points[0], off), b: add(r.points[1], off), radius }], "aluminum", "none"); return; }
@@ -1080,6 +1138,7 @@ class Compiler {
     if (b.type === "gamma") return this.places[b.id] ?? null;
     const roots = this.side(b, "antenna").map((n) => this.find(n));
     for (const root of roots) for (const e of this.ends()) if (this.find(e.node) === root) return e.at;
+    for (const h of this.p.blocks) if (h.type === "horn" && this.places[h.id] && terminalsOf(h, this.p).some((t) => roots.includes(this.find(t.ref)))) return this.places[h.id];
     for (const t of this.p.blocks) {
       if (!["transformer", "network", "tuner", "gamma"].includes(t.type) || t.id === b.id) continue;
       if (this.side(t, "radio").some((n) => roots.includes(this.find(n)))) {
@@ -1222,7 +1281,7 @@ class Compiler {
 
   private checkTerminals(ports: Port[], parts: CircuitPart[]) {
     const radios = this.p.blocks.filter((b) => b.type === "radio");
-    const conductors = this.p.blocks.some((b) => SPECS[b.type].family === "conductor");
+    const conductors = this.p.blocks.some((b) => SPECS[b.type].family === "conductor" || b.type === "horn");
     const ends = this.ends();
     if (!conductors) { this.issue("info", "empty", "Add something that radiates: an element or a wire."); return; }
     if (radios.length > 1) this.issue("error", "two-radios", "There can only be one radio.", { block: radios[1].id, fixes: radios.slice(1, 3).map((r) => ({ label: `Remove ${this.name(r.id)}`, apply: (p: Project) => removeBlock(p, r.id) })) });
@@ -1254,7 +1313,7 @@ class Compiler {
       this.issue("error", "apart", `A line joins ${where} that are ${this.show(d)} apart. Lines have no length and don't radiate. Add a wire between them instead.`, { block });
     }
     if (!this.issues.some((i) => i.level === "error") && !this.reaches(ports, parts)) {
-      const out = this.p.blocks.find((b) => this.left.has(b.id) && (SPECS[b.type].family === "conductor" || b.type === "gamma") && terminalsOf(b, this.p).some((t) => this.hasLine(t.ref)));
+      const out = this.p.blocks.find((b) => this.left.has(b.id) && (["conductor", "aperture"].includes(SPECS[b.type].family) || b.type === "gamma") && terminalsOf(b, this.p).some((t) => this.hasLine(t.ref)));
       this.issue("error", "not-driven", `The radio isn't connected through to the antenna${out ? `, because ${this.name(out.id)} ${this.is(out.id)} left out` : ""}.`, { block: radios[0]?.id, fixes: [] });
     }
   }
@@ -1298,11 +1357,9 @@ class Compiler {
     }
   }
 
-  /** Follow the circuit from the radio and see whether it arrives at a port. */
-  private reaches(ports: Port[], parts: CircuitPart[]) {
-    const src = parts.find((x) => x.kind === "source");
-    if (!src) return false;
-    const seen = new Set([src.hot, src.ret]);
+  /** Every point that the circuit leads to from the radio. */
+  private fed(parts: CircuitPart[]): Set<string> {
+    const src = parts.find((x) => x.kind === "source"), seen = new Set(src ? [src.hot, src.ret] : []);
     for (let grew = true; grew;) {
       grew = false;
       for (const x of parts) {
@@ -1310,6 +1367,11 @@ class Compiler {
         if (nodes.some((n) => seen.has(n)) && nodes.some((n) => !seen.has(n))) { nodes.forEach((n) => seen.add(n)); grew = true; }
       }
     }
+    return seen;
+  }
+  /** Whether the radio is connected through to a port. */
+  private reaches(ports: Port[], parts: CircuitPart[]) {
+    const seen = this.fed(parts);
     // Ports at one junction share a reference, which may be a bystander tied to the same support.
     const junctions = new Map<string, Set<string>>();
     for (const q of ports) junctions.set(q.ref, (junctions.get(q.ref) ?? new Set([q.ref])).add(q.node));
@@ -1531,6 +1593,8 @@ export function sideView(p: Project, c: Pick<Compiled, "along" | "rails" | "plac
   const farthest = (all: Vec3[]) => { let best: [Vec3, Vec3] = [all[0], all[0]]; for (const a of all) for (const z of all) if (apart(a, z) > apart(...best) * (1 + 1e-9)) best = [a, z]; return best; };
   /** For things without a front, the sense closer to north or to east. */
   const either = ([a, z]: [Vec3, Vec3]) => { const [n, w] = [z[0] - a[0], z[1] - a[1]]; return unit(n, w, (Math.abs(n) >= Math.abs(w) * (1 - 1e-9) ? n : -w) < 0 ? -1 : 1); };
+  const beam = p.blocks.find((b) => c.rails[b.id] && (b.type === "dish" || (b.type === "horn" && p.blocks.find((x) => x.id === b.mount?.on)?.type !== "dish"))), way = beam && c.rails[beam.id].axis;
+  if (beam && way && Math.hypot(way[0], way[1]) > 1e-3 && !p.blocks.some((b) => b.type === "element" && c.rails[b.id])) return { right: unit(way[0], way[1]), through: c.rails[beam.id].points[0] };
   const boom = p.blocks.find((b) => b.type === "boom" && c.rails[b.id]), line = boom && c.rails[boom.id].points;
   if (boom && line && apart(line[0], line[line.length - 1]) > 0) return { right: unit(line[line.length - 1][0] - line[0][0], line[line.length - 1][1] - line[0][1], fronts[boom.id] ?? frontOf(p, boom.id, c.along, c.rails)), through: line[0] };
   const lines = p.blocks.flatMap((b) => {

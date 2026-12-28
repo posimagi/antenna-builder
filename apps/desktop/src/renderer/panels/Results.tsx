@@ -31,6 +31,7 @@ const ABOUT = {
   angle: "The angle above the horizon at which the gain is highest.",
   dx: "Average gain at 2–10° above the horizon, in the direction of the highest gain, when the antenna's main lobe is at 60° or lower.",
   nvis: "Average gain at 76–88° above the horizon, in the direction of the highest gain, when the antenna's main lobe is above 60°.",
+  width: "The angle between the directions in which the gain is 3 dB lower.",
   back: "The highest gain, compared with the gain in the opposite direction at the same angle above the horizon.",
   radiated: "Radiated power as a share of the radio's output, added up over all directions.",
   output: "What the radio delivers. It is a setting of the radio.",
@@ -69,7 +70,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
     const failure = late || errors ? null : s.failure;
     const why = lost ? `Nothing can be calculated, because no engine is connected. ${s.engine?.problem ?? ""}`
       : s.project.blocks.length === 0 ? "Add an antenna and a radio to see results." : errors ? "Fix the problems below the block diagram to see results."
-        : s.compiled.issues.some((i) => i.code === "empty") ? "Add an antenna to see results." : s.engine === undefined ? "Connecting to the engine…" : failure ? failure.message : !late && s.engineIssues.some((i) => i.level === "error" && i.code.startsWith("engine-")) ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is below the block diagram.` : "Calculating…";
+        : s.compiled.issues.some((i) => i.code === "empty") ? "Add an antenna to see results." : s.engine === undefined ? "Connecting to the engine…" : failure ? failure.message : !late && s.unfit[s.band]?.word === "too small" ? s.unfit[s.band].why : !late && s.engineIssues.some((i) => i.level === "error" && i.code.startsWith("engine-")) ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is below the block diagram.` : "Calculating…";
     return (
       <section className="results" role={role} aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
         <div className="empty"><p>{why}</p>
@@ -80,7 +81,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
     );
   }
   const f = focus.figures, word = s.pinned?.word, pin = s.pinned?.answers[s.band], old = pin?.focus, all = f.beamwidth === null && f.frontToBack < 1.5;
-  const { grid } = focus.pattern, free = grid.dTheta * (grid.thetas - 1) > 90, high = f.elevation > 70 && !free, side = high ? 30 : f.elevation, outer = Math.max(f.gain, old?.figures.gain ?? -99), far = reach(f);
+  const { grid } = focus.pattern, free = grid.dTheta * (grid.thetas - 1) > 90, high = f.elevation > 70 && !free, side = high ? 30 : f.elevation, outer = Math.max(f.gain, old?.figures.gain ?? -99), far = reach(f), horn = !!s.compiled.aperture && !s.compiled.aperture.dish, width = (q: typeof f) => (q.beamwidth === null ? "none" : `${+q.beamwidth.toPrecision(3)}°`);
   return (
     <section className={`results ${s.fresh ? "" : "stale"}`} role={role} aria-label="Results" aria-busy={s.busy}>
       <h2>Results at {mhz(focus.f)} MHz {s.busy && <span className="busy">calculating {answer.points.length} of {answer.expected}</span>}
@@ -98,8 +99,9 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
         <Tile label="SWR" value={focus.swr < 100 ? swrText(focus.swr) : ">100"} good={+focus.swr.toFixed(2) < GOOD.swr} about={`At the radio, for ${format(answer.z0, "resistance")}.`} note={pin ? `${word} ${swrText(swrAt(pin.points, focus.f))}` : undefined} />
         <Tile label="Gain" value={db(f.gain, " dBi")} note={old ? `${word} ${db(old.figures.gain)}` : undefined} about={ABOUT.gain} />
         <Tile label="Best angle" value={f.gain <= -60 ? "none" : `${angle(f.elevation)}° up`} note={old ? `${word} ${angle(old.figures.elevation)}°` : f.gain <= -60 ? undefined : all ? "all around" : `toward ${f.bearing}°`} about={ABOUT.angle} />
-        <Tile label={REACH[far].label} value={db(f[far], " dBi")} note={old ? `${word} ${db(old.figures[far])}` : undefined} about={ABOUT[far]} />
-        <Tile label="Front-to-back" value={high || f.frontToBack < 0.05 ? "none" : `${f.frontToBack.toFixed(1)} dB`} note={old ? `${word} ${old.figures.frontToBack < 0.05 ? "none" : old.figures.frontToBack.toFixed(1)}` : undefined} about={ABOUT.back} />
+        {focus.pattern.peak ? <Tile label="Beamwidth" value={width(f)} note={old ? `${word} ${width(old.figures)}` : undefined} about={ABOUT.width} />
+          : <Tile label={REACH[far].label} value={db(f[far], " dBi")} note={old ? `${word} ${db(old.figures[far])}` : undefined} about={ABOUT[far]} />}
+        {horn ? <Tile label="Front-to-back" value="–" about="Not computed for a feedhorn without a dish." /> : <Tile label="Front-to-back" value={high || f.frontToBack < 0.05 ? "none" : `${f.frontToBack.toFixed(1)} dB`} note={old ? `${word} ${old.figures.frontToBack < 0.05 ? "none" : old.figures.frontToBack.toFixed(1)}` : undefined} about={ABOUT.back} />}
         <Tile label="Radiated" value={`${Math.round(f.radiated * 100)}%`} note={old ? `${word} ${Math.round(old.figures.radiated * 100)}%` : undefined} good={Math.round(f.radiated * 100) > GOOD.radiated} about={ABOUT.radiated} />
       </div>
       {s.stability && !s.stability.stable && <p className="unstable" role="alert"><b>⚠ This calculation isn't stable.</b> {s.stability.reason}</p>}

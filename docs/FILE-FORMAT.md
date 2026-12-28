@@ -87,7 +87,7 @@ Every part has a `type`. Everything else can be left out and then has its usual 
 | Written as | Meaning |
 |---|---|
 | `on: ground` | On the ground, at the origin |
-| `on: mast at top` | At a named place: `top` and `base` of anything upright, `start`, `center`, and `end` of a boom, and so on |
+| `on: mast at top` | At a named place: `top` and `base` of anything upright, `start`, `center`, and `end` of a boom, `focus` of a dish, and so on |
 | `on: boom at 2.6 m` | At a distance from its start or base |
 | `on: driven at 25%` | At a part of its length |
 | `on: boom at 2.6 m, bonded` | The same, and electrically connected there. Without `bonded`, a part is only held |

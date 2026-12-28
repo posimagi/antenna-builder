@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { dishBeam, fitHorn, hornBeam, waveOf } from "@app/analysis/aperture";
 import {
   type Block, blockNames, cableAt, canConnect, canMatch, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, feedPlace, format, INCH, isDriven, isLoop, isPost, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
   propText, setByOf, shownTerminals, SPECS, swapSides, type Terminal, terminalsOf, tiesOf, toInput, turnsFor, updateBlock, usualPlace, wireInputs, wireSetBy, withUnit,
 } from "@app/core";
-import { bandFor, bandOf, CABLES, cableOf, designMHz, freeEnd, frequencyIn, groundOf, mhz, middleOf, sectionsOf } from "@app/parts";
+import { bandFor, bandOf, CABLES, cableOf, designMHz, freeEnd, frequencyIn, groundOf, hornIssues, mhz, middleOf, sectionsOf } from "@app/parts";
 import { shown } from "../commands.ts";
 import { deleteSelection, duplicateSelection, niceStep, swrText } from "../diagram/Diagram.tsx";
 import { match, trim } from "../solver.ts";
@@ -72,7 +73,7 @@ function Field({ label, value, kind, help, computed, step, put, check, places, e
       <label htmlFor={id} title={help}>{label}</label>
       {places?.length ? <span className="combo">{input}<select aria-label={`Usual places for ${label.toLowerCase()}`} value={places.includes(value) ? value : ""}
         onChange={(e) => { if (apply(e.target.value)) setDraft(null); endGesture(); }}>{!places.includes(value) && <option value="" hidden />}{places.map((p) => <option key={p} value={p}>{placeName(p) ?? p}</option>)}</select></span> : input}
-      {shows && !error && <span className="comes-to">= {shows}</span>}
+      {shows && !error && !(value === "" && shows === empty) && <span className="comes-to">= {shows}</span>}
       {error && <p id={`${id}h`} role="alert" className="wrong">{error}</p>}
     </div>
   );
@@ -95,7 +96,7 @@ function Computed({ label, value, from }: { label: string; value: string; from: 
 }
 
 /** Places with a name on something that carries other parts. */
-const placesOn = (host: Block): string[] => (isPost(host.type) ? ["top", "base"] : host.type === "feedline" ? [] : host.type === "boom" ? ["start", "center", "end"]
+const placesOn = (host: Block): string[] => (isPost(host.type) ? ["top", "base"] : host.type === "feedline" ? [] : host.type === "boom" ? ["start", "center", "end"] : host.type === "dish" ? ["focus"]
   : [endIds(host)[0], "center", ...(host.via ?? []).map((_, i) => `bend ${i + 1}`), endIds(host)[1]]);
 /** The usual ones for a setting of a part itself. A third of the way is where an off-center-fed dipole has its feedpoint. */
 const placesFor = (b: Block): string[] => (b.type === "boom" ? ["start", "center", "end"] : b.type === "wire" ? ["center", "33%"] : isUpright(b) ? ["base", "center", "33%"] : ["center", "33%", "end1", "end2"]);
@@ -121,7 +122,7 @@ function Prop({ b, s }: { b: Block; s: PropSpec }) {
   const usual = b[s.key] === undefined && s.kind === "length" && v !== undefined && units() === "feet" && /^[\d.]+ (mm|cm|m)$/.test(propText(b, s.key)) ? toInput(v, "length", "feet") : propText(b, s.key);
   const step = s.whole ? 1 : s.kind === "length" && v ? niceStep(v, units()) : s.kind === "angle" ? Math.PI / 180 : undefined;
   const place = s.kind === "place";
-  return <Field label={s.label} kind={s.kind as Kind | "place" | "text"} value={place && s.key === "feed" ? feedPlace(b) : usual} help={s.help} empty={s.empty} computed={v} step={step}
+  return <Field label={s.label} kind={s.kind as Kind | "place" | "text"} value={place && s.key === "feed" ? feedPlace(b) : usual} help={s.help} empty={typeof s.empty === "function" ? s.empty(b) : s.empty} computed={v} step={step}
     places={place ? placesFor(b) : undefined} put={(p, t) => updateBlock(p, b.id, { [s.key]: t || undefined })} check={(p) => complaint(p, b.id, s.key)} />;
 }
 
@@ -160,7 +161,7 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
   const host = project.blocks.find((x) => x.id === m?.on), ground = m?.on === "ground", loop = which === "to" && isLoop(b), wire = b.type === "wire";
   const pick = (on: string) => edit((p) => {
     if (!on) return wire && which === "to" ? freeEnd(p, b.id, units()) : putMount(p, b.id, which, undefined);
-    const to = p.blocks.find((x) => x.id === on), at = !to ? undefined : on === b.id ? "near" : isPost(to.type) ? "top" : to.type === "feedline" ? (units() === "feet" ? "1 ft" : "0.3 m") : to.type === "boom" ? "center" : endIds(to)[0];
+    const to = p.blocks.find((x) => x.id === on), at = !to ? undefined : on === b.id ? "near" : isPost(to.type) ? "top" : to.type === "feedline" ? (units() === "feet" ? "1 ft" : "0.3 m") : to.type === "boom" ? "center" : to.type === "dish" ? "focus" : endIds(to)[0];
     // A wire tied to a conductor, or radials on a metal mast, are usually meant to be connected to it. A loop is fed at its start or closed there.
     const bonded = on === b.id ? b.fed === true : !!to && conducts(to) && (wire || b.type === "radials" || b.type === "counterpoise") && to.type !== "boom";
     return putMount(p, b.id, which, { on, ...(at ? { at } : {}), ...(bonded ? { bonded } : {}) }, wire && which === "to" ? { setBy: "supports" } : {});
@@ -175,7 +176,7 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
   return (
     <>
       {!standing && <Choice label={label} value={m?.on ?? ""} onPick={pick} options={options} />}
-      {host && !loop && <Field label={host.type === "feedline" ? "From antenna end" : "Position on it"} help={host.type === "feedline" ? "Distance along the coax from its antenna end." : "A place such as its center, a distance along it, or a percentage."} kind="place" value={m?.at ?? (host.type === "feedline" ? "" : usualPlace(host))} computed={which === "mount" ? along : undefined} places={placesOn(host)} put={(p, t) => change({ at: t || undefined })(p)} check={bad} />}
+      {host && !loop && host.type !== "dish" && <Field label={host.type === "feedline" ? "From antenna end" : "Position on it"} help={host.type === "feedline" ? "Distance along the coax from its antenna end." : "A place such as its center, a distance along it, or a percentage."} kind="place" value={m?.at ?? (host.type === "feedline" ? "" : usualPlace(host))} computed={which === "mount" ? along : undefined} places={placesOn(host)} put={(p, t) => change({ at: t || undefined })(p)} check={bad} />}
       {canBond && <Choice label="Electrically" value={String(m?.bonded === true)} options={[["true", "Connected to it"], ["false", "Insulated from it"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
       {which === "mount" && spec.props.filter((s) => MOUNTING.includes(s.key) && s.when!(b, project)).map((s) => <Prop key={s.key} b={b} s={s} />)}
       {which === "mount" && shorter !== undefined && <Computed label="Boom effect" value={`${format(+shorter.toPrecision(2), "length", units())} shorter`} from="How much shorter the element acts on this boom. Computed from both diameters and the mounting." />}
@@ -338,6 +339,33 @@ function MatchIt({ b }: { b: Block }) {
   return <Finder b={b} word="Match" button={(f) => `Match it at ${f} MHz`} already="Already at the lowest SWR" find={() => match(b.id)} />;
 }
 
+/** What a dish and its feed do by themselves, at the marked frequency, and the best size of the feed. */
+function Aperture({ b }: { b: Block }) {
+  const compiled = useApp((s) => s.compiled), band = useApp((s) => s.band), f = useApp((s) => s.focus) ?? middleOf(bandOf(band)), [done, setDone] = useState<{ compiled: typeof compiled | null; text: string } | null>(null);
+  const a = compiled.aperture, mine = !!a && (a.horn === b.id || a.dish === b.id), wave = waveOf(f);
+  const figures = useMemo(() => (!a || !mine || hornIssues(compiled, band).some((i) => i.level === "error") ? null : { horn: hornBeam(a.feed, wave), dish: a.reflector && dishBeam(a.reflector, a.feed, wave) }), [a, mine, compiled, band, wave]);
+  useEffect(() => { setDone((d) => (d && !d.compiled ? { ...d, compiled } : d?.compiled === compiled ? d : null)); }, [compiled]); // it holds for this version only
+  if (!a || !mine || !figures) return null;
+  const share = (v: number) => `${(v * 100).toFixed(0)}%`, dBi = (v: number) => `${(10 * Math.log10(v)).toFixed(1)} dBi`, { dish, horn } = figures, at = `at ${mhz(f)} MHz`;
+  const fit = () => {
+    const best = fitHorn(a.reflector!, a.feed, wave), show = (v: number) => toInput(+v.toPrecision(3), "length", units()), set: Record<string, string> = {};
+    if (best.kind === "known") set.beam = toInput(+best.beam.toPrecision(3), "angle");
+    else { if (best.kind === "round") set.diameter = show(best.diameter); else { set.width = show(best.width); set.height = show(best.height); } set.flare = show(best.flare); }
+    const now = dishBeam(a.reflector!, best, wave).efficiency;
+    if (now < dish!.efficiency + 0.002) { setDone({ compiled, text: `Already the best size: efficiency ${share(dish!.efficiency)} ${at}.` }); return; }
+    setDone({ compiled: null, text: `Efficiency ${share(now)} ${at}, was ${share(dish!.efficiency)}.` });
+    edit((p) => updateBlock(p, b.id, set));
+  };
+  if (b.type === "horn") return <>
+    <Computed label="Its own gain" value={dBi(horn.gain)} from={`Of the feedhorn by itself, without a dish, ${at}. Computed from the size of its opening.`} />
+    {dish && <div className="trim"><button onClick={fit}>Fit to the dish at {mhz(f)} MHz</button><p className="help" role="status">{done?.text}</p></div>}
+  </>;
+  return dish ? <>
+    <Computed label="Efficiency" value={share(dish.efficiency)} from={`Gain compared to an ideal dish of this diameter, ${at}. ${share(dish.spill)} of the power misses the dish. Struts and losses in the feedhorn aren't included.`} />
+    <Computed label="Edge taper" value={`${dish.taper.toFixed(1)} dB`} from={`How much weaker the field of the feedhorn is at the edge of the dish than in its middle, ${at}.`} />
+  </> : null;
+}
+
 /** A selected line between two terminals, or a cable between two connectors. */
 function Line({ index }: { index: number }) {
   const project = useApp((s) => s.project), names = useApp((s) => s.compiled.names), ends = project.wires[index];
@@ -366,6 +394,7 @@ export function Inspector() {
         {what && what !== b.name && <p className="about">{what}</p>}
         {spec.props.filter((s) => !MOUNTING.includes(s.key) && (!s.when || s.when(b, project))).map((s) => <div key={s.key}><Prop b={b} s={s} />{s.key === "length" && <Trim b={b} />}</div>)}
         <MatchIt b={b} />
+        <Aperture b={b} />
         {b.type === "wire" ? <><h3>Tied to</h3><MountFields b={b} which="from" label="Near end" /><Bends b={b} /><MountFields b={b} which="to" label="Far end" /></>
           : spec.mountsOn.length > 0 && b.type !== "transformer" && <><h3>Mounting</h3><MountFields b={b} which="mount" label="Mounted on" /></>}
         <Connections b={b} />

@@ -91,8 +91,8 @@ function hear(m: FromSolver) {
     if (m.ch === "main") set({ busy: false, ...(current ? { failure: { message: m.message, raw: m.raw }, answers: without(s.answers, a.band), fresh: false } : {}) });
   } else {
     a.done = m.done;
-    const bad = m.issues.find((i) => i.instead), unsolved = m.done && m.answer && !m.answer.focus && m.issues[0];
-    if (bad) none(bad.code === "engine-too-big" ? "too large" : "too thick", bad.message); else if (unsolved) none("unsolvable", unsolved.message);
+    const bad = m.issues.find((i) => i.instead), small = m.issues.find((i) => i.level === "error" && (i.code === "horn-cutoff" || i.code === "small-dish")), unsolved = m.done && m.answer && !m.answer.focus && m.issues[0];
+    if (bad) none(bad.code === "engine-too-big" ? "too large" : "too thick", bad.message); else if (small) none("too small", small.message); else if (unsolved) none("unsolvable", unsolved.message);
     if (m.ch === "back") { if (m.done && m.answer && current) set({ answers: { ...s.answers, [a.band]: m.answer } }); }
     else {
       const patch: Partial<State> = { busy: !m.done, failure: null, engineIssues: m.issues };
@@ -161,7 +161,7 @@ export const deck = () => { const { project, band, focus } = get(); return ask<s
 
 /** Puts a dipole on the charts that hangs as high as the top of this antenna and faces the way this antenna radiates best. */
 export async function compareWithDipole() {
-  const s = get(), tops = s.compiled.strands.flatMap((x) => x.pieces.flatMap((q) => [q.a[2], q.b[2]]));
+  const s = get(), dish = s.compiled.aperture, tops = dish ? [dish.at[2]] : s.compiled.strands.flatMap((x) => x.pieces.flatMap((q) => [q.a[2], q.b[2]]));
   const height = Math.max(1, ...tops), bearing = s.answers[s.band]?.focus?.figures.bearing ?? 0;
   let mine: Pinned = { label: `dipole at ${format(height, "length", s.settings.units)}`, word: "dipole", answers: {} };
   set({ pinned: mine });

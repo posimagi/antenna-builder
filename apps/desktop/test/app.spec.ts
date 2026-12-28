@@ -41,7 +41,7 @@ test("every starter opens and gives results", async ({ page }) => {
   await shot(page, "welcome");
   for (const [name, file, band] of [["Dipole", "dipole"], ["Inverted V", "inverted-v"], ["Vertical with radials", "vertical"], ["End-fed half-wave", "efhw"], ["Fan dipole", "fan"], ["Off-center-fed dipole", "off-center"], ["ZS6BKW doublet", "doublet"],
     ["Delta loop", "delta"], ["Ground plane", "ground-plane"], ["Inverted L", "inverted-l"], ["Folded dipole", "folded"], ["Moxon beam", "moxon"], ["Gamma-matched Yagi", "gamma-yagi"], ["Hairpin-matched Yagi", "hairpin-yagi"],
-    ["Wire with a remote tuner", "remote-tuner"], ["T vertical", "tee-top"], ["Shunt-fed tower", "shunt-tower"], ["Three-element Yagi", "yagi-2m", "2m"], ["Three-element Yagi", "yagi"]]) {
+    ["Wire with a remote tuner", "remote-tuner"], ["T vertical", "tee-top"], ["Shunt-fed tower", "shunt-tower"], ["Dish with feedhorn", "dish"], ["Three-element Yagi", "yagi-2m", "2m"], ["Three-element Yagi", "yagi"]]) {
     await open(page, name, band ? [band] : undefined);
     await settled(page);
     expect(await number(page, "SWR"), name).toBeLessThan(name === "Off-center-fed dipole" ? 4 : 2); // shown on its lowest band, where it is never close to 50 ohms
@@ -55,6 +55,27 @@ test("every starter opens and gives results", async ({ page }) => {
   await shot(page, "yagi-pattern");
   await page.getByRole("tab", { name: "Power" }).click();
   await shot(page, "yagi-power");
+});
+
+test("a dish shows its beamwidth, fits its feedhorn, and says when it is too small", async ({ page }) => {
+  const field = (name: string) => page.getByRole("region", { name: "Selected part" }).getByLabel(name, { exact: true });
+  await page.getByRole("checkbox", { name: "20 m", exact: true }).check(); await expect(page.getByRole("radio", { name: "Dish with feedhorn" })).toBeDisabled(); // not for shortwave
+  await page.getByRole("checkbox", { name: "20 m", exact: true }).uncheck();
+  await open(page, "Dish with feedhorn", ["3cm"]); await settled(page);
+  expect(await number(page, "Gain")).toBeGreaterThan(33); expect(await number(page, "Beamwidth")).toBeCloseTo(3.3, 0); expect(await number(page, "Radiated")).toBeGreaterThan(90);
+  await block(page, "horn").first().focus(); await page.keyboard.press("Enter");
+  const before = await field("Diameter").inputValue();
+  await page.getByRole("button", { name: /^Fit to the dish at/ }).click(); await expect(page.getByText(/^Efficiency 6\d% at .*, was 6\d%\.$/)).toBeVisible();
+  expect(await field("Diameter").inputValue()).not.toBe(before); await settled(page);
+  await field("Mounted on").selectOption({ label: "Mast" }); await expect(tile(page, "Front-to-back")).toHaveText("–"); await expect(page.locator(".check.warn")).toContainText("has no feedhorn");
+  await page.keyboard.press("Control+z"); await settled(page);
+  await block(page, "dish").first().focus(); await page.keyboard.press("Enter"); await expect(field("Efficiency")).toHaveText(/^6\d%$/);
+  await field("Diameter").fill("4 cm"); await expect(page.locator(".check.error")).toContainText("It needs at least 2."); await expect(page.locator(".results .empty")).toContainText("It needs at least 2.");
+  await field("Diameter").fill("90 cm"); await settled(page); expect(await number(page, "Gain")).toBeGreaterThan(36);
+  // Another feedhorn, dragged onto the dish from the parts list. The mast is right behind that place.
+  await block(page, "horn").first().focus(); await page.keyboard.press("Delete"); await expect(page.locator(".check.warn")).toContainText("has no feedhorn");
+  await drag(page, await middle(page.locator(".palette").getByRole("button", { name: "Feedhorn", exact: true })), await middle(block(page, "dish").locator("rect.grip")));
+  await expect(field("Mounted on")).toHaveValue("dish"); await settled(page); expect(await number(page, "Gain")).toBeGreaterThan(36);
 });
 
 test("the 3D view starts with the antenna and its pattern, and the dimensions are in a tab beside it", async ({ app, page }) => {

@@ -66,7 +66,7 @@ export function gaps(w: Wiring): { found: Gap[]; covered: Set<string> } {
   /** Whether a part leads to the antenna rather than to the radio on the side away from this connector. Without either, its name decides. */
   const leadsUp = (b: Block, plug: string): boolean => {
     const far = leadsTo(p, b, plug === "radio" ? "antenna" : "radio");
-    return !far.some((x) => x.type === "radio") && (plug === "radio" || far.some((x) => x.type === "gamma" || SPECS[x.type].family === "conductor"));
+    return !far.some((x) => x.type === "radio") && (plug === "radio" || far.some((x) => x.type === "gamma" || ["conductor", "aperture"].includes(SPECS[x.type].family)));
   };
 
   const all = p.blocks.filter((b) => !w.left.has(b.id) && !(b.type === "radio" && radios.length > 1)).flatMap((b): Open[] => {
@@ -133,6 +133,7 @@ export function gaps(w: Wiring): { found: Gap[]; covered: Set<string> } {
     if (covered.has(c.ref) || c.open.every((t) => covered.has(t))) continue;
     const spec = terminal(c.open[0])!.spec, label = (spec.plug?.label ?? spec.label).toLowerCase(), others = whole.filter((x) => x.b !== c.b && x.up !== c.up).sort((x, y) => apart(c, x) - apart(c, y)), fits = others.filter((x) => apart(c, x) === apart(c, others[0])).slice(0, 2);
     const fixes = fits.length ? fits.map((x) => (c.up ? join(x, c, `Connect to ${name(x.b.id)}`) : join(c, x, `Connect to ${name(x.b.id)}`))) : c.up ? without(c) : [];
+    if (c.b.type === "horn" && !fits.length) { say(c, `${name(c.b.id)} isn't connected, so it does nothing.`, [], [], "warn"); continue; } // a second one, for another band
     say(c, c.b.type === "radio" ? "Nothing is connected to the radio." : `${name(c.b.id)}: nothing is connected to ${/\d$/.test(label) ? "" : "the "}${label}.`, fixes, fits[0]?.quiet === "idle" ? [fits[0].ref, backAt(fits[0])] : []);
   }
   for (const c of all) if (isReturn(c.b) && !covered.has(c.ref)) say(c, `${name(c.b.id)} ${c.b.type === "radials" ? "are" : "is"}n't connected to anything.`, w.returnOf(c.ref, c.b), [], "warn");

@@ -1,6 +1,6 @@
 // Data tables. The loss of a cable follows the data sheet of a maker, within 7% from 10 MHz up. Soils are typical published values, rounded.
 
-import { type Compiled, type Ground, type Issue, type LineConstants, meantBy, type Project, setPropFix, spaced, SPECS } from "@app/core";
+import { type Compiled, CUTOFF, format, type Ground, type Issue, LIGHT, type LineConstants, meantBy, type Project, setPropFix, spaced, SPECS, type UnitSystem } from "@app/core";
 
 export interface Cable {
   id: string; label: string;
@@ -48,6 +48,17 @@ export function cableIssues(c: Compiled, band: string): Issue[] {
     const better = CABLES.filter((x) => x.z0 === cable.z0 && x.top && x.top * 1000 >= to).sort((a, b) => cableLoss(a, 1, to) - cableLoss(b, 1, to))[0];
     return [{ level: "warn", code: "cable-too-thick", message: `${c.names[block] ?? block} can't be used on ${label}. ${cable.id} works up to ${cable.top} GHz.`, block, prop: "cable", fixes: better ? [setPropFix(`Use ${better.id}`, block, "cable", better.id)] : [] }];
   });
+}
+
+/** A waveguide lets nothing through below a certain frequency, and more than one mode far above it. A dish of a few wavelengths is hardly a mirror. */
+export function hornIssues(c: Compiled, band: string, units?: UnitSystem): Issue[] {
+  const a = c.aperture; if (!a) return [];
+  const { from, label } = bandOf(band), wave = LIGHT / from, { feed, reflector } = a, least = feed.kind === "known" ? 0 : wave * CUTOFF[feed.kind], size = feed.kind === "round" ? feed.diameter : feed.kind === "rect" ? feed.width : Infinity, out: Issue[] = [];
+  if (size <= least * 1.01) out.push({ level: "error", code: "horn-cutoff", message: `${c.names[a.horn]} is too narrow for ${label}. A ${feed.kind === "round" ? "round" : "rectangular"} waveguide has to be wider than ${format(least, "length", units)}.`, block: a.horn, prop: feed.kind === "round" ? "diameter" : "width",
+    fixes: [setPropFix("Make it wider", a.horn, feed.kind === "round" ? "diameter" : "width", { value: wave * (feed.kind === "round" ? 0.76 : 0.75), kind: "length" }, units)] });
+  else if (feed.kind !== "known" && !feed.flare && size > (feed.kind === "round" ? 1.22 : 1.5) * wave) out.push({ level: "warn", code: "horn-modes", message: `${c.names[a.horn]} is wide enough for other waveguide modes on ${label}. Results are less exact.`, block: a.horn, prop: feed.kind === "round" ? "diameter" : "width", fixes: [] });
+  if (reflector && reflector.diameter < 5 * wave) out.push({ level: reflector.diameter < 2 * wave ? "error" : "warn", code: "small-dish", message: `${c.names[a.dish!]} is only ${+(reflector.diameter / wave).toPrecision(2)} wavelengths wide on ${label}. ${reflector.diameter < 2 * wave ? "It needs at least 2." : "Results are less exact below 5."}`, block: a.dish, prop: "diameter", fixes: [] });
+  return out;
 }
 
 export interface Soil { id: string; label: string; about: string; ground: Ground }

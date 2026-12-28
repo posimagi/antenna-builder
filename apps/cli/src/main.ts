@@ -53,8 +53,8 @@ try {
         const x = a.focus;
         if (x) {
           console.log(`  At ${mhz(x.f)} MHz: ${x.figures.gain.toFixed(2)} dBi at ${+x.figures.elevation.toFixed(1)}° up, bearing ${x.figures.bearing}°, front-to-back ${x.figures.frontToBack.toFixed(1)} dB`);
-          const far = reach(x.figures), r = REACH[far];
-          console.log(`  ${r.label}: ${x.figures[far].toFixed(2)} dBi, averaged from ${r.from}° to ${r.to}° up`);
+          const far = reach(x.figures), r = REACH[far], wide = x.pattern.peak?.beamwidth;
+          console.log(wide ? `  Beamwidth: ${+wide.toPrecision(3)}°` : `  ${r.label}: ${x.figures[far].toFixed(2)} dBi, averaged from ${r.from}° to ${r.to}° up`);
           for (const l of x.losses) console.log(`    ${l.label.padEnd(28)} ${format(l.watts, "power")}`);
         }
         const sure = o.quick ? null : await sim.stability(project, band, focus, new AbortController().signal);

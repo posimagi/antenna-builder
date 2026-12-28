@@ -6,7 +6,13 @@ import type { Cx } from "./complex.ts";
 const FLOOR = -99;
 const ETA = 376.730313668;
 
-export interface Pattern { grid: Grid; /** Gain in dBi for each direction, theta fastest. */ gain: Float32Array }
+export interface Pattern {
+  grid: Grid;
+  /** Gain in dBi for each direction, theta fastest. */
+  gain: Float32Array;
+  /** Where a beam is so narrow that the grid may miss its middle. */
+  peak?: { gain: number; elevation: number; bearing: number; beamwidth: number | null; radiated: number };
+}
 
 export interface PatternFigures {
   /** Peak gain, dBi, and where: elevation above the horizon and compass bearing, in degrees. */
@@ -27,6 +33,10 @@ export const REACH = { dx: { label: "DX gain", from: 2, to: 10 }, nvis: { label:
 export const reach = (f: PatternFigures): keyof typeof REACH => (f.elevation <= 60 ? "dx" : "nvis");
 
 export function combine(r: FrequencyResult, volts: Cx[], powerIn: number): Pattern | null {
+  if (r.power && r.grid) {
+    const share = (0.5 * (volts[0].re ** 2 + volts[0].im ** 2) * r.y[0]) / powerIn, dB = (g: number) => (g * share > 1e-10 ? 10 * Math.log10(g * share) : FLOOR);
+    return { grid: r.grid, gain: Float32Array.from(r.power, dB), ...(r.peak ? { peak: { ...r.peak, gain: dB(r.peak.gain), radiated: r.peak.radiated * share } } : {}) };
+  }
   if (!r.fields || !r.grid) return null;
   const { grid, fields, ports } = r, D = grid.thetas * grid.phis, gain = new Float32Array(D), k = (4 * Math.PI) / (2 * ETA * powerIn);
   for (let d = 0; d < D; d++) {
@@ -79,11 +89,13 @@ export function figures(p: Pattern): PatternFigures {
     }
     return total / count;
   };
+  const top = p.peak?.gain ?? best;
   return {
-    gain: best, elevation: 90 - bt * grid.dTheta, bearing: degrees(bp, grid),
-    frontToBack: best - at(p, bt, bp + n / 2), frontToRear: best - rear,
+    gain: top, elevation: 90 - bt * grid.dTheta, bearing: degrees(bp, grid),
+    frontToBack: top - at(p, bt, bp + n / 2), frontToRear: top - rear,
     beamwidth: l !== null && r !== null ? l + r : null, radiated: (sum * step) / (4 * Math.PI),
     dx: average(REACH.dx), nvis: average(REACH.nvis),
+    ...(p.peak ? { elevation: p.peak.elevation, bearing: p.peak.bearing, beamwidth: p.peak.beamwidth, radiated: p.peak.radiated } : {}),
   };
 }
 

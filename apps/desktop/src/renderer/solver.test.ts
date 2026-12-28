@@ -50,6 +50,8 @@ describe("asking the solver", async () => {
     say({ t: "update", ch: "back", id: last("back").id, issues: [{ level: "error", code: "engine-no-answer", message: "Unsolvable." }], answer: { ...(answer("10m") as object), focus: null } as never, done: true });
     expect(unfit()["10m"]).toEqual({ word: "unsolvable", why: "Unsolvable." });
     edit((p) => updateBlock(p, "near", { height: "9 m" })); expect(unfit()).toEqual({});
+    say({ t: "update", ch: "main", id: last("main").id, issues: [{ level: "error", code: "small-dish", message: "Too small." }], answer: null, done: true });
+    expect(Object.values(unfit())).toEqual([{ word: "too small", why: "Too small." }]);
   });
   it("passes on what there is to say about an antenna before the first result", () => {
     const m = last("main"), note = { level: "info", code: "engine-slow", message: "This is a big model." } as const;

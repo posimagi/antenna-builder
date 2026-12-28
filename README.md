@@ -1,6 +1,6 @@
 # Antenna Builder
 
-A desktop app for modeling amateur radio antennas. Construct an antenna from parts including elements, masts, booms, radials, baluns, and coax. The app utilizes the NEC backend of your choice to compute its SWR, radiation pattern, and losses.
+A desktop app for modeling amateur radio antennas. Construct an antenna from parts including elements, masts, booms, radials, dishes, baluns, and coax. The app utilizes the NEC backend of your choice to compute its SWR, radiation pattern, and losses.
 
 ## Getting started
 
@@ -10,6 +10,8 @@ A desktop app for modeling amateur radio antennas. Construct an antenna from par
 
 NEC-2 is included with the app. It is free software and suits most antennas above the ground. NEC-4.2 and NEC-5 are more advanced and can calculate buried radials. They are
 licensed separately by Lawrence Livermore National Laboratory and not included. If you have them, you can connect them using the engine selector in the app.
+
+Dishes and feedhorns are computed by the app itself, not by NEC.
 
 ## Files
 

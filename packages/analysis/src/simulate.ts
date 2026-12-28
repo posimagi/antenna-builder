@@ -1,11 +1,12 @@
 // Project in, answers out. Keeps what the engine already worked out, so that only changes to conductors cost a run.
 
 import { compile, type Compiled, dist, format, type Instead, type Issue, mesh, type Mesh, type Project, type Quality, toInput, type UnitSystem, updateBlock, type Vec3, withDetail } from "@app/core";
-import { Cancelled, type Currents, type Engine, type FrequencyResult, ohmsPerMeter } from "@app/engines";
-import { bandOf, cableIssues, designMHz, groundOf, middleOf, sweepOf } from "@app/parts";
+import { Cancelled, type Currents, type Engine, type FrequencyResult, type Job, ohmsPerMeter } from "@app/engines";
+import { bandOf, cableIssues, designMHz, groundOf, hornIssues, middleOf, sweepOf } from "@app/parts";
 import { type FeedSolution, type PartReading, reflection, solveFeed } from "./circuit.ts";
 import type { Cx } from "./complex.ts";
 import { type Look, type Match, match } from "./match.ts";
+import { calculate, noMesh } from "./sky.ts";
 import { combine, figures, type Pattern, type PatternFigures } from "./pattern.ts";
 
 export interface SolveRequest {
@@ -61,7 +62,7 @@ const starved = (f: NonNullable<Answer["focus"]>) => { const lost = f.losses.red
 
 type Known = Map<number, FrequencyResult>;
 /** Never trades a better pattern for a worse one, or for none. */
-function keep(known: Known, r: FrequencyResult) { if (!known.get(r.f)?.fields || (r.fields && !r.rough)) known.set(r.f, r); }
+function keep(known: Known, r: FrequencyResult) { const old = known.get(r.f); if (!(old?.fields ?? old?.power) || ((r.fields ?? r.power) && !r.rough)) known.set(r.f, r); }
 interface Flight { frequencies: number[]; patterns: number[]; /** Its pattern stays a rough one. */ rough: boolean; stop: AbortController; listeners: Set<(f: number) => void>; done: Promise<void> }
 const KEEP = 80; // antennas
 const LIGHT = 299.792458;
@@ -108,6 +109,10 @@ export class Simulator {
   prepare(project: Project, band: string, quality: Quality, units?: UnitSystem): { c: Compiled; m: Mesh | null; issues: Issue[]; key: string } {
     const ground = groundOf(project), c = compile(project, { ground, designMHz: designMHz(project), units });
     if (!c.ok || !c.ports.length) return { c, m: null, issues: c.issues, key: "" };
+    if (c.aperture) {
+      const issues = [...c.issues, ...cableIssues(c, band), ...hornIssues(c, band, units)], { horn: _, dish: __, ...shape } = c.aperture;
+      return { c, m: issues.some((i) => i.level === "error") ? null : noMesh(ground), issues, key: JSON.stringify([ground, shape]) };
+    }
     const m = mesh(c, ground, bandOf(band).to, quality, withDetail(this.engine.rules, project.detail));
     const issues = [...c.issues, ...this.engine.review(c, m, ground, middleOf(bandOf(band)), units), ...[this.unfit(project, band, c, m, units) ?? []].flat(), ...cableIssues(c, band)];
     const key = JSON.stringify([m.ground, m.symmetry, m.ports, m.wires.map((w) => ({ ...w, strand: 0, block: "" }))]); // everything but what a wire is called
@@ -138,6 +143,12 @@ export class Simulator {
     return { level: "error", code: "engine-too-big", message: `This antenna is too large to calculate on ${label}. ${why}, and the engine can handle ${n(most)}.${rest}`, instead, fixes: [] };
   }
 
+  /** Runs the engine, or computes a dish or a horn without it. */
+  private async work(c: Compiled, job: Job, each: (r: FrequencyResult) => void, signal: AbortSignal): Promise<void> {
+    if (!c.aperture) { await this.engine.run(job, each, signal); return; }
+    calculate(c.aperture, job.mesh.ground, job.frequencies, job.patterns, job.rough === "only", each);
+  }
+
   private recall(key: string): Known {
     const k = this.known.get(key) ?? new Map();
     this.known.delete(key);
@@ -155,7 +166,7 @@ export class Simulator {
     if (!m) { emit({ issues, answer: null, done: true }); return; }
     const known = this.recall(key), focus = focusPoint(q.band, q.focus), all = withFocus(sweepOf(bandOf(q.band)), focus);
     const wanted = q.quality === "fine" ? all : all.filter((f, i) => i % 4 === 0 || f === focus);
-    const enough = (k?: FrequencyResult) => !!k?.fields && (q.quality === "coarse" || !k.rough);
+    const enough = (k?: FrequencyResult) => !!(k?.fields ?? k?.power) && (q.quality === "coarse" || !k.rough);
     const have = (f: number) => (f === focus ? enough(known.get(f)) : known.has(f));
     const t0 = performance.now();
     const say = (done: boolean) => {
@@ -173,7 +184,7 @@ export class Simulator {
     const missing = wanted.filter((f) => !have(f) && !coming(f)).sort((a, b) => +(b === focus) - +(a === focus));
     if (missing.length) {
       const flight: Flight = { frequencies: missing, patterns: missing.includes(focus) ? [focus] : [], rough: q.quality === "coarse", stop: new AbortController(), listeners: new Set(), done: Promise.resolve() };
-      flight.done = this.engine.run({ mesh: m, ...flight, rough: q.quality === "coarse" ? "only" : "first" }, (r) => {
+      flight.done = this.work(c, { mesh: m, ...flight, rough: q.quality === "coarse" ? "only" : "first" }, (r) => {
         keep(known, r);
         for (const l of flight.listeners) l(r.f);
       }, flight.stop.signal).then(() => {}).finally(() => { flights.splice(flights.indexOf(flight), 1); if (!flights.length) this.flights.delete(key); });
@@ -208,7 +219,7 @@ export class Simulator {
     const { c, m, key } = this.prepare(project, band, "fine");
     if (!m) return null;
     const known = this.recall(key);
-    if (!known.has(f)) await this.engine.run({ mesh: m, frequencies: [f], patterns: [] }, (r) => keep(known, r), signal);
+    if (!known.has(f)) await this.work(c, { mesh: m, frequencies: [f], patterns: [] }, (r) => keep(known, r), signal);
     const r = known.get(f);
     return r ? { parts: c.parts, ports: c.ports, y: r.y } : null;
   }
@@ -255,6 +266,7 @@ export class Simulator {
 
   /** How far to trust the numbers: does half the detail give the same answer, and does the power add up? */
   async stability(project: Project, band: string, focus: number | undefined, signal: AbortSignal): Promise<Stability | null> {
+    if (this.prepare(project, band, "coarse").c.aperture) return null; // nothing there is divided
     // A part with a number of segments of its own would be compared with nearly the same thing: one segment can't be halved.
     const own = project.blocks.some((b) => b.segments), usual = own ? { ...project, blocks: project.blocks.map((b) => ({ ...b, segments: "" })) } : project;
     const at = async (project: Project, quality: Quality) => {
@@ -286,7 +298,8 @@ export class Simulator {
   }
 
   deck(project: Project, band: string, focus?: number): string {
-    const { m, issues } = this.prepare(project, band, "fine");
+    const { c, m, issues } = this.prepare(project, band, "fine");
+    if (c.aperture) throw new Error("A feedhorn isn't calculated by an engine, so there is no input for one.");
     if (!m) throw new Error(issues.find((i) => i.level === "error")?.message ?? "The model has a problem.");
     const f = focusPoint(band, focus);
     return this.engine.describe({ mesh: m, frequencies: [f], patterns: [f] });
@@ -309,7 +322,7 @@ function assemble(c: Compiled, m: Mesh, known: Known, wanted: number[], focus: n
     band: q.band, quality: q.quality, points, expected: wanted.length, whole, z0: source?.z0 ?? 50, segments: m.segments, engineSeconds,
     focus: at && pattern ? {
       f: focus, z: at.s.z, swr: at.s.swr, pattern, parts: at.s.parts, power: at.s.powerIn,
-      ...powerOf(c, at.s, figures(pattern), currents?.lost ?? null, m.ground.kind === "real"),
+      ...powerOf(c, at.s, figures(pattern), c.aperture ? 0 : currents?.lost ?? null, m.ground.kind === "real"),
       currents: currents && { ends: currents.ends, amps: currents.amps, blocks: currents.blocks },
     } : null,
   };

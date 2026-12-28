@@ -6,7 +6,7 @@
 
 import { branches } from "../posts.ts";
 import {
-  type Area, areasOf, type Block, cableAt, type Compiled, dist, frontOf, isBalanced, isBonded, isDriven, isFolded, isLoop, isPost, isUpright, isWired, kindOf, mateOf, type Mount, plugOf, type Project, propText, reach, shownTerminals, sideView, SPECS, terminalsOf, tiesOf, toBearing, type Vec3,
+  type Area, areasOf, type Block, cableAt, type Compiled, dist, focusOf, format, frontOf, isBalanced, isBonded, isDriven, isFolded, isLoop, isPost, isUpright, isWired, kindOf, mateOf, type Mount, plugOf, type Project, propText, reach, shownTerminals, sideView, SPECS, terminalsOf, tiesOf, toBearing, usualFocal, type Vec3,
 } from "@app/core";
 
 export interface Pt { x: number; y: number }
@@ -18,9 +18,9 @@ export interface Bar {
   block: string;
   kind: "support" | "metal";
   pts: Pt[];
-  /** What is drawn in place of `pts`, if that is something else: the trunk of a tree, or a building with its roof. */
+  /** What is drawn in place of `pts`, if that is something else: the trunk of a tree, a building with its roof, or the outline of a dish or a horn. */
   drawn?: Pt[];
-  /** The branches of a tree, which end on `pts`. */
+  /** The branches of a tree, which end on `pts`, or what holds the feed of a dish. */
   limbs?: [Pt, Pt][];
   /** Metres from one end of `pts` to the other. */
   length: number;
@@ -122,6 +122,8 @@ export function sideways(points: Vec3[], known: (number | null)[], middle = 0, r
 export const brief = (name: string, most = 28): string => { const all = [...name]; return all.length > most ? `${all.slice(0, most - 1).join("").trimEnd()}…` : name; };
 /** How far the trunk of a tree is from what hangs on it, how much a branch rises, and how far the trunk goes on above the top one. A roof is as wide as it is high. */
 const TREE = { off: 44, rise: 11, over: 10 }, ROOF = 40;
+/** How tall a dish is, and how long a horn, in pixels. */
+const DISH = 140, HORN = 34;
 /** Half of the longest element on a boom, from its middle to the far end. */
 const DEPTH = { x: 34, y: -46 };
 
@@ -358,6 +360,19 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     const q = c.places[b.id], off = q && through ? away(q) - away(through) : 0, across = q && through ? ahead(q) - ahead(through) : 0, s = Math.sign(off);
     return `${o.show(c.rails[b.id].length)}${Math.abs(off) > 0.05 * Math.hypot(off, across) && Math.abs(off) > 1e-3 ? `, ${o.show(Math.abs(off))} ${compass([-faces[1] * s, faces[0] * s], "to the ")}` : ""}`;
   };
+  /**
+   * A dish from the side, by its real shape as far as there is room: the curve, the focus, and what holds the feed, in pixels from its middle. It points
+   * to the right, or to the left if it points away from what is on the right.
+   */
+  const dishShape = (b: Block) => {
+    const offset = kindOf(b) === "offset", focal = clamp(c.values[`${b.id}.focal`] ?? Number(usualFocal(b)), 0.32, 0.75), f = focusOf({ diameter: 1, focal, offset, error: 0 }), deep = offset ? f.below ** 2 / ((f.ahead + Math.hypot(f.ahead, f.below)) * 2) : 0;
+    const full = offset ? f.ahead + deep : focal, turn = turned(b), curve = Array.from({ length: 17 }, (_, i) => { const u = i / 16 + (offset ? 0 : -0.5); return turn((u * u) / (4 * full) - deep, u - (offset ? 0.5 : 0)); }), focus = turn(f.ahead, -f.below);
+    return { curve, focus, arms: (offset ? [curve[0]] : [curve[0], curve[16]]).map((q): [Pt, Pt] => [q, focus]) };
+  };
+  /** From “ahead” and “up” to the drawing, for something that points up by an angle. */
+  const turned = (b: Block, size = DISH) => { const [n, w] = headingOf(b), way = ahead([n, w]) < -0.01 ? -1 : 1, t = clamp(v(b, "tilt"), -Math.PI / 2, Math.PI / 2); return (x: number, up: number): Pt => ({ x: (x * Math.cos(t) - up * Math.sin(t)) * size * way, y: -(x * Math.sin(t) + up * Math.cos(t)) * size }); };
+  const headingOf = (b: Block): [number, number] => { const h = v(b, "heading"); return [Math.cos(h), -Math.sin(h)]; };
+  const aims = (b: Block) => { const [n, w] = headingOf(b), t = v(b, "tilt"); return `${ahead([n, w]) < 0.9998 && Math.cos(t) > 0.01 ? `, toward ${degrees(n, w)}°` : ""}${Math.abs(t) > 1e-3 ? `, ${format(Math.abs(t), "angle")} ${t > 0 ? "up" : "down"}` : ""}`; };
   const label = (b: Block) => (b.type === "tree" ? TREE.off + 28 : 52) + Math.max(7.4 * brief(name(b)).length, 52, 5.9 * sizeOf(b).length - 16); // supports have their names beside them
   /** What holds each point of a wire. The end of a loop is its start, and an end that isn't tied to anything has no mount. */
   const stopsOf = (b: Block): (Mount | undefined)[] => [b.from, ...(b.via ?? []), ...(isLoop(b) ? [] : [b.to])];
@@ -401,6 +416,8 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       for (const q of inner) if (q.mount?.on === b.id && (isDriven(q, p) || p.blocks.some((x) => x.type === "gamma" && x.mount?.on === q.id))) { const s = clamp((c.along[q.id] ?? 0) / (c.rails[b.id].length || 1), 0, 1); more(0, boomPx * ((fronts[b.id] > 0 ? s : 1 - s) - k) + 146 + LANE.step * (floors.get(root(b).id)! - 1)); }
     }
     if (b.type === "radials") more(84, 215);
+    if (b.type === "dish") { const s = dishShape(b), xs = [...s.curve, s.focus].map((q) => q.x), fed = inner.some((q) => q.mount?.on === b.id) ? HORN + 130 : 20; more(Math.max(90, 30 - Math.min(...xs), s.focus.x < 0 ? fed - s.focus.x : 0), Math.max(90, 30 + Math.max(...xs), s.focus.x < 0 ? 0 : fed + s.focus.x)); }
+    if (b.type === "horn" && parent(b)?.type !== "dish") more(turned(b)(1, 0).x < 0 ? HORN + 130 : 60, HORN + 130);
     if (b.type === "counterpoise") more(lies(b) < 0 ? 184 : 0, lies(b) > 0 ? 184 : 0);
     if (b.type === "element" && isUpright(b)) more(0, loaded(b) ? 172 : 150);
     if (b.type === "element" && parent(b)?.type !== "boom" && isDriven(b, p)) more(76 + LANE.step * inner.filter((q) => q !== b && isDriven(q, p) && root(q) === root(b) && isUpright(q) === isUpright(b)).length, 0);
@@ -432,7 +449,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const fanned = (b: Block) => inner.filter((q) => isAcross(q) && q.mount?.on === b.mount?.on && Math.abs((c.along[q.id] ?? 0) - (c.along[b.id] ?? 0)) < 0.3)
     .sort((q, z) => c.rails[z.id].length - c.rails[q.id].length);
   const tops = inner.filter((b) => !["radials", "counterpoise"].includes(b.type)).flatMap((b) => c.rails[b.id].points.map((q) => q[2]));
-  const highest = Math.max(1e-6, ...tops), pad = booms.length ? 176 : (inner.some((b) => b.type === "building") ? ROOF + 58 : 74) + FAN.name * (Math.max(1, ...inner.filter(isAcross).map((b) => fanned(b).length)) - 1), least = booms.length ? 320 : 270, top = Math.max(0, ...floors.values()) > 1 ? HALF + 76 : pad;
+  const highest = Math.max(1e-6, ...tops), pad = booms.length ? 176 : inner.some((b) => b.type === "dish") ? DISH / 2 + 66 : (inner.some((b) => b.type === "building") ? ROOF + 58 : 74) + FAN.name * (Math.max(1, ...inner.filter(isAcross).map((b) => fanned(b).length)) - 1), least = booms.length ? 320 : 270, top = Math.max(0, ...floors.values()) > 1 ? HALF + 76 : pad;
   const isLoose = (b: Block) => (b.type === "choke" ? byId.get(b.mount?.on ?? "")?.type !== "feedline" : areas.get(b.id) === "antenna" && !placed(b) && !(SPECS[b.type].family === "feed" && c.places[b.id]));
   const loose = p.blocks.filter(isLoose), perRow = Math.max(1, Math.floor((width - 40) / 184)), wired = loose.some((b) => b.type === "stub" || terminalsOf(b, p).some((t) => isWired(p, t.ref))), looseRow = wired ? 78 : 64, trayHeight = loose.length ? 30 + Math.ceil(loose.length / perRow) * looseRow : 0;
   const rings = inner.filter((b) => b.type === "radials" && propText(b, "placement") !== "raised"), under = 48 + 32 * Math.max(0, ...rings.map((b) => rings.filter((q) => q.mount?.on === b.mount?.on && root(q).id === root(b).id).length - 1)); // one below the other, their names need room
@@ -462,6 +479,11 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       if (held && low > 0) rules.push({ low: 0, high: low, px: 44 });
       raise(b, low + (high - low) * (fed ? (c.values[`${b.id}.feed`] ?? c.rails[b.id].length / 2) / (c.rails[b.id].length || 1) : 0.5), fed ? 50 : 42, fed ? 50 : 42);
     } else if (b.type === "radials" && held) raise(b, z, 10, 40);
+    else if (b.type === "dish") {
+      const s = dishShape(b), ys = s.curve.map((q) => q.y), below = Math.max(...ys, s.focus.y + (inner.some((q) => q.mount?.on === b.id) ? 62 : 0)) + 10;
+      raise(b, z, 44 - Math.min(...ys), below);
+      if (z > 0) rules.push({ low: 0, high: z, px: below });
+    } else if (b.type === "horn" && held?.type !== "dish") { raise(b, z, 44, 52); if (z > 0) rules.push({ low: 0, high: z, px: 60 }); }
     else if (b.type === "wire") {
       // A wire that climbs for its length also does so in the drawing, even if all of it is small and high up.
       c.rails[b.id].points.forEach((q, i, all) => { const r = all[i + 1], rise = r && Math.abs(q[2] - r[2]) / (dist(q, r) || 1), [low, high] = r ? [Math.max(0, Math.min(q[2], r[2])), Math.max(q[2], r[2])] : [0, 0]; if (high > low && rise > 0.04) rules.push({ low, high, px: Math.min(76, 120 * rise) }); });
@@ -585,6 +607,20 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         put({ block: b.id, kind: "metal", pts, length: rail.length, width: 7, title: name(b), sub: apart && apart !== long ? `${long}, ${apart} apart` : long, label, anchor: level ? "middle" : loop ? "start" : flat ? "middle" : tilt > 0 ? "start" : "end" });
         break;
       }
+      case "dish": {
+        const { curve, focus, arms } = dishShape(b), to = (q: Pt): Pt => ({ x: at.x + q.x, y: at.y + q.y }), high = Math.min(...curve.map((q) => q.y));
+        put({ block: b.id, kind: "metal", pts: [at, to(focus)], drawn: curve.map(to), limbs: arms.map(([q, z]) => [to(q), to(z)]), length: rail.length, width: 6, title: name(b), sub: `${o.show(v(b, "diameter"))}${upAt(b)}${aims(b)}`, label: { x: at.x, y: at.y + high - 30 }, anchor: "middle", ...slide });
+        break;
+      }
+      case "horn": {
+        // In front of a dish, it looks at the middle of it, and its opening is at the focus.
+        const dish = up?.type === "dish" && host ? host.pts : null, [from, to] = dish ?? [], far = dish ? Math.hypot(to!.x - from!.x, to!.y - from!.y) || 1 : 1, side = turned(b, 1)(1, 0);
+        const u = dish ? { x: (from!.x - to!.x) / far, y: (from!.y - to!.y) / far } : side, mouth = dish ? to! : { x: at.x + u.x * (HORN + 10), y: at.y + u.y * (HORN + 10) }, back = { x: mouth.x - u.x * HORN, y: mouth.y - u.y * HORN };
+        const wide = kindOf(b) === "known" || v(b, "flare") > 0 ? 13 : 7, spot = (a: number, s: number): Pt => ({ x: back.x + u.x * a - u.y * s, y: back.y + u.y * a + u.x * s }), what = kindOf(b) === "round" ? o.show(v(b, "diameter")) : kindOf(b) === "rect" ? `${o.show(v(b, "width"))} × ${o.show(v(b, "height"))}` : `${format(v(b, "beam"), "angle")} wide`;
+        const right = dish ? u.x <= 0 : u.x >= 0, edge = right ? Math.max(back.x, mouth.x) : Math.min(back.x, mouth.x);
+        put({ block: b.id, kind: "metal", pts: [back, mouth], drawn: [spot(HORN, -wide), spot(HORN * 0.4, -7), spot(0, -7), spot(0, 7), spot(HORN * 0.4, 7), spot(HORN, wide)], length: rail.length, width: 4, title: name(b), sub: `${what}${dish ? "" : `${upAt(b)}${aims(b)}`}`, label: { x: edge + (right ? 16 : -16), y: (back.y + mouth.y) / 2 - 6 }, anchor: right ? "start" : "end", ...(dish ? {} : slide) });
+        break;
+      }
       case "counterpoise": { const s = lies(b); put({ block: b.id, kind: "metal", pts: [{ x: at.x + PAIR.gap * s, y: at.y }, { x: at.x + (PAIR.gap + 60) * s, y: at.y + 34 }], length: rail.length, width: 5, title: name(b), sub: o.show(v(b, "length")), label: { x: at.x + (PAIR.gap + 42) * s, y: at.y + 58 }, anchor: s < 0 ? "end" : "start" }); break; }
       case "radials": {
         const how = propText(b, "placement"), n = Math.min(24, v(b, "count")), top = host ? at.y + (isUpright(up!) && d < c.rails[up!.id].length / 2 ? 8 : 0) : y(base[2]), twin = fans.filter((f) => f.at.x === at.x && Math.abs(f.at.y - top) < 30).length;
@@ -639,6 +675,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   // Conductors first, because boxes line up with them.
   for (const b of inner) {
     const host = bar.get(b.id), fan = fans.find((f) => f.block === b.id);
+    if (b.type === "horn" && host) { const [q, z] = host.pts, low = Math.max(...host.drawn!.map((s) => s.y)); plug(b, "feedpoint", { x: q.x - Math.sign(z.x - q.x) * 3, y: low + 18, dx: 0, dy: 1 }); continue; }
     for (const t of shownTerminals(b, p)) {
       const id = t.spec.id;
       if (fan) {
@@ -754,6 +791,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     const box = { block: b.id, kind: SPECS[b.type].family === "feed" ? "elec" as const : "metal" as const, x: 20 + (i % perRow) * 184, y: tray! + 12 + Math.floor(i / perRow) * looseRow, w: BOX.w, h: looseRow - 14, title: name(b), sub: "drag onto a support", top: 0, loose: true };
     if (b.type === "gamma" || b.type === "load") box.sub = "drag onto a conductor";
     if (b.type === "choke") box.sub = "drag onto a feedline";
+    if (b.type === "horn") box.sub = "drag onto a dish";
     if (b.type === "stub") box.sub = isWired(p, `${b.id}.across`) ? "feedpoint not mounted" : "connect to a feedpoint";
     boxes.push(box);
     terminalsOf(b, p).filter((t) => b.type === "stub" || isWired(p, t.ref)).forEach((t, k, all) => pin(t.ref, { x: box.x + box.w / 2 + PAIR.gap * (k - (all.length - 1) / 2), y: box.y + box.h, dx: 0, dy: 1 })); // only lines that are already there

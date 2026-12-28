@@ -2,11 +2,11 @@
 
 import {
   addBlock, addLine, type Block, type BlockType, compile, conducts, connect, dist, evaluate, facing, fedEnd, FEET, FormulaError, frontOf, INCH, isLoop, isPost, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, newHeight, onlyRadials, plugOf, pointAt,
-  type Project, propText, removeBlock, setByOf, shareOf, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock, usualCoax, type Vec3,
+  type Project, propText, removeBlock, setByOf, shareOf, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock, usualCoax, usualFocal, type Vec3,
 } from "@app/core";
 import { bandOf, designMHz, groundOf, middleOf } from "./catalog.ts";
 
-export type PartId = "mast" | "tree" | "building" | "anchor" | "boom" | "driven" | "parasitic" | "vertical" | "wire" | "radials" | "counterpoise"
+export type PartId = "mast" | "tree" | "building" | "anchor" | "boom" | "driven" | "parasitic" | "vertical" | "wire" | "radials" | "counterpoise" | "dish" | "horn"
   | "coil" | "linear" | "trap" | "resistor" | "gamma" | "hairpin" | "feedline" | "transformer" | "choke" | "remote-tuner" | "network" | "stub" | "radio" | "tuner";
 
 export type PartGroup = "Supports" | "Antenna" | "On the antenna" | "Feedline" | "Shack";
@@ -24,6 +24,8 @@ export const PARTS: Part[] = [
   { id: "wire", type: "wire", label: "Wire", group: "Antenna", about: "Runs between two supports, or slopes down from one" },
   { id: "radials", type: "radials", label: "Radials", group: "Antenna", about: "Buried, on the ground, or raised" },
   { id: "counterpoise", type: "counterpoise", label: "Counterpoise", group: "Antenna", about: "A short return wire" },
+  { id: "dish", type: "dish", label: "Dish", group: "Antenna", about: "A parabolic reflector, with a feedhorn at its focus" },
+  { id: "horn", type: "horn", label: "Feedhorn", group: "Antenna", about: "An open waveguide or a horn, in front of a dish or by itself" },
   { id: "coil", type: "load", label: "Coil", group: "On the antenna", about: "Adds electrical length" },
   { id: "linear", type: "load", label: "Linear loading", group: "On the antenna", about: "Wire folded back along the conductor" },
   { id: "trap", type: "load", label: "Trap", group: "On the antenna", about: "Isolates the outer part of the wire on one band" },
@@ -143,6 +145,16 @@ export function bandFor(p: Project, id: string, values: Record<string, number>, 
   return mine && fed.some((x) => own(x) !== mine) ? mine : selected;
 }
 
+/** A dish as wide as people use it on a band, with a surface that is good enough there. */
+export function dishFor(lam: number, units?: UnitSystem): { diameter: string; error: string } {
+  const wide = lam > 0.5 ? 6 : lam > 0.2 ? 3 : lam > 0.1 ? 1.8 : lam > 0.055 ? 1.2 : lam > 0.04 ? 0.9 : lam > 0.007 ? 0.6 : 0.3;
+  return { diameter: units === "feet" ? `${+(wide / FEET).toFixed(0)} ft` : wide < 1 ? `${wide * 100} cm` : `${wide} m`, error: toInput(Math.min(0.002, +(lam / 60).toPrecision(1)), "length", units) };
+}
+/** A dish without a feedhorn. */
+const bareDish = (p: Project) => p.blocks.find((b) => b.type === "dish" && !p.blocks.some((x) => x.type === "horn" && x.mount?.on === b.id));
+/** The opening of a round horn that suits a dish with this f/D, in wavelengths. Fitted to the sizes that give the most gain. An open pipe is good enough for deep dishes. */
+const hornFor = (focal: number) => { const diameter = 0.45 + 1.48 * focal; return focal < 0.43 ? { diameter: 0.76, flare: 0 } : { diameter, flare: (diameter - 0.75) * 1.2 }; };
+
 export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project: Project; id: string } {
   const lam = LIGHT / designMHz(p);
   /** A share of a wavelength. */
@@ -223,6 +235,15 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const rail = mount && c.rails[mount.on], high = rail ? pointAt(rail, rail.named[mount.at ?? ""] ?? parseAt(mount.at, rail.length))[2] : Infinity, droop = groundOf(p).kind === "free" || lam * 0.025 < high * 0.8 ? "30 deg" : "0 deg";
       return wired(addClear(p, [180, 90, 270, 0, 135, 225, 45, 315].map((h) => ({ type: "counterpoise", length: L(0.05), heading: `${h} deg`, droop, diameter: thick("#14"), ...(mount ? { mount } : {}) }))));
     }
+    case "dish": {
+      const mount = target ?? onSupport(p)[0];
+      return put({ type: "dish", ...dishFor(lam, o.units), ...(mount ? { mount } : {}) });
+    }
+    case "horn": {
+      const on = targetBlock ?? bareDish(p);
+      const mount = on?.type === "dish" ? { on: on.id, at: "focus" } : target ?? onSupport(p)[0], { diameter, flare } = hornFor(on?.type === "dish" ? c.values[`${on.id}.focal`] ?? Number(usualFocal(on)) : 0.4);
+      return wired(put({ type: "horn", diameter: toInput(+(lam * diameter).toPrecision(3), "length", o.units), ...(flare ? { flare: toInput(+(lam * flare).toPrecision(2), "length", o.units) } : {}), ...(mount ? { mount } : {}) }));
+    }
     case "coil": case "linear": case "trap": case "resistor": {
       const hosts = p.blocks.filter((b) => (b.type === "wire" || b.type === "element") && c.rails[b.id]), host = targetBlock ?? hosts.find((b) => isDriven(b, p)) ?? hosts[0];
       const length = host ? c.rails[host.id]?.length ?? 0 : 0, there = p.blocks.filter((b) => b.mount?.on === host?.id).map((b) => (c.along[b.id] ?? 0) / (length || 1));
@@ -263,7 +284,7 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
     }
     case "network": { const w = 2 * Math.PI * designMHz(p) * 1e6; return wired(put({ type: "network", inductance: toInput(+(50 / w).toPrecision(2), "inductance"), capacitance: toInput(+(1 / (w * 100)).toPrecision(2), "capacitance") })); }
     case "tuner": case "remote-tuner": return wired(put({ type: "tuner", place: part === "tuner" ? "shack" : "remote" }));
-    case "feedline": { const fed = p.blocks.find((b) => isDriven(b, p) || b.type === "gamma"); return wired(put({ ...newCoax(p, fed && c.places[fed.id]?.[2], o.units), outside: "ignore" })); }
+    case "feedline": { const fed = p.blocks.find((b) => isDriven(b, p) || b.type === "gamma" || b.type === "horn"); return wired(put({ ...newCoax(p, fed && c.places[fed.id]?.[2], o.units), outside: "ignore" })); }
     case "choke": {
       const line = targetBlock?.type === "feedline" ? targetBlock : p.blocks.find((b) => b.type === "feedline");
       const high = line && c.places[line.id]?.[2], long = Math.min(line ? c.values[`${line.id}.length`] ?? 0 : 0, high && high > 0.6 ? high : Infinity), there = p.blocks.filter((b) => b.mount?.on === line?.id).map((b) => c.along[b.id] ?? 0);
@@ -355,6 +376,10 @@ export function duplicatePart(p: Project, id: string, units?: UnitSystem): { pro
     return addBlock(p, { ...copy, mount: { ...rest.mount, offset: [n ? size(x + k * step * n, units) : toInput(x, "length", units), w ? size(y + k * step * w, units) : toInput(y, "length", units), up] } });
   }
   if (!on) return addBlock(p, copy);
+  if (on.type === "dish") { // there is one focus, so it goes to a dish that has none yet
+    const { mount: _mount, ...loose } = copy, next = bareDish(p);
+    return addBlock(p, next ? { ...loose, mount: { on: next.id, at: "focus" } } : loose);
+  }
   if (rest.type === "element" && rest.fed === true && !isUpright(rest as Block) && on.type !== "boom") { // a fan: same height, another direction
     const there = p.blocks.filter((x) => x.type === "element" && x.mount?.on === on.id && Math.abs((c.along[x.id] ?? 0) - (c.along[id] ?? 0)) < 0.01).length;
     let turn = 0;
@@ -422,7 +447,7 @@ function ifClose(p: Project, a: string, b: string): Project {
 export function autoConnect(p: Project, id: string): Project {
   const b = p.blocks.find((x) => x.id === id)!, free = (ref: string) => !isWired(p, ref), others = p.blocks.filter((x) => x.id !== id);
   const find = (fits: (x: Block) => boolean) => others.find(fits)?.id;
-  const conductor = (x: Block) => x.type === "element" || x.type === "wire";
+  const conductor = (x: Block) => x.type === "element" || x.type === "wire" || x.type === "horn";
   const line = find((x) => x.type === "feedline" && free(`${x.id}.antenna`)), radio = find((x) => x.type === "radio" && free(`${x.id}.antenna`));
   /** Connects the antenna side of a feed part to whatever is waiting to be fed. */
   const feed = (q: Project): Project => {
@@ -475,7 +500,7 @@ export function autoConnect(p: Project, id: string): Project {
       if (b.type === "radials" && host?.type === "element" && isMatched(host, p)) return updateBlock(p, id, { mount: { ...b.mount, bonded: true } }); // a gamma match feeds it further up
       return open ? ifClose(p, `${id}.${b.type === "radials" ? "hub" : "near"}`, `${open}.antenna.shield`) : p;
     }
-    case "element": case "wire": {
+    case "horn": case "element": case "wire": {
       const meets = joinEnds(p, id);
       if (meets !== p) return meets;
       const to = find((x) => atAntenna(x) && free(`${x.id}.antenna.pin`)) ?? line;

@@ -1,5 +1,5 @@
 import { type Issue, liftRadialsFix, type Project } from "@app/core";
-import { bandOf, cableIssues } from "@app/parts";
+import { bandOf, cableIssues, hornIssues } from "@app/parts";
 import { edit, select, setBand, useApp } from "../store.ts";
 
 const WORD = { error: "Problem", warn: "Check", info: "Note" };
@@ -17,7 +17,7 @@ export function Checks() {
       ...(band && project.bands.length > 1 ? [{ label: `Remove ${bandOf(band).label}`, apply: (p: Project) => ({ ...p, bands: p.bands.filter((b) => b !== band) }) }] : []),
     ] };
   });
-  const issues = empty ? [] : [...compiled.issues, ...cableIssues(compiled, current), ...extra];
+  const issues = empty ? [] : [...compiled.issues, ...cableIssues(compiled, current), ...hornIssues(compiled, current, units), ...extra];
   const old = engineInfo?.ok ? engineInfo.problem : undefined;
   return (
     <section className="checks" aria-label="Checks" aria-live="polite">

@@ -237,7 +237,7 @@ input.soil{width:72px}
 .choices{flex:0 1 auto;min-height:0;display:grid;grid-template-columns:1fr 2fr;grid-template-rows:minmax(0,1fr);gap:10px}
 .pick-bands,.pick-design{overflow:auto;min-height:0;border:1px solid var(--line);border-radius:6px;padding:5px;display:flex;flex-direction:column;gap:3px}
 .pick-bands label,.pick-design label{flex:none;padding:3px 7px;border-radius:5px;cursor:pointer;min-height:27px}.pick-bands label:hover,.pick-design label:hover{background:var(--hover)}.pick-bands input{margin:0 8px 0 0}
-.pick-design{position:relative}.pick-design label{border:1px solid var(--line);padding-inline:10px}.pick-design label:has(:checked){background:var(--ink);color:var(--panel);border-color:var(--ink)}.pick-design label:has(:focus-visible){outline:2px solid var(--focus);outline-offset:1px}
+.pick-design{position:relative}.pick-design label{border:1px solid var(--line);padding-inline:10px}.pick-design label:has(:checked){background:var(--ink);color:var(--panel);border-color:var(--ink)}.pick-design label:has(:disabled){color:var(--muted);opacity:.6;cursor:default;background:none}.pick-design label:has(:focus-visible){outline:2px solid var(--focus);outline-offset:1px}
 .go{flex:none}
 @media (max-width:940px){
   .app{height:auto;grid-template-columns:260px minmax(0,1fr)}

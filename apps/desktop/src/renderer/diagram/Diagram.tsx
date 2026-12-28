@@ -115,6 +115,7 @@ export function Diagram() {
     for (const b of scene.bars) {
       if (b.block === not || !accepts.includes(typeOf(project, b.block))) continue;
       const hit = nearest(b, p);
+      if (typeOf(project, b.block) === "dish") hit.away = Math.max(0, Math.min(hit.away, nearest({ ...b, pts: b.drawn! }, p).away) - 20); // anywhere on it, also where the mast is behind it
       if (hit.away < 30 && (!best || hit.away < best.away)) best = { on: b.block, at: snap(hit.metres, b.length), away: hit.away, share: hit.metres / (b.length || 1) };
     }
     for (const b of scene.boxes) if (accepts.includes("feedline") && project.blocks.find((x) => x.id === b.block)?.type === "feedline" && p.x > b.x && p.x < b.x + b.w && p.y > b.y - 10 && p.y < b.y + b.h + 20) return { on: b.block, at: toInput(0.3, "length", units()) };
@@ -125,6 +126,7 @@ export function Diagram() {
     const type = typeOf(project, d.on);
     if (isPost(type)) return d.share > 0.92 ? "top" : d.at;
     if (type === "boom" || type === "feedline") return d.at;
+    if (type === "dish") return "focus";
     const [first, last] = endIds(project.blocks.find((x) => x.id === d.on)!);
     return d.share < 0.05 ? first : d.share > 0.95 ? last : d.at;
   };
@@ -205,6 +207,7 @@ export function Diagram() {
   const cancel = () => { if (drag.current && drag.current.t !== "link" && drag.current.t !== "pan") endGesture(); drag.current = null; setLive(null); setGlow(null); };
 
   const nudge = (e: React.KeyboardEvent, id: string, on?: string) => {
+    if (/^(Delete|Backspace)$/.test(e.key) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d")) { select(id); return; } // the menu's shortcut follows, for the part in focus instead of the one selected before
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       if (selected === id) document.querySelector<HTMLElement>(".fields .field :is(input,select)")?.focus(); else select(id); // a second time goes to its settings
@@ -251,7 +254,7 @@ export function Diagram() {
               else { e.stopPropagation(); select(b.block); }
             }}>
             <path className="hit" d={d + limbs} strokeWidth={Math.max(28, b.width)} />
-            {limbs && <path className="edge" d={limbs} strokeWidth={5} />}
+            {limbs && <path className="edge" d={limbs} strokeWidth={b.kind === "metal" ? 2 : 5} />}
             {b.near ? <path className="edge solid" d={tapered(b)} /> : <path className="edge" d={d} strokeWidth={b.width} />}
             {b.near ? b.hollow && <path className="core solid" d={tapered(b, 5)} /> : (b.kind === "support" || b.hollow) && <path className="core" d={d} strokeWidth={b.width - (b.hollow ? 9 : 4)} />}
             {b.ticks?.map((q, i) => <line key={i} className="tick" x1={q.x} x2={q.x} y1={q.y - 4} y2={q.y + 4} />)}
@@ -335,7 +338,7 @@ function short(s: string, room: number, strong = false): string {
 const typeOf = (p: Project, id: string): string => p.blocks.find((x) => x.id === id)?.type ?? "";
 const accepted = (p: Project, id: string): readonly string[] => { const b = p.blocks.find((x) => x.id === id); return b ? SPECS[b.type].mountsOn : []; };
 /** A position given by a formula is left for the settings panel, so that dragging never throws a formula away. */
-const canSlide = (p: Project, id: string) => { const m = p.blocks.find((x) => x.id === id)?.mount; return !!m && !references(m.at ?? "").length; };
+const canSlide = (p: Project, id: string) => { const m = p.blocks.find((x) => x.id === id)?.mount; return !!m && typeOf(p, m.on) !== "dish" && !references(m.at ?? "").length; };
 const setAt = (p: Project, id: string, at: string) => { const b = p.blocks.find((x) => x.id === id); return b?.mount && b.mount.at !== at ? updateBlock(p, id, { mount: { ...b.mount, at } }) : p; };
 
 export function deleteSelection() {

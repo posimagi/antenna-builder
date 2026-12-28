@@ -197,7 +197,7 @@ export function turnAround(p: Project, id: string): Project {
 
 /** The plug a terminal belongs to, if a cable can go there. */
 export function plugAt(p: Project, ref: string): { ref: string; second: boolean } | null {
-  const b = p.blocks.find((x) => ref.startsWith(`${x.id}.`)), t = b && SPECS[b.type].family === "feed" ? terminalsOf(b, p).find((x) => x.ref === ref) : undefined;
+  const b = p.blocks.find((x) => ref.startsWith(`${x.id}.`)), t = b && (SPECS[b.type].family === "feed" || b.type === "horn") ? terminalsOf(b, p).find((x) => x.ref === ref) : undefined;
   return t?.spec.plug ? { ref: `${b!.id}.${t.spec.plug.id}`, second: ref.endsWith(".shield") } : null;
 }
 

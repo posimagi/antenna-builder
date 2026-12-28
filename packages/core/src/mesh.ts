@@ -142,7 +142,7 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
 
   // An end is open when no other conductor, port, or ground is there. The current has to stop at it, which takes short segments to follow.
   const tip = (s: Strand, end: 0 | 1): Vec3 => (end ? s.pieces[s.pieces.length - 1].b : s.pieces[0].a);
-  const ends = c.strands.flatMap((s, i) => ([0, 1] as const).map((end) => ({ i, end, at: tip(s, end) }))), fed = c.ports.map((p) => tip(c.strands[p.strand], p.end));
+  const ends = c.strands.flatMap((s, i) => ([0, 1] as const).map((end) => ({ i, end, at: tip(s, end) }))), joints = c.ports.filter((p) => c.strands[p.strand]), fed = joints.map((p) => tip(c.strands[p.strand], p.end)); // a horn has no wires
   /**
    * Whether this feedpoint is at the end of a long wire: one of the conductors that meet there is nearly half a wavelength or longer, and they aren't
    * the two halves of a straight dipole, or of several dipoles. All of them count then, since an engine wants segments of the same length on every side.
@@ -220,7 +220,7 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
   return {
     wires, ground, shift,
     symmetry: useRing ? { sector, copies } : null,
-    ports: c.ports.map((p) => ({ wire: edges.get(p.strand)![p.end], end: p.end })),
+    ports: joints.map((p) => ({ wire: edges.get(p.strand)![p.end], end: p.end })),
     touchesSoil: real && wires.some((w) => w.buried),
     segments: wires.reduce((n, w, i) => n + w.segments * (i < sector && useRing ? copies : 1), 0),
   };

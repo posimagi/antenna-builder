@@ -5,7 +5,7 @@
 
 import { type Block, compile, evaluate, FEET, isLoop, isPost, LIGHT, type Mount, type Project, SPECS, toInput, usualCoax } from "@app/core";
 import { bandOf, BANDS, CABLES, designMHz, groundOf, middleOf } from "./catalog.ts";
-import { resonantLength, resonantLoop } from "./create.ts";
+import { dishFor, resonantLength, resonantLoop } from "./create.ts";
 import { type Starter, STARTERS } from "./starters.ts";
 
 /** The starters to choose from. Those for one part of the spectrum stand in for another one there. */
@@ -68,6 +68,8 @@ function resizeBlock(b: Block, from: number, to: number, most = Infinity, grow =
   if (k === 1 || (b.type === "feedline" && isCoax(b))) return b; // coax is as long as the way to the shack
   if (b.type === "tuner") return b;
   const out: Block = { ...b }, length = (v: unknown) => evaluate(String(v), "length");
+  if (b.type === "dish") return { ...b, ...dishFor(LIGHT / to) };
+  if (b.type === "horn") return { ...b, ...Object.fromEntries(["diameter", "width", "height", "flare"].flatMap((key) => (b[key] ? [[key, toInput(+(length(b[key]) * k).toPrecision(3), "length")]] : []))) };
   const gauge = isGauge(b.diameter), old = b.diameter === undefined ? 0 : length(b.diameter), thick = !gauge ? Math.min(old * k, Math.max(old * 2, WIDE)) : Math.min(old, LIGHT / to < 1 ? Math.min(LIGHT / to / 150, most) : Infinity);
   // What is thicker for its wavelength is resonant when it is a little shorter.
   const cut = old && Math.abs(thick / old / k - 1) > 1e-6 && (b.type === "element" || b.type === "wire" || b.type === "radials") ? resonantLength(LIGHT / to, thick) / LIGHT * to / (resonantLength(LIGHT / from, old) / LIGHT * from) : 1;

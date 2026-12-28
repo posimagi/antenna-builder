@@ -166,6 +166,44 @@ Can be on: a wire, an element, a mast, a tree, a building, an anchor point.
 
 Terminals: `near`
 
+## dish
+
+A parabolic reflector, with a feedhorn at its focus.
+
+Can be on: a mast, a tree, a building, an anchor point.
+
+| Setting | What it is | Values | Usual value |
+|---|---|---|---|
+| `kind` | Kind. The feed of an offset dish is below the beam, where it has no shadow. Most satellite dishes are offset. | `prime`: prime focus<br>`offset` | `prime` |
+| `diameter` | Diameter. Across. An offset dish is a little taller than that. | length | `60 cm` |
+| `focal` | f/D. Focal length divided by diameter. For an offset dish, that of a round one that its feed sees under the same angle: 0.6 to 0.8 for most. | number | 0.4, or 0.65 for an offset dish |
+| `heading` | Points toward. Compass bearing: 0° is north, 90° is east. | angle | `0 deg` |
+| `tilt` | Points up by. 0° is the horizon, 90° is straight up. | angle | `0 deg` |
+| `error` | Surface error. Average distance from the ideal shape (RMS). | length | `0.5 mm` |
+
+No terminals.
+
+## feedhorn
+
+An open waveguide or a horn, in front of a dish or by itself.
+
+Can be on: a dish, a mast, a tree, a building, an anchor point.
+
+| Setting | What it is | Values | Usual value |
+|---|---|---|---|
+| `kind` | Kind. Beamwidth is for horns with rings, steps, or a septum. | `round`<br>`rect`: rectangular<br>`known`: defined by its beamwidth | `round` |
+| `diameter` | Diameter. Of the opening, inside. | length | `0.76 * wavelength` |
+| `width` | H-plane width. Of the opening, inside, across the electric field. This is the wide side of the waveguide. | length | `1.2 * wavelength` |
+| `height` | E-plane width. Of the opening, inside, along the electric field. This is the narrow side of the waveguide. | length | `0.9 * wavelength` |
+| `flare` | Flare length. From where the waveguide begins to widen to the opening. 0 for an open pipe. | length | `0 mm` |
+| `beam` | 10 dB beamwidth. The full angle between the directions where it is 10 dB down. | angle | `120 deg` |
+| `polarization` | Polarization | `horizontal`<br>`vertical`<br>`circular` | `horizontal` |
+| `heading` | Points toward. Compass bearing: 0° is north, 90° is east. | angle | `0 deg` |
+| `tilt` | Points up by. 0° is the horizon, 90° is straight up. | angle | `0 deg` |
+| `swr` | SWR. At its connector, as measured or from a data sheet. It isn't computed. | number | `1.2` |
+
+Terminals: `feedpoint.pin`, `feedpoint.shield`
+
 ## coil, linear loading, trap, capacitor, resistor
 
 A coil, linear loading, a trap, a capacitor, or a resistor in series with the conductor it sits on.

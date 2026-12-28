@@ -13,7 +13,7 @@ export function areasOf(p: Project): Map<string, Area> {
     const t = parseTerminal(mine), q = byId.get(parseTerminal(other)?.block ?? "");
     return t?.block === b.id && (t.terminal === plug || t.terminal.startsWith(`${plug}.`)) && q ? [q] : [];
   }));
-  const conductor = (b: Block) => SPECS[b.type].family === "conductor" || b.type === "gamma";
+  const conductor = (b: Block) => ["conductor", "aperture"].includes(SPECS[b.type].family) || b.type === "gamma";
   for (const b of p.blocks) {
     if (SPECS[b.type].family !== "feed" || b.type === "load" || b.type === "gamma") out.set(b.id, "antenna");
     else if (b.type === "radio" || (b.type === "tuner" && b.place !== "remote")) out.set(b.id, "shack");

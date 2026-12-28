@@ -5,6 +5,8 @@ import { addPart, bandOf, BANDS, cableOf, design, DESIGNS, designMHz, groundOf, 
 import { resonantLoop } from "../src/create.ts";
 
 const look = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), of = (id: string) => DESIGNS.find((d) => d.id === id)!;
+/** The bands that a design is for. A dish is only offered from 70 cm up. */
+const bandsOf = (s: (typeof DESIGNS)[number]) => BANDS.filter((b) => !s.from || b.to >= s.from);
 const size = (p: Project, id: string, key: string) => evaluate(String(p.blocks.find((b) => b.id === id)![key]), "length");
 
 describe("a design for a band", () => {
@@ -12,7 +14,7 @@ describe("a design for a band", () => {
     for (const s of DESIGNS) { const p = design(s, s.project.bands); expect(serializeProject({ ...p, bands: s.project.bands }), s.id).toBe(serializeProject(s.project)); }
   });
   it("has nothing wrong with it on any band, from 2200 m to 1 mm", () => {
-    for (const s of DESIGNS) for (const b of BANDS) expect(look(design(s, [b.id])).issues.filter((i) => i.level !== "info").map((i) => i.message), `${s.id}, ${b.id}`).toEqual([]);
+    for (const s of DESIGNS) for (const b of bandsOf(s)) expect(look(design(s, [b.id])).issues.filter((i) => i.level !== "info").map((i) => i.message), `${s.id}, ${b.id}`).toEqual([]);
   });
   it("has segments that no engine joins by itself, whatever the bands", () => {
     // Ends that are closer than a share of a segment become one point, without a word.
@@ -56,7 +58,7 @@ describe("a design for a band", () => {
   });
   it("has coax that suits the band, and reaches down from the feedpoint", () => {
     const lost = (p: Project, id: string, f: number) => { const b = p.blocks.find((x) => x.id === id)!, k = cableOf(String(b.cable)); return ((k.k1 * Math.sqrt(f) + k.k2 * f) * size(p, id, "length")) / 30.48; };
-    for (const s of DESIGNS) for (const { id, from, to } of BANDS) {
+    for (const s of DESIGNS) for (const { id, from, to } of bandsOf(s)) {
       const p = design(s, [id]), f = (from + to) / 2, places = look(p).places;
       for (const b of p.blocks.filter((x) => x.type === "feedline" && cableOf(String(x.cable)).coax)) {
         expect(lost(p, b.id, f), `${s.id}, ${id}: ${b.length} of ${b.cable}`).toBeLessThan(from < 2000 ? 2 : 0.75);
@@ -78,7 +80,7 @@ describe("a design for a band", () => {
   it("can be in feet and inches, and is the same antenna then", () => {
     const m = design(of("yagi"), ["20m"]), f = inFeet(m), at = (p: Project, id: string) => p.blocks.find((b) => b.id === id)!;
     expect(at(f, "driven").length).toMatch(/^\d+' [\d.]+"$/); expect(at(f, "mast").height).toBe("39 ft"); expect(at(f, "coax").length).toBe("80 ft"); expect(at(f, "driven").mount!.at).toContain("'");
-    for (const s of DESIGNS) for (const { id } of BANDS) {
+    for (const s of DESIGNS) for (const { id } of bandsOf(s)) {
       const p = design(s, [id]), q = inFeet(p), a = look(p), b = look(q), c = { a: 0, b: 0 };
       expect(serializeProject(q), `${s.id}, ${id}`).not.toMatch(/: -?[\d.]+ (m|cm|mm)( - .*)?$/m); expect(b.issues.filter((i) => i.level !== "info"), `${s.id}, ${id}`).toEqual([]);
       a.strands.forEach((x, i) => { const long = (y: typeof x) => y.pieces.reduce((n, z) => n + Math.hypot(...z.a.map((v, k) => v - z.b[k])), 0); c.a = long(x); c.b = long(b.strands[i]); expect(Math.abs(c.b / c.a - 1), `${s.id}, ${id}, ${x.block}`).toBeLessThan(0.005); });

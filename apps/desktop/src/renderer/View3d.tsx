@@ -47,18 +47,31 @@ function Lines({ g, onPick }: { g: Group; onPick: () => void }) {
 
 /** Copies of a ring, spelled out for drawing. */
 function expand(c: Compiled) {
-  return c.strands.flatMap((s) => {
+  return c.outlines.flatMap((o) => o.lines.map(([a, b]) => ({ block: o.block, a, b }))).concat(c.strands.flatMap((s) => {
     const n = s.copies?.count ?? 1, o = s.copies?.center ?? [0, 0, 0];
     return Array.from({ length: n }, (_, k) => {
       const t = (2 * Math.PI * k) / n, turn = (v: Vec3): Vec3 => k ? [o[0] + (v[0] - o[0]) * Math.cos(t) - (v[1] - o[1]) * Math.sin(t), o[1] + (v[0] - o[0]) * Math.sin(t) + (v[1] - o[1]) * Math.cos(t), v[2]] : v;
       return s.pieces.map((p) => ({ block: s.block, a: turn(p.a), b: turn(p.b) }));
     }).flat();
-  });
+  }));
+}
+
+/** A pattern with steps of at least 1°, which is as fine as this view can show. Each point has the highest gain around it, so that no narrow beam gets lost. */
+function coarser({ grid: g, gain }: Focus["pattern"]): Pick<Focus["pattern"], "grid" | "gain"> {
+  const k = Math.round(1 / g.dTheta), half = Math.floor(k / 2);
+  if (k < 2 || (g.thetas - 1) % k || (g.phis - 1) % k) return { grid: g, gain };
+  const grid = { ...g, thetas: (g.thetas - 1) / k + 1, phis: (g.phis - 1) / k + 1, dTheta: g.dTheta * k, dPhi: g.dPhi * k }, out = new Float32Array(grid.thetas * grid.phis).fill(-999), round = g.phis - 1;
+  for (let p = 0; p < grid.phis; p++) for (let t = 0; t < grid.thetas; t++) {
+    let most = -999;
+    for (let i = -half; i <= half; i++) { const row = ((p * k + i + round) % round) * g.thetas; for (let j = Math.max(0, t * k - half); j <= Math.min(g.thetas - 1, t * k + half); j++) most = Math.max(most, gain[row + j]); }
+    out[p * grid.thetas + t] = most;
+  }
+  return { grid, gain: out };
 }
 
 function PatternSurface({ focus, size, at: from, color }: { focus: Focus; size: number; at: Vec3; color: THREE.Color }) {
   const geometry = useMemo(() => {
-    const { grid, gain } = focus.pattern, at: number[] = [], index: number[] = [], top = focus.figures.gain;
+    const { grid, gain } = coarser(focus.pattern), at: number[] = [], index: number[] = [], top = focus.figures.gain;
     for (let p = 0; p < grid.phis; p++) for (let t = 0; t < grid.thetas; t++) {
       const r = size * logRadius(gain[p * grid.thetas + t], top), th = (t * grid.dTheta * Math.PI) / 180, ph = (p * grid.dPhi * Math.PI) / 180;
       at.push(r * Math.sin(th) * Math.cos(ph), r * Math.sin(th) * Math.sin(ph), r * Math.cos(th));
@@ -174,7 +187,8 @@ export function View3d({ hidden }: { hidden: boolean }) {
     return c.supports.flatMap((s) => standing(project, c, s, middle).map(([a, b]) => ({ block: s.block, a, b })));
   }, [pieces, project, c]);
 
-  /** `base` is where the pattern starts: on the ground below the antenna, or in the middle of it in free space. */
+  const from = c.aperture?.at;
+  /** `base` is where the pattern starts: on the ground below the antenna, or in the middle of it in free space. That of a dish starts there. */
   const { center, base, radius, subject, small, outline } = useMemo(() => {
     const metal = pieces.flatMap((p) => [p.a, p.b]), pts = [...metal, ...posts.flatMap((s) => [s.a, s.b])];
     if (!pts.length) return { center: [0, 0, 2] as Vec3, base: [0, 0, 0] as Vec3, radius: 6, subject: [0, 0, 2] as Vec3, small: 0.1, outline: [[-6, -6, 0], [6, -6, 0], [-6, 6, 0], [6, 6, 0], [0, 0, 6]] as Vec3[] };
@@ -182,19 +196,19 @@ export function View3d({ hidden }: { hidden: boolean }) {
     const middle = (lo: number[], hi: number[]) => lo.map((l, i) => (l + hi[i]) / 2) as unknown as Vec3, half = (lo: number[], hi: number[]) => Math.hypot(...lo.map((l, i) => hi[i] - l)) / 2;
     const own = around(metal.length ? metal : pts), { lo, hi } = around(pts);
     if (!free) lo[2] = Math.min(lo[2], 0); // the ground below belongs to it, even if nothing stands on it
-    const mid = middle(lo, hi), radius = half(lo, hi) || 0.3, size = radius * PATTERN, base: Vec3 = [mid[0], mid[1], free ? mid[2] : 0];
+    const mid = middle(lo, hi), radius = half(lo, hi) || 0.3, size = radius * PATTERN, base: Vec3 = from ?? [mid[0], mid[1], free ? mid[2] : 0];
     // The room that a pattern can take, whatever its shape turns out to be, so that the view stays put when the results come in or when it is hidden.
     const room = (free ? [-90, -50, -12, 12, 50, 90] : [12, 50, 90]).flatMap((up) => Array.from({ length: 16 }, (_, i): Vec3 => {
       const e = (up * Math.PI) / 180, a = (i * Math.PI) / 8;
       return [base[0] + size * Math.cos(e) * Math.cos(a), base[1] + size * Math.cos(e) * Math.sin(a), base[2] + size * Math.sin(e)];
     }));
     return { center: mid, base, radius, subject: middle(own.lo, own.hi), small: Math.max(1e-6, half(own.lo, own.hi) / 50), outline: [...pts, ...room] };
-  }, [pieces, posts, free]);
+  }, [pieces, posts, free, from]);
 
   const front = useMemo(() => facing(project, c), [project, c]);
 
   const groups = useMemo(() => {
-    const out = new Map<string, Group>(), current = fresh ? focus?.currents : null, most = current ? Math.max(...current.amps) || 1 : 1;
+    const out = new Map<string, Group>(), shapes = new Set(c.outlines.map((o) => o.block)), current = fresh ? focus?.currents : null, most = current ? Math.max(...current.amps) || 1 : 1;
     const add = (block: string, a: ArrayLike<number>, b: ArrayLike<number>, color: THREE.Color, width: number) => {
       const g = out.get(block) ?? { block, ends: [], colors: [], width };
       g.ends.push(a[0], a[1], a[2], b[0], b[1], b[2]);
@@ -209,9 +223,10 @@ export function View3d({ hidden }: { hidden: boolean }) {
         tint.copy(colors.quiet).lerp(colors.hot, Math.sqrt(amps / most));
         add(block, current.ends.subarray(i * 6, i * 6 + 3), current.ends.subarray(i * 6 + 3, i * 6 + 6), tint, on ? 5.5 : 3);
       });
-    } else for (const p of pieces) add(p.block, p.a, p.b, selected === p.block ? colors.sel : colors.metal, selected === p.block ? 5.5 : 3);
+    }
+    for (const p of current ? pieces.filter((q) => shapes.has(q.block)) : pieces) add(p.block, p.a, p.b, selected === p.block ? colors.sel : colors.metal, selected === p.block ? 5.5 : 3);
     return [...out.values()];
-  }, [posts, pieces, focus, fresh, colors, selected]);
+  }, [posts, pieces, c, focus, fresh, colors, selected]);
 
   const grid = useMemo(() => { const unit = system === "feet" ? 0.3048 : 1, raw = (radius * 2.6) / 10 / unit, p = 10 ** Math.floor(Math.log10(raw)), step = (raw / p > 5 ? 10 * p : raw / p > 2 ? 5 * p : raw / p > 1 ? 2 * p : p) * unit; return { step, size: step * 10 }; }, [radius, system]);
   const [north, west] = base.map((x) => Math.round(x / grid.step) * grid.step || 0); // below the antenna, with its lines at whole steps
@@ -230,7 +245,7 @@ export function View3d({ hidden }: { hidden: boolean }) {
         </Canvas>
       </Guard>
       <div className="overlay"><span><b>Grid</b> {format(grid.step, "length", system).replace(/\.00 /, " ")}</span>
-        {antenna && focus && <span className="amps"><b>Current</b> Low <i /> High</span>}
+        {antenna && focus?.currents?.amps.length ? <span className="amps"><b>Current</b> Low <i /> High</span> : null}
         <span className="grow" />
         <div><button disabled={!focus} onClick={() => setSurface(!surface)}>{surface ? "Hide pattern" : "Show pattern"}</button><button onClick={() => setAntenna(!antenna)}>{antenna ? "Hide antenna" : "Show antenna"}</button></div></div>
     </div>

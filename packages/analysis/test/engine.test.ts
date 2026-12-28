@@ -182,7 +182,7 @@ describe.skipIf(!path)("with NEC-5", () => {
   });
 
   it("gives every starter a sensible answer", async () => {
-    for (const s of STARTERS) {
+    for (const s of STARTERS.filter((x) => x.id !== "dish")) { // which no engine calculates
       let last: Update | null = null;
       await sim.solve({ project: s.project, band: s.project.bands[0], quality: "fine" }, (u) => { last = u; }, never);
       const a = (last as Update | null)!.answer!;

@@ -2,12 +2,12 @@
 
 import { parseProject, type Project } from "@app/core";
 
-export interface Starter { id: string; label: string; /** The starter it stands in for, on bands closer to its own. */ like?: string; readonly project: Project }
+export interface Starter { id: string; label: string; /** The lowest frequency that it makes sense for, in MHz. */ from?: number; /** The starter it stands in for, on bands closer to its own. */ like?: string; readonly project: Project }
 
 /** Read the first time it is asked for. */
-function starter(id: string, label: string, text: string, like?: string): Starter {
+function starter(id: string, label: string, text: string, like?: string, { from, ground = "average" }: { from?: number; ground?: string } = {}): Starter {
   let read: Project | null = null;
-  return { id, label, ...(like ? { like } : {}), get project() { return (read ??= parseProject(`format: 2\nground: average\n${text}`)); } };
+  return { id, label, ...(like ? { like } : {}), ...(from ? { from } : {}), get project() { return (read ??= parseProject(`format: 2\nground: ${ground}\n${text}`)); } };
 }
 
 /** A mast, and a dipole of some kind fed through a balun and coax. */
@@ -361,4 +361,18 @@ connections:
   - coax.antenna to balun.radio
   - coax.radio to radio.antenna
 `, "hairpin-yagi"),
+  // In free space, so that the gain is that of the dish. Pointed at the horizon over soil, the reflection from the ground would add up to 6 dB.
+  starter("dish", "Dish with feedhorn", `
+name: 23cm dish
+bands: [23cm]
+parts:
+  mast: {type: mast, on: ground, height: 3 m}
+  dish: {type: dish, on: mast at top, diameter: 3 m, error: 2 mm}
+  horn: {type: feedhorn, on: dish at focus, diameter: 179 mm}
+  coax: {type: feedline, cable: LMR-600, length: 10 m}
+  radio: {type: radio, power: 100 W}
+connections:
+  - coax.antenna to horn.feedpoint
+  - coax.radio to radio.antenna
+`, undefined, { from: 400, ground: "free space" }),
 ];

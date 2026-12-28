@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { emptyProject, type Project } from "@app/core";
-import { bandMenu, design, DESIGNS, inFeet } from "@app/parts";
+import { bandMenu, bandOf, design, DESIGNS, inFeet } from "@app/parts";
 import { changeSettings, load, mayLeave, openProject, useApp } from "../store.ts";
 
 /** Where every antenna begins. It takes the place of the drawing until something is chosen. */
@@ -8,7 +8,9 @@ export function NewAntenna() {
   const settings = useApp((s) => s.settings), [bands, setBands] = useState<string[]>([]), [picked, setPicked] = useState<string | null>(null), [first] = useState(!settings.started);
   const ready = async () => { if (!settings.started) await changeSettings({ started: true }); };
   const start = async (p: () => Project) => { if (!(await mayLeave())) return; await ready(); load(p(), null); };
-  const chosen = DESIGNS.find((d) => d.id === picked), possible = !!chosen && bands.length > 0;
+  /** A dish for shortwave would be as large as a stadium. */
+  const fits = (d: (typeof DESIGNS)[number]) => !d.from || bands.every((b) => bandOf(b).to >= d.from!);
+  const chosen = DESIGNS.find((d) => d.id === picked && fits(d)), possible = !!chosen && bands.length > 0;
   const low = bandMenu("global").find((b) => bands.includes(b.id))?.label, note = bands.length < 2 ? undefined : picked === "fan" ? "Makes a dipole for each of the bands" : `Makes it for ${low}, the lowest of the bands`;
   return (
     <form className="new" onSubmit={(e) => { e.preventDefault(); if (possible) void start(() => (settings.units === "feet" ? inFeet(design(chosen, bands)) : design(chosen, bands))); }}>
@@ -19,7 +21,7 @@ export function NewAntenna() {
         <fieldset title="Made for the lowest band. A fan dipole has one dipole per band."><legend>Bands</legend>
           <div className="pick-bands">{bandMenu(settings.region, bands).map((b) => <label key={b.id} className={b.popular ? "popular" : undefined}><input type="checkbox" checked={bands.includes(b.id)} onChange={(e) => setBands(e.target.checked ? [...bands, b.id] : bands.filter((x) => x !== b.id))} />{b.label}</label>)}</div></fieldset>
         <fieldset><legend>Designs</legend>
-          <div className="pick-design">{DESIGNS.map((d) => <label key={d.id}><input type="radio" name="design" className="sr" checked={picked === d.id} onChange={() => setPicked(d.id)} />{d.label}</label>)}</div></fieldset>
+          <div className="pick-design">{DESIGNS.map((d) => <label key={d.id} title={fits(d) ? undefined : "For 70 cm and shorter bands"}><input type="radio" name="design" className="sr" disabled={!fits(d)} checked={chosen?.id === d.id} onChange={() => setPicked(d.id)} />{d.label}</label>)}</div></fieldset>
       </div>
       <button className="primary go" disabled={!possible} title={possible ? note : `Choose ${!chosen && !bands.length ? "a band and a design" : chosen ? "a band" : "a design"} first`}>From design</button>
     </form>

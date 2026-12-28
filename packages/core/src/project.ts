@@ -4,7 +4,7 @@
 import { z } from "zod";
 
 export const BLOCK_TYPES = [
-  "mast", "tree", "building", "anchor", "boom", "element", "wire", "radials", "counterpoise", "load", "gamma", "stub", "network", "tuner", "transformer", "feedline", "choke", "radio",
+  "mast", "tree", "building", "anchor", "boom", "element", "wire", "radials", "counterpoise", "dish", "horn", "load", "gamma", "stub", "network", "tuner", "transformer", "feedline", "choke", "radio",
 ] as const;
 export type BlockType = (typeof BLOCK_TYPES)[number];
 

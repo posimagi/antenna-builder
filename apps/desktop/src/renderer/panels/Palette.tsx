@@ -4,7 +4,7 @@ import { dropZone, insertPart } from "../diagram/Diagram.tsx";
 import { openDialog, showDrawing } from "../store.ts";
 
 /** Two columns of about the same height, so that the list fits above the settings without scrolling. */
-const COLUMNS = [["Supports", "Antenna", "Shack"], ["On the antenna", "Feedline"]] as const;
+const COLUMNS = [["Supports", "Antenna"], ["On the antenna", "Feedline", "Shack"]] as const;
 
 export function Palette() {
   const [ghost, setGhost] = useState<{ part: Part; x: number; y: number } | null>(null), from = useRef<{ part: Part; x: number; y: number; moved: boolean } | null>(null), dragged = useRef(false);
