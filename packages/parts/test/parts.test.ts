@@ -253,6 +253,27 @@ describe("adding", () => {
     const bare = removeBlock(yagi, "mast"), mast = says(bare).find((i) => i.code === "unmounted")!.fixes; expect(mast.map((f) => f.label)).toEqual(["Add a mast"]); expect(says(mast[0].apply(bare)).filter((i) => i.level !== "info")).toEqual([]); // there is nothing to put it on
     const two = says(addPart(yagi, "radio").project).find((i) => i.code === "two-radios")!; expect(two.fixes.map((f) => f.label)).toEqual(["Remove Radio 2"]); expect(says(two.fixes[0].apply(addPart(yagi, "radio").project))).toEqual(says(yagi));
   });
+  it("puts a new mast where nothing stands, and makes it high enough", () => {
+    const says = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues, fix = (p: Project, label: RegExp) => says(p).find((i) => i.code === "unmounted")!.fixes.find((f) => label.test(f.label))!.apply(p);
+    const poor = (p: Project) => says(p).filter((i) => ["touching", "overlap", "below-ground", "too-short"].includes(i.code)).map((i) => i.message);
+    for (const band of ["160m", "80m", "20m", "2m", "70cm"]) {
+      const made = (id: string) => design(DESIGNS.find((d) => d.id === id)!, [band]);
+      for (const id of ["ground-plane", "vertical", "shunt-tower"]) { const p = addPart(made(id), "wire").project; if (says(p).some((i) => i.code === "unmounted")) expect(poor(fix(p, /mast/)), `a wire beside ${id}, ${band}`).toEqual([]); }
+      for (const id of ["dipole", "inverted-v", "fan"]) expect(poor(fix(removeBlock(made(id), "mast"), /mast/)), `${id}, ${band}`).toEqual([]);
+      const p = addPart(addPart(made("vertical"), "wire").project, "building").project, tied = says(p).some((i) => i.code === "unmounted") ? fix(p, /Tie it/) : p; expect(poor(tied), `a wire on a building, ${band}`).toEqual([]);
+    }
+  });
+  it("doesn't offer a wire a boom on the support that holds its other end", () => {
+    const p = addPart(removeBlock(design(DESIGNS.find((d) => d.id === "inverted-l")!, ["20m"]), "vertical"), "boom").project;
+    expect(p.blocks.find((b) => b.type === "boom")!.mount!.on).toBe("far");
+    expect(compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues.find((i) => i.code === "unmounted" && i.block === "top")!.fixes).toEqual([]);
+  });
+  it("gives every copy of a named part its own name", () => {
+    let p = design(DESIGNS.find((d) => d.id === "fan")!, ["40m", "20m"]); const named = p.blocks.find((b) => b.name)!;
+    const names = [1, 2, 3].map(() => { const r = duplicatePart(p, named.id); p = r.project; return p.blocks.find((b) => b.id === r.id)!.name; });
+    expect(names).toEqual([`${named.name} copy`, `${named.name} copy 2`, `${named.name} copy 3`]);
+    const again = duplicatePart(p, p.blocks.find((b) => b.name === names[1])!.id); expect(again.project.blocks.find((b) => b.id === again.id)!.name).toBe(`${named.name} copy 4`);
+  });
   it("keeps the shape of wires when a support goes away, or when their far end is untied", () => {
     const at = (p: Project, id: string) => look(p).strands.filter((s) => s.block === id).flatMap((s) => s.pieces.flatMap((q) => [q.a, q.b]));
     const near = (p: Project, q: Project, id: string, by: number) => { const a = at(p, id), b = at(q, id); expect(b.length, id).toBe(a.length); a.forEach((v, i) => expect(dist(v, b[i]), `${id}, ${i}`).toBeLessThan(by)); };

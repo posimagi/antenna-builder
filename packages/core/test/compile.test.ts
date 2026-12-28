@@ -447,6 +447,21 @@ connections: [coax.antenna.pin to small.arm1, coax.antenna.shield to small.arm2,
 `);
     expect(run(p).issues.map((i) => i.message)).toContain("Coil, coil Q: It has to be at least 1.");
   });
+  it("says that radials are in the way of the coax, not that the coax touches them", () => {
+    const p = parseProject(`format: 2
+bands: [20m]
+parts:
+  mast: {type: mast, on: ground, height: 10 m}
+  post: {type: mast, on: ground, west: 2 m, height: 3 m}
+  dipole: {type: element, on: mast at top, orientation: across, length: 10 m, fed: center}
+  radials: {type: radials, on: post at top, count: 4, length: 5 m, placement: raised}
+  coax: {type: feedline, length: 20 m, outside: include}
+  radio: {type: radio}
+connections: [coax.antenna.pin to dipole.arm1, coax.antenna.shield to dipole.arm2, coax.radio to radio.antenna]
+`), found = run(p).issues.filter((i) => i.code === "touching");
+    expect(found.map((i) => i.message)).toEqual(["The outside of Coax can't be included, because on its way down it would touch Radials."]);
+    expect(run(found[0].fixes[0].apply(p)).issues.filter((i) => i.level === "error")).toEqual([]);
+  });
   it("takes 0 m for the base, in any unit", () => {
     for (const feed of ["0", "0 m", "0.0 m", "0.00 ft", "0 ft", '0"', "0%", "0,0 m"]) expect(run(pole({ feed })).issues.filter((i) => i.level === "error"), feed).toEqual([]);
   });

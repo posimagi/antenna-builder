@@ -3,11 +3,11 @@
 
 import { highest } from "./coax.ts";
 import { coilInductance } from "./coil.ts";
-import { addCounterpoiseFix, addMastFix, addRadialsFix, bondFix, connectFix, type Fix, includeShieldFix, plugFix, setPropFix, setPropsFix } from "./fixes.ts";
+import { addCounterpoiseFix, addRadialsFix, bondFix, connectFix, type Fix, includeShieldFix, plugFix, setPropFix, setPropsFix } from "./fixes.ts";
 import { evaluate, FormulaError, type Quantity } from "./formula.ts";
 import { gaps } from "./gaps.ts";
 import { INSULATION } from "./materials.ts";
-import { removeBlock, removeLine, turnAround } from "./edits.ts";
+import { addBlock, removeBlock, removeLine, turnAround, updateBlock } from "./edits.ts";
 import type { Block, Mount, Project } from "./project.ts";
 import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isDriven, isFolded, isLoop, isMatched, isPost, isUpright, plugOf, propSpec, propText, setByOf, shareOf, SPECS, type Terminal, terminalsOf, usualPlace, wireInputs } from "./specs.ts";
 import { DIMS, FEET, format, type Kind, LIGHT, toInput, type UnitSystem } from "./units.ts";
@@ -348,10 +348,14 @@ class Compiler {
   /** A button for each support that carries nothing yet, for something that has none. Without any support, a button for a mast. */
   private homes(b: Block, prop: string): Fix[] {
     if (!["element", "boom", "wire"].includes(b.type) || (prop !== "mount" && prop !== "from")) return [];
-    if (!this.p.blocks.some((s) => s !== b && SPECS[s.type].family === "support")) return [addMastFix(b.id, prop, this.o.units)];
+    if (!this.p.blocks.some((s) => s !== b && SPECS[s.type].family === "support")) return [{ label: "Add a mast", apply: (p) => onNewMast(p, b.id, prop, this.o) }];
     const used = new Set(this.p.blocks.flatMap((x) => [x.mount, x.from, x.to, ...(x.via ?? [])].flatMap((m) => m?.on ?? [])));
-    return this.p.blocks.filter((s) => s !== b && SPECS[s.type].family === "support" && SPECS[b.type].mountsOn.includes(s.type) && s.mount?.on && !used.has(s.id)).slice(0, 2)
-      .map((s) => setPropsFix(`${b.type === "wire" ? "Tie" : "Mount"} it ${b.type === "wire" ? "to" : "on"} ${this.name(s.id)}`, b.id, { [prop]: { on: s.id, at: s.type === "boom" ? "center" : "top" } }));
+    return this.p.blocks.filter((s) => s !== b && SPECS[s.type].family === "support" && SPECS[b.type].mountsOn.includes(s.type) && s.mount?.on && !used.has(s.id) && !(b.type === "wire" && s.mount.on === b.to?.on)).slice(0, 2)
+      .map((s) => {
+        const put = setPropsFix(`${b.type === "wire" ? "Tie" : "Mount"} it ${b.type === "wire" ? "to" : "on"} ${this.name(s.id)}`, b.id, { [prop]: { on: s.id, at: s.type === "boom" ? "center" : "top" } });
+        // A wire that was meant for a higher support would run into the ground.
+        return b.type !== "wire" ? put : { ...put, apply: (p) => { const q = put.apply(p), low = compile(q, this.o).issues.find((i) => i.code === "below-ground" && i.block === b.id); return low?.fixes[0]?.apply(q) ?? q; } };
+      });
   }
 
   /** Where a mount puts something. Past the end of its support is allowed, and flagged. */
@@ -1378,8 +1382,7 @@ class Compiler {
       const [a, b] = [this.name(p.block), this.name(q.block)], rod = [p.block, q.block].map((id) => this.byId.get(id)!).find((r) => r.type === "gamma" || r.type === "load"), ends = this.sharedEnd(p, q);
       const coax = [p.block, q.block].map((id) => this.byId.get(id)!).find((r) => r.type === "feedline");
       if (coax) { // where it hangs isn't up to the user
-        if (ends ? ends.along : near.d < p.radius + q.radius + this.touch) add("touching", () => this.issue("error", "touching", `The outside of ${this.name(coax.id)} can't be included, because on its way down it would touch ${coax.id === p.block ? b : a}.`,
-          { block: coax.id, prop: "outside", fixes: [setPropFix("Ignore the outside of the coax", coax.id, "outside", "ignore")] }), coax.id);
+        if (ends ? ends.along : near.d < p.radius + q.radius + this.touch) add("touching", () => this.blocksCoax(coax.id, coax.id === p.block ? b : a), coax.id);
       } else if (ends) {
         if (ends.along) add("overlap", () => this.issue("error", "overlap", `${a} and ${b} lie on top of each other.`, { block: q.block }));
       } else if (near.d < p.radius + q.radius + this.touch) {
@@ -1397,6 +1400,11 @@ class Compiler {
       if (dist(at, there) < this.same) { const u = sub(x, at), v = sub(y, there); return { along: dot(u, v) / (norm(u) * norm(v)) > 0.9995 }; }
     }
     return null;
+  }
+
+  private blocksCoax(coax: string, what: string) {
+    this.issue("error", "touching", `The outside of ${this.name(coax)} can't be included, because on its way down it would touch ${what}.`,
+      { block: coax, prop: "outside", fixes: [setPropFix("Ignore the outside of the coax", coax, "outside", "ignore")] });
   }
 
   /** A wire with bends can run back over itself or cross itself. The engine wouldn't notice, or would take it for a joint. */
@@ -1428,7 +1436,8 @@ class Compiler {
         if (hubs && hubs > spread(ring) + spread(other) + 0.1) continue;
         if (!meet(ring, other)) continue;
         const [a, b] = [this.name(ring.block), this.name(other.block)];
-        this.issue("error", "touching", other.copies ? `${a} and ${b} cross each other. Make them shorter, or put them at different depths.` : `${b} touches ${a}. Move one of them.`, { block: other.copies ? other.block : ring.block });
+        if (this.byId.get(other.block)?.type === "feedline") this.blocksCoax(other.block, a);
+        else this.issue("error", "touching", other.copies ? `${a} and ${b} cross each other. Make them shorter, or put them at different depths.` : `${b} touches ${a}. Move one of them.`, { block: other.copies ? other.block : ring.block });
       }
     });
   }
@@ -1544,4 +1553,19 @@ export function compile(p: Project, o: CompileOptions): Compiled {
     if (!c.guessed || round > 4 || p.blocks.every((b) => r.names[b.id] === names[b.id])) return r;
     names = r.names;
   }
+}
+
+/** A mast for a part that has nothing to hang from: beyond whatever stands on the ground, and at the first height that the part fits. */
+function onNewMast(p: Project, id: string, prop: string, o: CompileOptions): Project {
+  const poor = (q: Project) => compile(q, o).issues.filter((i) => ["touching", "overlap", "below-ground", "too-short"].includes(i.code)).length;
+  const { places } = compile(p, o), north = p.blocks.flatMap((b) => (b.mount?.on === "ground" && places[b.id] ? [places[b.id][0]] : [])), half = LIGHT / o.designMHz / 2, before = poor(p);
+  const spots = north.length ? [Math.max(...north) + half, Math.min(...north) - half] : [0], heights = o.units === "feet" ? [33, 50, 65, 100, 130, 200, 20, 10, 6].map((h) => `${h} ft`) : [10, 15, 20, 30, 40, 60, 6, 3, 2].map((h) => `${h} m`);
+  let best = p, least = Infinity;
+  for (const x of spots) for (const height of heights) {
+    const r = addBlock(p, { type: "mast", height, mount: { on: "ground", ...(x ? { offset: [toInput(x, "length", o.units), toInput(0, "length", o.units), toInput(0, "length", o.units)] } : {}) } });
+    const q = updateBlock(r.project, id, { [prop]: { on: r.id, at: "top" } }), n = poor(q);
+    if (n < least) { best = q; least = n; }
+    if (n <= before) return q;
+  }
+  return best;
 }

@@ -312,11 +312,19 @@ export function freeEnd(p: Project, id: string, units?: UnitSystem): Project {
   });
 }
 
+/** "Long wire copy", and after that "Long wire copy 2". */
+function copyName(p: Project, name: string): string {
+  const first = `${name.replace(/ copy( \d+)?$/, "").slice(0, 70)} copy`, taken = new Set(p.blocks.map((b) => b.name));
+  let next = first;
+  for (let n = 2; taken.has(next); n++) next = `${first} ${n}`;
+  return next;
+}
+
 /** A copy that lands beside the original, not on top of it. It isn't connected to anything. */
 export function duplicatePart(p: Project, id: string, units?: UnitSystem): { project: Project; id: string } {
   const { id: _, name, ...rest } = structuredClone(p.blocks.find((x) => x.id === id)!);
   const c = compile(p, { ground: groundOf(p), designMHz: designMHz(p) }), lam = LIGHT / designMHz(p);
-  const copy: NewBlock = { ...rest, ...(name ? { name: `${name.slice(0, 75)} copy` } : {}) };
+  const copy: NewBlock = { ...rest, ...(name ? { name: copyName(p, name) } : {}) };
   // Across the way it runs now. A wire between supports has no heading of its own.
   const mine = c.strands.filter((x) => x.block === id).flatMap((x) => x.pieces), a = mine[0]?.a, z = mine.at(-1)?.b;
   const heading = a && z && Math.hypot(z[0] - a[0], z[1] - a[1]) > 1e-6 ? toBearing([z[0] - a[0], z[1] - a[1], 0]) : c.values[`${id}.heading`] ?? 0;
