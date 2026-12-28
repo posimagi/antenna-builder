@@ -409,7 +409,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   for (const b of inner) {
     const r = place.get(root(b).id);
     if (r === undefined) continue;
-    const more = (l: number, z: number) => { lefts[r] = Math.max(lefts[r], l); rights[r] = Math.max(rights[r], z); };
+    // What is on the arm of a dipole is as far from the support as that place on the arm.
+    const arm = parent(b), aside = arm?.type === "element" && !isUpright(arm) && parent(arm)?.type !== "boom" ? (2 * clamp((c.along[b.id] ?? reach(c.rails[arm.id].points, c.places[b.id])) / (c.rails[arm.id].length || 1), 0, 1) - 1) * 170 * Math.cos(v(arm, "droop")) : 0;
+    const more = (l: number, z: number) => { lefts[r] = Math.max(lefts[r], l - aside); rights[r] = Math.max(rights[r], z + aside); };
     if (across(b) && parent(b)?.type !== "boom") more(190, 190);
     if (b.type === "boom") { const k = fronts[b.id] > 0 ? hold(b) : 1 - hold(b), beside = stacked(b) ? 34 + Math.max(7.4 * Math.max(brief(name(b)).length, 7), 5.9 * boomSays(b).length) : 0; more(boomPx * k + Math.max(60, beside), boomPx * (1 - k) + Math.max(74 + DEPTH.x, beside));
       for (const q of inner) if (q.type === "element" && q.mount?.on === b.id) { const s = share(q, b), at = boomPx * ((fronts[b.id] > 0 ? s : 1 - s) - k); more(60 - at, at + (loaded(q) ? 160 + DEPTH.x : stacked(b) && isUpright(q) ? 150 : 74 + DEPTH.x)); }
@@ -625,8 +627,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       case "counterpoise": { const s = lies(b); put({ block: b.id, kind: "metal", pts: [{ x: at.x + PAIR.gap * s, y: at.y }, { x: at.x + (PAIR.gap + 60) * s, y: at.y + 34 }], length: rail.length, width: 5, title: name(b), sub: o.show(v(b, "length")), label: { x: at.x + (PAIR.gap + 42) * s, y: at.y + 58 }, anchor: s < 0 ? "end" : "start" }); break; }
       case "radials": {
         const how = propText(b, "placement"), n = Math.min(24, v(b, "count")), top = host ? at.y + (isUpright(up!) && d < c.rails[up!.id].length / 2 ? 8 : 0) : y(base[2]), twin = fans.filter((f) => f.at.x === at.x && Math.abs(f.at.y - top) < 30).length;
+        const beside = top + (how === "raised" ? -2 : 16) + 32 * twin, level = beside > ground - 20 && beside < ground + 13 ? (beside < ground + 4 ? ground - 21 : ground + 14) : beside; // the soil line doesn't run through the name
         fans.push({
-          block: b.id, at: { x: at.x, y: top }, title: name(b), sub: `${v(b, "count")} × ${o.show(v(b, "length"))}, ${{ buried: "buried", surface: "on ground", raised: "raised" }[how] ?? ""}`, label: { x: at.x + 84, y: top + (how === "raised" ? -2 : 16) + 32 * twin }, anchor: "start",
+          block: b.id, at: { x: at.x, y: top }, title: name(b), sub: `${v(b, "count")} × ${o.show(v(b, "length"))}, ${{ buried: "buried", surface: "on ground", raised: "raised" }[how] ?? ""}`, label: { x: at.x + 84, y: level }, anchor: "start",
           spread: Array.from({ length: n }, (_, i) => { const t = Math.PI * (n > 1 ? i / (n - 1) : 0); return { x: at.x + 74 * Math.cos(t), y: top + ({ raised: 12, surface: 5 }[how] ?? 22) * Math.sin(t) + (how === "raised" ? 4 : 1) }; }),
         });
         break;

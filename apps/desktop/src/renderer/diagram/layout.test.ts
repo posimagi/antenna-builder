@@ -19,7 +19,8 @@ function sound(p: Project, s: Scene) {
   expect(s.way.y).toBeLessThan(s.ground); expect(s.way.x).toBeLessThanOrEqual(s.width - 13); expect(s.way.x).toBeGreaterThan(60);
   for (const { tag } of s.pins) if (tag) { const w = 5.6 * tag.text.length, l = tag.anchor === "end" ? tag.x - w : tag.x; expect(l, tag.text).toBeGreaterThan(0); expect(l + w, tag.text).toBeLessThan(s.width); }
   for (const b of s.bars) if (typeOf(p, b.block) === "boom" && b.anchor !== "middle") { const w = 5.5 * Math.max(b.title.length, b.sub.length), l = b.anchor === "end" ? b.label.x - w : b.label.x; expect(l, b.sub).toBeGreaterThan(0); expect(l + w, b.sub).toBeLessThan(s.width); }
-  for (const f of s.fans) { // the names of radials are inside, and the ground loss isn't on them
+  for (const f of s.fans) { // the names of radials are inside, and neither the soil line nor the ground loss is on them
+    expect(f.label.y + 18 <= s.ground || f.label.y - 10 >= s.ground, `the soil line through ${f.title}`).toBe(true);
     const w = 5.5 * Math.max(f.title.length, f.sub.length), l = f.anchor === "end" ? f.label.x - w : f.label.x, t = f.label.y - 10, over = (x: number, y: number, wide: number) => l < x && l + w > x - wide && t < y + 2 && t + 27 > y - 9;
     expect(l, f.sub).toBeGreaterThan(0); expect(l + w, f.sub).toBeLessThan(s.width); expect(over(s.soil.x, s.soil.y, 104), `the ground loss on ${f.title}`).toBe(false);
   }
@@ -307,6 +308,14 @@ describe("block diagram", () => {
         expect(n.bottom <= soil || n.top >= soil, `${st.id}, ${w}: ${n.ref} on the soil`).toBe(true);
         for (const m of names) if (m !== n) expect(n.right < m.left || n.left > m.right || n.bottom < m.top || n.top > m.bottom, `${st.id}, ${w}: ${n.ref} on ${m.ref}`).toBe(true);
       }
+    }
+  });
+  it("has room for a counterpoise or radials at the end of a dipole", () => {
+    for (const id of ["dipole", "inverted-v"]) for (const at of ["0%", "20%", "100%"]) for (const type of ["counterpoise", "radials"] as const) for (const w of [420, 660, 1000]) {
+      const p = design(DESIGNS.find((d) => d.id === id)!, ["20m"]), host = p.blocks.find((b) => b.type === "element")!.id;
+      const q: Project = { ...p, blocks: [...p.blocks, { id: "extra", type, name: "Something with a name", length: "5 m", ...(type === "radials" ? { count: "4", placement: "raised" } : {}), mount: { on: host, at } }] }, s = scene(q, { w, h: 660 });
+      sound(q, s);
+      for (const b of [...s.bars, ...s.fans]) if (b.block === "extra") { const long = 5.6 * Math.max(b.title.length, b.sub.length), l = b.anchor === "end" ? b.label.x - long : b.anchor === "middle" ? b.label.x - long / 2 : b.label.x; expect(l, `${id}, ${type} at ${at}, ${w}`).toBeGreaterThan(-1); expect(l + long, `${id}, ${type} at ${at}, ${w}`).toBeLessThan(s.width + 1); }
     }
   });
   it("writes the inductance of an L network like the rest of the app", () => {
