@@ -4,9 +4,9 @@
 
 | System | State |
 |---|---|
-| Windows 10 and later | Used and tested all the time on Windows 11 |
-| Linux | Opens and calculates with NEC-2 on Debian 13 and Ubuntu 26.04 |
-| macOS 13 and later | Opens and calculates with NEC-2 on a Mac with Apple Silicon. Not tried on one with an Intel processor |
+| Windows 10 and later | Validated extensively with both NEC-2 and NEC-5. |
+| macOS 13 and later | Confirmed to run and calculate with NEC-2 Apple Silicon. |
+| Linux | Confirmed to run and calculate with NEC-2 on Debian 13 and Ubuntu 26.04. |
 
 ## Download
 
