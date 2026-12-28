@@ -7,7 +7,7 @@ import { brief } from "../diagram/layout.ts";
 import { PolarChart } from "../charts/PolarChart.tsx";
 import { Swr } from "../charts/SwrChart.tsx";
 import { swrText } from "../diagram/Diagram.tsx";
-import { showEngines } from "./Engines.tsx";
+import { lostEngine, showEngines } from "./Engines.tsx";
 import { compareWithDipole } from "../solver.ts";
 import { openDialog, setBand, setFocus, useApp } from "../store.ts";
 import { Tabs } from "./Tabs.tsx";
@@ -68,7 +68,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
   useEffect(() => { setLate(false); const wait = s.busy && setTimeout(() => setLate(true), 500); return () => { if (wait) clearTimeout(wait); }; }, [s.busy, s.project]);
   if (!answer || !focus) {
     const failure = late || errors ? null : s.failure;
-    const why = lost ? `Nothing can be calculated, because no engine is connected. ${s.engine?.problem ?? ""}`
+    const why = lost ? lostEngine(s.settings, s.engine?.problem)
       : s.project.blocks.length === 0 ? "Add an antenna and a radio to see results." : errors ? "Fix the problems below the block diagram to see results."
         : s.compiled.issues.some((i) => i.code === "empty") ? "Add an antenna to see results." : s.engine === undefined ? "Connecting to the engine…" : failure ? failure.message : !late && s.compiled.aperture && s.unfit[s.band] ? s.unfit[s.band].why : !late && s.engineIssues.some((i) => i.level === "error" && i.code.startsWith("engine-")) ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is below the block diagram.` : "Calculating…";
     return (

@@ -45,7 +45,7 @@ export class Nec4Engine extends ProgramEngine {
 
   async detect(): Promise<EngineInfo> {
     const info: EngineInfo = { id: this.id, name: "NEC-4", path: this.path, version: null, ok: false, rules: this.rules, notes: [] };
-    try { await access(this.path, constants.R_OK); } catch { return { ...info, problem: "There is no program at this location." }; }
+    try { await access(this.path, constants.R_OK); } catch { return { ...info, problem: "There is no program at its location." }; }
     try {
       const z = await this.test(FREE);
       if (this.title !== null && !near(z, FREE)) return { ...info, problem: `NEC-4 started, but its answer for a test antenna is ${show(z)}, and it should be about ${show(FREE)}.` };

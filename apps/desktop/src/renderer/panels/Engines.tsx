@@ -2,13 +2,20 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { EngineInfo } from "@app/engines";
-import type { KnownEngine } from "../../shared/protocol.ts";
+import type { KnownEngine, Settings } from "../../shared/protocol.ts";
 import { connect, engineOf, lookForEngine } from "../solver.ts";
 import { changeSettings, openDialog, useApp } from "../store.ts";
 
 const get = useApp.getState;
 const label = (e: Pick<KnownEngine, "name" | "version">) => `${e.name} ${e.version ?? "(old build)"}`.trim();
 const same = (a: string, b?: string) => a.toLowerCase() === b?.toLowerCase();
+const chosen = (s: Settings) => s.engines.find((e) => same(e.path, engineOf(s)));
+
+/** Why there are no results while the chosen engine can't be used. */
+export function lostEngine(s: Settings, problem = ""): string {
+  const e = chosen(s);
+  return `${e ? `${label(e)} isn't connected, so nothing can be calculated.` : "Nothing can be calculated, because no engine is connected."} ${problem}`.trim();
+}
 
 /** Opens the list from anywhere, also from a dialog. */
 export function showEngines() {
@@ -40,7 +47,7 @@ export function Engines() {
   const [trying, setTrying] = useState<string | null>(null), [problem, setProblem] = useState("");
   /** The one in the usual places. Undefined until that has been looked at. */
   const [found, setFound] = useState<EngineInfo | null>();
-  const known = engines.find((e) => same(e.path, engineOf(settings))), own = engines.find((e) => e.included), alone = engines.every((e) => e.included), ready = engine !== undefined;
+  const known = chosen(settings), own = engines.find((e) => e.included), alone = engines.every((e) => e.included), ready = engine !== undefined;
 
   useEffect(() => { if (engine?.ok) menu.current?.hidePopover(); }, [engine]);
   // The same program may have been replaced by a newer one since the last time.

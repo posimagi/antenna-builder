@@ -37,7 +37,7 @@ export class Nec5Engine extends ProgramEngine {
 
   async detect(): Promise<EngineInfo> {
     const info: EngineInfo = { id: this.id, name: "NEC-5", path: this.path, version: null, ok: false, rules: this.rules, notes: [] };
-    try { await access(this.path, constants.R_OK); } catch { return { ...info, problem: "There is no program at this location." }; }
+    try { await access(this.path, constants.R_OK); } catch { return { ...info, problem: "There is no program at its location." }; }
     const deck = ["CE check", "GW 1 10 0 -5 0 0 5 0 0.001", "GE 0", "FR 0 1 0 0 14.1", "EX 0 1 5 2 1 0", "XQ", "EN", ""].join("\r\n");
     let r: { text: string; stdout: string };
     try { r = await this.launch(deck, AbortSignal.timeout(15_000), 10_000); } catch (e) {

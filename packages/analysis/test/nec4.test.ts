@@ -37,7 +37,7 @@ describe("NEC-4", () => {
     expect(await standIn("--old").detect()).toMatchObject({ ok: true, name: "NEC-4.1" });
     expect(await standIn("--title=NEC").detect()).toMatchObject({ ok: true, name: "NEC-4" });
     expect(await standIn("--title=NEC-2").detect()).toMatchObject({ ok: false, stranger: true, problem: "This program isn't NEC-4." });
-    expect((await new Nec4Engine({ path: join(dir, "nothing.exe") }).detect()).problem).toBe("There is no program at this location.");
+    expect((await new Nec4Engine({ path: join(dir, "nothing.exe") }).detect()).problem).toBe("There is no program at its location.");
     expect(["(NEC-4.2)", "(NEC-4D)", "NEC4", "(NEC-5)", "(NEC-2D)", ""].map((t) => versionOfNec4(`  NUMERICAL ELECTROMAGNETICS CODE ${t}\n`))).toEqual(["4.2", "", "", null, null, ""]);
     expect(versionOfNec4("something else")).toBe(null);
   });

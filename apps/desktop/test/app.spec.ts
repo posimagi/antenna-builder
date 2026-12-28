@@ -580,6 +580,8 @@ test("everything can be reached and read without a mouse", async ({ app, page })
   await expect(page.getByRole("dialog").getByRole("button", { name: "Save", exact: true })).toBeFocused(); await page.keyboard.press("Tab"); await page.keyboard.press("Enter"); await expect.poll(here).toBe("MAIN");
   for (let i = 0; i < 6 && ["MAIN", "BUTTON"].includes(await here()); i++) await page.keyboard.press("Tab");
   expect(await here()).toBe("mast"); // the tools of the pane, and then the drawing
+  const wide = (part: string) => page.locator(`.bar[data-block="mast"] .${part}`).evaluate((e) => parseFloat(getComputedStyle(e).strokeWidth));
+  expect(await wide("edge")).toBeGreaterThan(await wide("core")); // or else the outline that shows the focus is hidden
 });
 
 test("a dipole can be built from nothing", async ({ page }) => {
@@ -1367,12 +1369,12 @@ test.describe("with an engine that comes and goes", () => {
     await rm(engine!, { maxRetries: 10, retryDelay: 100 });
     await pickGround(page, "Salt water");
     await expect(selector(page)).toHaveClass(/bad/); await expect(selector(page)).toContainText("isn't connected");
-    await expect(page.locator(".results")).toContainText("There is no program at this location"); await expect(page.locator(".band small")).toHaveCount(0);
+    await expect(page.locator(".results")).toContainText("There is no program at its location"); await expect(page.locator(".band small")).toHaveCount(0);
     await page.locator(".results").getByRole("button", { name: "Show engines" }).click();
     await expect(menu(page).locator("li").last()).toContainText("not connected");
     await shot(page, "engine-lost");
     await menu(page).locator(".pick").last().click(); // still gone
-    await expect(menu(page)).toContainText("There is no program at this location"); await expect(menu(page)).toBeVisible();
+    await expect(menu(page)).toContainText("There is no program at its location"); await expect(menu(page)).toBeVisible();
     await cp((await findNec5())!, engine!);
     await menu(page).locator(".pick").last().click();
     await expect(menu(page)).toBeHidden(); await expect(selector(page)).toHaveClass(/ok/);
@@ -1393,7 +1395,7 @@ test.describe("with an engine that is gone at the start", () => {
     await expect(selector(page)).toHaveClass(/bad/); await expect(selector(page)).toContainText("NEC-5 x13 isn't connected");
     await expect(page.locator(".add-engine")).toHaveCount(0);
     await open(page, "Dipole");
-    await expect(page.locator(".results")).toContainText("no engine is connected");
+    await expect(page.locator(".results")).toContainText("NEC-5 x13 isn't connected, so nothing can be calculated. There is no program at its location.");
     await shot(page, "no-engine");
     await page.locator(".results").getByRole("button", { name: "Show engines" }).click();
     await menu(page).getByRole("button", { name: /^NEC-2/ }).click();
