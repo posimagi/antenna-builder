@@ -11,15 +11,15 @@ import { gaps } from "./gaps.ts";
 import { INSULATION } from "./materials.ts";
 import { addBlock, connect, removeBlock, removeLine, turnAround, updateBlock } from "./edits.ts";
 import type { Block, Mount, Project } from "./project.ts";
-import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isDriven, isFolded, isLoop, isMatched, isPost, isUpright, plugOf, propSpec, onMetalBoom, propText, setByOf, shareOf, SPECS, type Terminal, terminalsOf, usualPlace, wireInputs, usualFocal } from "./specs.ts";
+import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isDriven, isFolded, isLoop, isMatched, isPost, isUpright, plugOf, type PropSpec, propSpec, onMetalBoom, propText, setByOf, shareOf, SPECS, type Terminal, terminalsOf, usualPlace, wireInputs, usualFocal } from "./specs.ts";
 import { DIMS, FEET, format, type Kind, LIGHT, toInput, type UnitSystem } from "./units.ts";
 import { add, approach, clean, cross, dist, dot, fromBearing, lerp, norm, reach, rotate, scale, sub, toBearing, UP, type Vec3 } from "./vec.ts";
 import { Groups, leadsTo, onlyRadials, outward, sharesReturn, sideOf, terminalsAt, TWO_SIDED } from "./wiring.ts";
 
 export type Ground = { kind: "free" } | { kind: "perfect" } | { kind: "real"; er: number; sigma: number };
 
-/** A label within a sentence: "coil Q", not "coil q". */
-const inside = (label: string) => label[0].toLowerCase() + label.slice(1);
+/** A label within a sentence: "coil Q", not "coil q", and "SWR", not "sWR". */
+const inside = (label: string) => (/^[A-Z]{2}/.test(label) ? label : label[0].toLowerCase() + label.slice(1));
 export interface CompileOptions { ground: Ground; designMHz: number; units?: UnitSystem }
 
 export interface Issue {
@@ -274,9 +274,19 @@ class Compiler {
     wavelength: 0,
   };
 
-  private text(text: string, kind: Kind) {
+  private text(text: string, kind: Kind, example = kind === "length" && this.o.units === "feet" ? "33 ft, or a formula, such as 0.95 * Driven.length" : undefined) {
     this.context.wavelength = LIGHT / this.o.designMHz;
-    return evaluate(text, kind, this.context);
+    return evaluate(text, kind, { ...this.context, example });
+  }
+
+  /** What a value looks like where the usual example wouldn't suit the field: wire sizes, small things, and plain numbers. */
+  private like(b: Block, s: PropSpec): string | undefined {
+    const feet = this.o.units === "feet", usual = String(s.default);
+    if (s.kind === "number") return usual || (s.whole ? undefined : "0.6");
+    if (s.kind !== "length") return;
+    if (/diameter$/i.test(s.key) && b.type !== "dish" && b.type !== "horn") return feet ? "#14 or 1/2 in" : "#14 or 25 mm";
+    const size = this.text(usual || "0", "length") || (b.type === "horn" ? this.context.wavelength : 0);
+    if (size > 0 && size < 1) return feet ? `${+(size / 0.0254).toPrecision(1)} in` : this.show(+size.toPrecision(1)).replace(/\.0+(?=\D|$)/, "");
   }
 
   val(b: Block, key: string): number {
@@ -292,7 +302,7 @@ class Compiler {
     this.busy.add(id);
     let v: number;
     try {
-      v = this.text(propText(b, key), spec.kind as Kind);
+      v = this.text(propText(b, key), spec.kind as Kind, this.like(b, spec));
       if (spec.whole) v = Math.round(v);
       const lo = spec.min ?? -Infinity, hi = spec.max ?? Infinity;
       if (v < lo || v > hi) {

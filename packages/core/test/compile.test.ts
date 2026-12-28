@@ -468,6 +468,14 @@ connections: [coax.antenna.pin to dipole.arm1, coax.antenna.shield to dipole.arm
     expect(found.map((i) => i.message)).toEqual(["The outside of Coax can't be included, because on its way down it would touch Radials."]);
     expect(run(found[0].fixes[0].apply(p)).issues.filter((i) => i.level === "error")).toEqual([]);
   });
+  it("shows examples that suit the field, and round limits", () => {
+    const said = (p: Project, units: "metric" | "feet" = "metric") => compile(p, { ground: groundOf(p), designMHz: designMHz(p), units }).issues.filter((i) => i.code === "bad-value").map((i) => i.message.replace(/^.*?: /, ""));
+    expect(said(pole({ diameter: "abc" }))).toEqual(["“abc” isn't defined. Enter a value, such as #14 or 25 mm."]); expect(said(pole({ diameter: "abc" }), "feet")).toEqual(["“abc” isn't defined. Enter a value, such as #14 or 1/2 in."]);
+    expect(said(pole({ length: "abc" }))[0]).toContain("such as 10.2 m, or a formula, such as 0.95 * Driven.length."); expect(said(pole({ length: "abc" }), "feet")[0]).toContain("such as 33 ft, or a formula, such as 0.95 * Driven.length.");
+    const horn = updateBlock(starter("dish"), "horn", { swr: "abc" }); expect(compile(horn, { ground: groundOf(horn), designMHz: designMHz(horn) }).issues.map((i) => i.message)).toContainEqual(expect.stringMatching(/, SWR: “abc” isn't defined\. Enter a value, such as 1\.\d+\.$/));
+    const steep = (droop: string) => said(updateBlock(starter("dipole"), "driven", { droop }));
+    expect(steep("85 deg")).toEqual([]); expect(steep("86 deg")).toEqual(["It can be at most 85°."]);
+  });
   it("takes 0 m for the base, in any unit", () => {
     for (const feed of ["0", "0 m", "0.0 m", "0.00 ft", "0 ft", '0"', "0%", "0,0 m"]) expect(run(pole({ feed })).issues.filter((i) => i.level === "error"), feed).toEqual([]);
   });

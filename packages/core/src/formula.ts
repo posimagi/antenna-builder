@@ -16,6 +16,8 @@ export interface FormulaContext {
   /** Free-space wavelength in metres, for `0.48 * wavelength`. */
   wavelength?: number;
   lookup?: (block: string, prop: string) => Quantity;
+  /** What a value of this field looks like, for messages. */
+  example?: string;
 }
 
 export class FormulaError extends Error {}
@@ -240,8 +242,9 @@ const EXAMPLES: Partial<Record<Kind, string>> = { angle: "45°", number: "16", r
 export function evaluate(text: string, kind: Kind, ctx: FormulaContext = {}): number {
   let q: Quantity;
   try { q = evaluateNode(parseFormula(text), ctx); } catch (e) {
-    if (!(e instanceof UndefinedError) || !EXAMPLES[kind]) throw e;
-    throw new FormulaError(`“${e.word}” isn't defined. Enter a value, such as ${EXAMPLES[kind]}.`);
+    const like = ctx.example ?? EXAMPLES[kind];
+    if (!(e instanceof UndefinedError) || !like) throw e;
+    throw new FormulaError(`“${e.word}” isn't defined. Enter a value, such as ${like}.`);
   }
   if (!Number.isFinite(q.value)) throw new FormulaError("The result is NaN.");
   if (sameDim(q.dim, DIMS[kind])) return q.value;

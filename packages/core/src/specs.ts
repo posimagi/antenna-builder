@@ -129,6 +129,7 @@ const INSULATION: PropSpec = {
   choices: [["none", "Bare"], ["thin", "Thin"], ["pvc", "House wire"]],
   help: "Adds a few percent of electrical length. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate.",
 };
+const STEEPEST = (85 * Math.PI) / 180 + 1e-9; // of arms and radials that slope down
 const wireSize = (d: string, label = "Wire size"): PropSpec => ({
   key: "diameter", label, kind: "length", default: d, min: 1e-7, max: 2, help: "A wire gauge such as #14, or a diameter such as 25 mm or 1/2 in.",
 });
@@ -222,7 +223,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
       { key: "fed", label: "Role", kind: "flag", default: false, when: (b, p) => !isMatched(b, p), choices: [["true", "Driven"], ["false", "Parasitic"]], help: "A driven element is connected to the feedline. A parasitic one is a reflector or a director." },
       { key: "feed", label: "Fed at", kind: "place", default: "", when: FED, help: "The center, the base, a distance such as 3 m, or a percentage such as 33%." },
       { key: "orientation", label: "Direction", kind: "choice", default: "", choices: [["across", "Horizontal"], ["upright", "Vertical"]] },
-      { key: "droop", label: "Arms droop by", kind: "angle", default: "0 deg", min: 0, max: 1.5, when: (b) => !isUpright(b), help: "0° is straight. 45° makes an inverted V." },
+      { key: "droop", label: "Arms droop by", kind: "angle", default: "0 deg", min: 0, max: STEEPEST, when: (b) => !isUpright(b), help: "0° is straight. 45° makes an inverted V." },
       { key: "bend", label: "Ends", kind: "choice", default: "none", when: (b) => !isUpright(b),
         choices: [["none", "Straight"], ["down", "Bent down"], ["up", "Bent up"], ["forward", "Bent forward"], ["back", "Bent back"]], help: "Bent ends make an element shorter from side to side, as in a Moxon." },
       { key: "bendLength", label: "Bent length", kind: "length", default: "0.07 * wavelength", min: 1e-5, max: 1000, when: (b) => !isUpright(b) && (b.bend ?? "none") !== "none", help: "Of each bent end. It is part of the length above, not extra." },
@@ -266,7 +267,7 @@ export const SPECS: Record<BlockType, BlockSpec> = {
       { key: "length", label: "Length of each", kind: "length", default: "0.25 * wavelength", min: 1e-5, max: 1000 },
       { key: "placement", label: "Placement", kind: "choice", default: "buried", choices: [["buried", "Buried"], ["surface", "On the ground"], ["raised", "Raised"]] },
       { key: "depth", label: "Depth", kind: "length", default: "5 cm", min: 1e-5, max: 2, when: (b) => (b.placement ?? "buried") === "buried" },
-      { key: "droop", label: "Droop by", kind: "angle", default: "0 deg", min: 0, max: 1.5, when: (b) => b.placement === "raised" },
+      { key: "droop", label: "Droop by", kind: "angle", default: "0 deg", min: 0, max: STEEPEST, when: (b) => b.placement === "raised" },
       wireSize("#14"), MATERIAL, INSULATION, SEGMENTS,
     ],
     terminals: () => [point("hub", "Hub", true)],
