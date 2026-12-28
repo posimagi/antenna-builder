@@ -6,7 +6,7 @@
 |---|---|
 | Windows 10 and later | Used and tested all the time on Windows 11 |
 | Linux | Opens and calculates with NEC-2 on Ubuntu 26.04 |
-| macOS 13 and later | Runs from source on a Mac with Apple Silicon. Not tried on one with an Intel processor |
+| macOS 13 and later | Opens and calculates with NEC-2 on a Mac with Apple Silicon. Not tried on one with an Intel processor |
 
 ## Download
 
@@ -19,8 +19,9 @@ The files are on the [page of the latest release](https://github.com/posimagi/an
 | Linux | `….AppImage` runs on most distributions | Make it executable: `chmod +x antenna-builder-*.AppImage` |
 | Debian and Ubuntu | `….deb` | `sudo apt install ./antenna-builder-*.deb` |
 
-**Updates:** Help > "Check for updates" asks GitHub for the latest release. The installed version on Windows and the AppImage can download it and replace themselves when you close the
-app. For the others, get the new file from the same page. "Check for updates automatically" does this at each start, and is off until you turn it on.
+**Updates:** Help > "Check for updates" asks GitHub for the latest release. If there is a newer one, the installed version on Windows and the AppImage offer to download it, and replace
+themselves with it when you close the app. The others link to the page with the downloads. "Check for updates automatically" asks at each start and shows a newer release at the top of the
+window. It downloads nothing by itself, and is off until you turn it on.
 
 ## Build it from source
 
