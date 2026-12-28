@@ -309,6 +309,10 @@ describe("block diagram", () => {
       }
     }
   });
+  it("writes the inductance of an L network like the rest of the app", () => {
+    const says = (band: string) => { const p = design(DESIGNS.find((d) => d.id === "tee-top")!, [band]); return scene(p).boxes.find((b) => b.kind === "elec" && /pF/.test(b.sub))!.sub; };
+    expect(says("80m")).toMatch(/^[\d.]+ µH, \d+ pF$/); expect(says("1.2cm")).toBe("1.3 nH, 0.0642 pF");
+  });
   it("keeps the names of booms inside the drawing if there are several on a mast", () => {
     for (const id of ["yagi", "moxon", "gamma-yagi"]) for (const band of ["20m", "33cm", "3cm"]) for (const w of [420, 660, 850]) { const p = duplicatePart(design(DESIGNS.find((d) => d.id === id)!, [band]), "boom").project; sound(p, scene(p, { w, h: 660 })); }
   });

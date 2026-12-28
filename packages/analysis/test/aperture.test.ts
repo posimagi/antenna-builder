@@ -55,7 +55,19 @@ describe("a rectangular horn", () => {
       const p = updateBlock(design(DESIGNS.find((d) => d.id === "dish")!, [band]), "horn", { kind: "rect" }), said = (rest: Record<string, string>) => { const q = updateBlock(p, "horn", rest); return hornIssues(compile(q, { ground: groundOf(q), designMHz: designMHz(q) }), band).map((i) => `${i.code} ${i.prop}`); };
       expect(said({}), band).toEqual([]);
       expect(said({ width: "1.2 * wavelength", height: "0.9 * wavelength" })).toEqual(["horn-modes height"]); expect(said({ width: "1.6 * wavelength" })).toEqual(["horn-modes width"]);
+      expect(said({ width: "0.8 * wavelength", height: "0.55 * wavelength" })).toEqual(["horn-modes height"]);
       expect(said({ width: "1.2 * wavelength", height: "0.9 * wavelength", flare: "0.6 * wavelength" })).toEqual([]);
+    }
+  });
+});
+
+describe("a horn that was fitted to its dish", () => {
+  it("is never wide enough for other modes", () => {
+    for (const kind of ["round", "rect"]) for (const focal of ["0.15", "0.25", "0.3", "0.35", "0.4", "0.5", "0.7", "1"]) for (const band of ["13cm", "3cm"]) {
+      const p = [["horn", { kind }], ["dish", { focal }]].reduce((q, [id, set]) => updateBlock(q, id as string, set as Record<string, string>), design(DESIGNS.find((d) => d.id === "dish")!, [band])), see = (q: Project) => compile(q, { ground: groundOf(q), designMHz: designMHz(q) });
+      const a = see(p).aperture!, best = fitHorn(a.reflector!, a.feed, 299.792458 / designMHz(p)); if (best.kind === "known") throw new Error("another kind");
+      const q = updateBlock(p, "horn", { flare: `${best.flare} m`, ...(best.kind === "round" ? { diameter: `${best.diameter} m` } : { width: `${best.width} m`, height: `${best.height} m` }) });
+      expect(hornIssues(see(q), band).map((i) => i.message), `${kind}, f/D ${focal}, ${band}`).toEqual([]);
     }
   });
 });

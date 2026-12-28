@@ -805,7 +805,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const text: Partial<Record<Block["type"], (b: Block) => string>> = {
     transformer: (b) => propText(b, "ratio") + (c.places[b.id] ? `, ${o.show(c.places[b.id][2])} up` : ""),
     feedline: (b) => `${propText(b, "cable")}, ${o.show(v(b, "length"))}`,
-    network: (b) => `${+(v(b, "inductance") * 1e6).toPrecision(3)} µH, ${+(v(b, "capacitance") * 1e12).toPrecision(3)} pF`,
+    network: (b) => `${format(v(b, "inductance"), "inductance")}, ${+(v(b, "capacitance") * 1e12).toPrecision(3)} pF`,
     stub: (b) => `${propText(b, "cable")}, ${o.show(v(b, "length"))}`,
     tuner: (b) => (b.place === "remote" ? "at the antenna" : "in the shack"),
     radio: (b) => propText(b, "power"),

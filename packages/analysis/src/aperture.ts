@@ -159,7 +159,7 @@ function efficiencyOf(dish: DishShape, feed: HornShape, wave: number): number {
 export function fitHorn(dish: DishShape, feed: HornShape, wave: number): HornShape {
   const flare = (size: number, pipe: number) => (feed.kind !== "known" && feed.flare > 0 ? feed.flare : Math.max(0, size - pipe * wave) * 1.2);
   const horn = (x: number): HornShape => (feed.kind === "known" ? { kind: "known", beam: x } : feed.kind === "round" ? { kind: "round", diameter: x * wave, flare: x > 0.9 ? flare(x * wave, 0.75) : feed.flare }
-    : { kind: "rect", width: x * wave, height: x * wave * 0.78, flare: flare(x * wave, 0.72) }); // so that both planes are about equally wide
+    : { kind: "rect", width: x * wave, height: x * wave * 0.78, flare: flare(x * wave, 0.6) }); // so that both planes are about equally wide. Without a flare, the narrow side stays below half a wavelength
   // There is one best size, so the interval gets shorter by the golden section, on a logarithmic scale.
   const g = (Math.sqrt(5) - 1) / 2, score = (x: number) => efficiencyOf(dish, horn(Math.exp(x)), wave), [lo, hi] = feed.kind === "known" ? [0.2, 2.9] : [0.62, 6];
   let a = Math.log(lo), b = Math.log(hi), c = b - g * (b - a), d = a + g * (b - a), fc = score(c), fd = score(d);
