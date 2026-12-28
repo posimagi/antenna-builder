@@ -337,6 +337,25 @@ describe("block diagram", () => {
     sound(p, s);
     for (const w of s.bars.filter((q) => typeOf(p, q.block) === "wire")) for (let f = 0; f <= 1; f += 0.01) { const q = along(w.pts, f); expect(q.x > left + 3 && q.x < left + long - 3 && q.y > b.label.y - 7 && q.y < b.label.y + 14, `${w.title} at ${f}`).toBe(false); }
   });
+  it("keeps names apart where elements are close together, and off loops, dishes, and the soil line", () => {
+    const wide = (b: Scene["bars"][number]) => 5.6 * Math.max(b.title.length, 0.9 * b.sub.length), of = (b: Scene["bars"][number]) => { const w = wide(b), l = b.anchor === "end" ? b.label.x - w : b.anchor === "middle" ? b.label.x - w / 2 : b.label.x; return { l: l + 3, r: l + w - 3, t: b.label.y - 7, b: b.label.y + 15 }; };
+    const made2 = (id: string, band: string) => design(DESIGNS.find((d) => d.id === id)!, [band]);
+    const cases: [string, Project][] = [
+      ["a long boom", updateBlock(made2("hairpin-yagi", "70cm"), "boom", { length: "1.7 m" })],
+      ["a loop with a high corner", updateBlock(made2("delta", "2m"), "south", { height: "20 m" })],
+      ["a high far support", updateBlock(made2("efhw", "40m"), "far", { height: "40 m" })],
+      ["a dish in a loop", addPart(made2("delta", "20m"), "dish", { units: "metric" }).project],
+    ];
+    for (const [what, p] of cases) {
+      const s = scene(p), all = s.bars.filter((b) => b.title && !["mast", "tree", "building", "anchor"].includes(typeOf(p, b.block)!));
+      all.forEach((a, i) => {
+        const x = of(a);
+        expect(x.b <= s.ground + 1 || x.t >= s.ground - 1, `${what}: ${a.title} on the soil line`).toBe(true);
+        for (const b of all.slice(i + 1)) { const y = of(b); expect(x.l < y.r && y.l < x.r && x.t < y.b && y.t < x.b, `${what}: ${a.title} on ${b.title}`).toBe(false); }
+        for (const { tag } of s.pins) if (tag) { const w = 5 * tag.text.length, l = tag.anchor === "end" ? tag.x - w : tag.x; expect(x.l < l + w && l < x.r && x.t < tag.y && tag.y - 7 < x.b, `${what}: ${a.title} on ${tag.text}`).toBe(false); }
+      });
+    }
+  });
   it("has room for the size of a feedhorn without a dish", () => {
     for (const heading of [0, 90, 180, 215]) for (const kind of ["round", "rect", "known"]) for (const w of [430, 660]) {
       const two = design(DESIGNS.find((d) => d.id === "dipole")!, ["40m"]), p = addPart(duplicatePart(two, "mast", "metric").project, "horn", { units: "metric" }), q = updateBlock(p.project, p.id, { heading: `${heading} deg`, tilt: "12 deg", kind }), s = scene(q, { w, h: 660 }), b = s.bars.find((x) => x.block === p.id)!, long = 5.4 * Math.max(b.sub.length, b.title.length), l = b.anchor === "end" ? b.label.x - long : b.label.x;

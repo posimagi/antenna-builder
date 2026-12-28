@@ -516,7 +516,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   /** The point of a bar that belongs to a place on what it stands for. */
   const spot = (on: string, d: number): Pt | null => { const h = bar.get(on); return h ? pointOf(h, d) : null; };
   /** Moves a name up until it is clear of the ones that are already there. */
-  const named: Pt[] = [], clear = (q: Pt): Pt => { for (let i = 0; i < 2 && named.some((z) => Math.abs(z.x - q.x) < 104 && Math.abs(z.y - q.y) < 27); i++) q = { x: q.x, y: q.y - 28 }; named.push(q); return q; };
+  const named: Pt[] = [], clear = (q: Pt): Pt => { for (let i = 0; i < 6 && q.y > 50; i++) { const near = named.filter((z) => Math.abs(z.x - q.x) < 104 && Math.abs(z.y - q.y) < 29); if (!near.length) break; q = { x: q.x, y: Math.min(...near.map((z) => z.y)) - 30 }; } named.push(q); return q; };
   const drawn = (b: Block): boolean => {
     if (shown.has(b.id) || !placed(b)) return bar.has(b.id);
     shown.add(b.id);
@@ -975,22 +975,33 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const solid = [...firm, ...fans.map((f) => nameOf(f))];
   const hits = (b: Bar, at = b.label, anchor = b.anchor) => {
     const { left, top, w, h } = textOf(b, at, anchor), t = { left: left + 3, top: top + 3, w: w - 6, h: h - 6 };
-    return (left < 4 || left + w > width - 4 || top < 4 ? 3 : 0) + solid.filter((z) => meets(t, z)).length + routes.filter((q) => crosses(t, q, 0, 0)).length
+    return (left < 4 || left + w > width - 4 || top < 4 ? 3 : 0) + (t.top < ground - 1 && t.top + t.h > ground + 1 ? 1 : 0) + ((b.drawn ?? b.pts).length > 2 && passes(t, b.drawn ?? b.pts) ? 1 : 0) + solid.filter((z) => meets(t, z)).length + routes.filter((q) => crosses(t, q, 0, 0)).length
       + bars.filter((z) => z !== b && ((z.title && meets(t, textOf(z))) || [z.drawn ?? z.pts, ...(z.limbs ?? [])].some((q) => passes(t, q)))).length;
   };
   const elsewhere = (b: Bar): Pick<Bar, "label" | "anchor">[] => {
     const q = byId.get(b.block)!, [a, z] = [b.pts[0], b.pts[b.pts.length - 1]], put = (x: number, y: number, anchor: Bar["anchor"] = "middle") => ({ label: { x, y }, anchor });
     if (q.type === "element" && isUpright(q)) return [0.5, 0.7, 0.3, 0.88, 0.12].flatMap((f) => { const y = a.y + (z.y - a.y) * f; return [put(a.x + 16, y, "start"), put(a.x - 16, y, "end")]; });
     if (q.type === "wire" && b.pts.length === 2 && !isLoop(q)) return [0.5, 0.3, 0.7, 0.16, 0.84].flatMap((f) => { const at = along(b.pts, f), t = Math.sign((z.y - a.y) * (z.x - a.x)) || 1; return Math.abs(z.y - a.y) < 0.12 * Math.abs(z.x - a.x) ? [put(at.x, at.y - 32), put(at.x, at.y + 22)] : [put(at.x + 14 * t, at.y - 22, t > 0 ? "start" : "end"), put(at.x - 14 * t, at.y + 16, t > 0 ? "end" : "start")]; });
+    if (q.type === "dish" && b.drawn) { const all = [...b.drawn, ...(b.limbs ?? []).flat()], [l, r, t, u] = [Math.min(...all.map((s) => s.x)), Math.max(...all.map((s) => s.x)), Math.min(...all.map((s) => s.y)), Math.max(...all.map((s) => s.y))]; return [0.5, 0.2, 0.8].flatMap((f) => { const y = t + (u - t) * f; return [put(r + 12, y, "start"), put(l - 12, y, "end")]; }).concat([put((l + r) / 2, u + 22)]); }
+    if (q.type === "wire" && b.pts.length > 2) { // beside each of its sides, first away from the middle of it all and then toward it
+      const m = { x: b.pts.reduce((n, s) => n + s.x, 0) / b.pts.length, y: b.pts.reduce((n, s) => n + s.y, 0) / b.pts.length };
+      return [1, -1].flatMap((way) => [0.5, 0.3, 0.7].flatMap((f) => b.pts.slice(1).map((s, i) => {
+        const o = b.pts[i], at = { x: o.x + (s.x - o.x) * f, y: o.y + (s.y - o.y) * f }, n = Math.hypot(s.x - o.x, s.y - o.y) || 1, side = ((at.x - m.x) * (s.y - o.y) - (at.y - m.y) * (s.x - o.x) < 0 ? -1 : 1) * way, u = { x: (side * (s.y - o.y)) / n, y: (-side * (s.x - o.x)) / n };
+        return put(at.x + u.x * 14, at.y + (u.y < 0 ? u.y * 26 : u.y * 20), u.x > 0.25 ? "start" : u.x < -0.25 ? "end" : "middle");
+      })));
+    }
     if (q.type === "boom") { const [l, r] = [Math.min(a.x, z.x), Math.max(a.x, z.x)], m = (l + r) / 2; return [put(l - 14, b.label.y, "end"), put(r + 14, b.label.y, "start"), ...[0, -0.3, 0.3].flatMap((f) => [put(m + (r - l) * f, a.y + 22), put(m + (r - l) * f, a.y - 26)])]; }
     if (q.type === "counterpoise") { const s = Math.sign(z.x - a.x) || 1, way = s < 0 ? "end" as const : "start" as const; return [put(a.x + 10 * s, a.y - 22, way), put(z.x + 9 * s, z.y - 2, way), put(b.label.x, b.label.y + 24, way)]; }
     if (q.type !== "element" || b.near || !b.at) return [];
     const { x, y } = b.at, arm = (s: number, f: number) => { const tip = s > 0 === a.x < z.x ? z : a; return { x: x + (tip.x - x) * f, y: y + (tip.y - y) * f }; };
-    return [put(x - 16, b.label.y, "end"), put(x + 16, b.label.y, "start"), ...[0.6, 0.85].flatMap((f) => [-1, 1].flatMap((s) => { const m = arm(s, f); return [put(m.x, m.y - 26), put(m.x, m.y + 24)]; }))];
+    return [put(x - 16, b.label.y, "end"), put(x + 16, b.label.y, "start"), ...[0.6, 0.85].flatMap((f) => [-1, 1].flatMap((s) => { const m = arm(s, f); return [put(m.x, m.y - 26), put(m.x, m.y + 24)]; })), ...(Math.abs(a.y - z.y) < 4 ? [put(Math.max(a.x, z.x) + 14, y - 4, "start"), put(Math.min(a.x, z.x) - 14, y - 4, "end")] : [])];
   };
-  for (const b of bars) {
-    let least = b.title ? hits(b) : 0;
-    for (const q of least ? elsewhere(b) : []) { const n = hits(b, q.label, q.anchor); if (n < least) { Object.assign(b, q); least = n; } if (!least) break; }
+  for (let again = true, round = 0; again && round < 3; round++) { // a name that moved may be in the way of one before it
+    again = false;
+    for (const b of bars) {
+      let least = b.title ? hits(b) : 0;
+      for (const q of least ? elsewhere(b) : []) { const n = hits(b, q.label, q.anchor); if (n < least) { Object.assign(b, q); least = n; again = true; } if (!least) break; }
+    }
   }
   // What a mark is and reads goes next to it, or to the closest place with nothing in it.
   const noted = boxes.filter((b) => b.note);
