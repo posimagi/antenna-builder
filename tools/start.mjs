@@ -4,7 +4,7 @@
 // those answer Ctrl+C with "Terminate batch job (Y/N)?".
 
 import { spawn } from "node:child_process";
-import { existsSync, lstatSync, realpathSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import { release } from "node:os";
 import { dirname, join, sep } from "node:path";
@@ -43,6 +43,14 @@ if (process.platform === "linux" && /microsoft/i.test(release())) {
   child.on("exit", (code) => process.exit(code ?? 1));
 } else process.exit(await start());
 
+/** Whether other packages are needed than those that are installed, such as after `git pull`. The ones for other systems only are optional, so they don't count. */
+function isOutdated() {
+  try {
+    const [needed, installed] = ["package-lock.json", join("node_modules", ".package-lock.json")].map((file) => JSON.parse(readFileSync(file, "utf8")).packages);
+    return Object.entries(needed).some(([path, p]) => path.startsWith("node_modules/") && !p.link && !p.optional && !p.devOptional && installed[path]?.version !== p.version);
+  } catch { return false; } // npm didn't leave a list, so the build says what is missing
+}
+
 async function start() {
   // On Windows, npm links the app's own packages by their full path. After the project folder is moved or renamed, those links lead nowhere,
   // and the build fails with a long list of errors that don't say why.
@@ -56,6 +64,9 @@ async function start() {
   if (lost.length) {
     console.log("The project folder was moved or renamed, so the links between its packages are made again.");
     for (const link of lost) if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(link); // the link only, never what it points to
+    if (await run("npm install", [], { shell: true })) return 1;
+  } else if (isOutdated()) {
+    console.log("The app needs packages that aren't installed yet, so they are installed now.");
     if (await run("npm install", [], { shell: true })) return 1;
   }
   console.log("Building the app…");
