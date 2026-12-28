@@ -259,6 +259,13 @@ describe("adding", () => {
     const bare = removeBlock(yagi, "mast"), mast = says(bare).find((i) => i.code === "unmounted")!.fixes; expect(mast.map((f) => f.label)).toEqual(["Add a mast"]); expect(says(mast[0].apply(bare)).filter((i) => i.level !== "info")).toEqual([]); // there is nothing to put it on
     const two = says(addPart(yagi, "radio").project).find((i) => i.code === "two-radios")!; expect(two.fixes.map((f) => f.label)).toEqual(["Remove Radio 2"]); expect(says(two.fixes[0].apply(addPart(yagi, "radio").project))).toEqual(says(yagi));
   });
+  it("takes a tower with a gamma match as an antenna, also without its radials", () => {
+    const says = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues.map((i) => i.code), p = removePart(design(DESIGNS.find((d) => d.id === "shunt-tower")!, ["80m"]), "radials");
+    expect(says(p)).toEqual([]);
+    expect(says(removeLine(p, "coax.radio.pin", "radio.antenna.pin"))).toEqual(["open-terminal"]);
+    expect(says(removePart(p, "gamma"))).toContain("empty");
+    const dish = addPart(emptyProject(), "dish").project; expect(compile(dish, { ground: groundOf(dish), designMHz: designMHz(dish) }).issues.at(-1)!.message).toBe("Add something that radiates: a feedhorn.");
+  });
   it("puts a new mast where nothing stands, and makes it high enough", () => {
     const says = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues, fix = (p: Project, label: RegExp) => says(p).find((i) => i.code === "unmounted")!.fixes.find((f) => label.test(f.label))!.apply(p);
     const poor = (p: Project) => says(p).filter((i) => ["touching", "overlap", "below-ground", "too-short"].includes(i.code)).map((i) => i.message);

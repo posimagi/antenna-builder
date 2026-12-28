@@ -1298,9 +1298,9 @@ class Compiler {
 
   private checkTerminals(ports: Port[], parts: CircuitPart[]) {
     const radios = this.p.blocks.filter((b) => b.type === "radio");
-    const conductors = this.p.blocks.some((b) => SPECS[b.type].family === "conductor" || b.type === "horn");
+    const conductors = this.p.blocks.some((b) => SPECS[b.type].family === "conductor" || b.type === "horn" || (conducts(b) && isMatched(b, this.p))); // a metal tower with a gamma match is one, also without radials
     const ends = this.ends();
-    if (!conductors) { this.issue("info", "empty", "Add something that radiates: an element or a wire."); return; }
+    if (!conductors) { this.issue("info", "empty", `Add something that radiates: ${this.p.blocks.some((b) => b.type === "dish") ? "a feedhorn" : "an element or a wire"}.`); return; }
     if (radios.length > 1) this.issue("error", "two-radios", "There can only be one radio.", { block: radios[1].id, fixes: radios.slice(1, 3).map((r) => ({ label: `Remove ${this.name(r.id)}`, apply: (p: Project) => removeBlock(p, r.id) })) });
     const { found, covered } = gaps({
       p: this.p, units: this.o.units, left: this.left, name: (id) => this.name(id), hasLine: (t) => this.hasLine(t), reaches: (t) => this.reachesConductor(t), together: (a, b) => this.together(a, b),
