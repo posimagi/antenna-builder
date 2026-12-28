@@ -268,10 +268,33 @@ describe("adding", () => {
     expect(p.blocks.find((b) => b.type === "boom")!.mount!.on).toBe("far");
     expect(compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues.find((i) => i.code === "unmounted" && i.block === "top")!.fixes).toEqual([]);
   });
+  it("adds elements to a gamma-matched Yagi, and counterpoises, without running into what is there", () => {
+    const poor = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues.filter((i) => ["touching", "overlap", "below-ground"].includes(i.code)).map((i) => i.message);
+    const made = (id: string, band: string) => design(DESIGNS.find((d) => d.id === id)!, [band]);
+    for (const band of ["630m", "20m", "2m", "70cm"]) {
+      const yagi = made("gamma-yagi", band), director = addPart(yagi, "parasitic");
+      expect(director.project.blocks.find((b) => b.id === director.id)!.mount!.bonded, band).toBe(true); // like the others on that boom
+      for (const mount of [{ bonded: true }, { bonded: false }]) for (const side of mount.bonded ? ["above", "below"] : ["above", "below", "front", "behind"]) { // in front, it would lie on a boom that is bonded
+        const q = updateBlock(director.project, "gamma", { side }), p = updateBlock(q, director.id, { mount: { ...q.blocks.find((b) => b.id === director.id)!.mount, ...mount } });
+        expect(poor(p), `${band}, ${side}, ${JSON.stringify(mount)}`).toEqual([]);
+      }
+      expect(poor(addPart(yagi, "driven").project), band).toEqual([]);
+      const wooden = made("yagi", band); expect(addPart(updateBlock(wooden, "boom", { metal: false }), "parasitic").project.blocks.at(-1)!.mount!.bonded ?? false).toBe(false);
+    }
+    // Copies of copies, and several copies of one.
+    for (const band of ["160m", "20m", "2m", "70cm"]) for (const [id, part] of [["efhw", "wire"], ["efhw", "counterpoise"], ["remote-tuner", "wire"], ["inverted-l", "top"], ["folded", "driven"], ["delta", "loop"]]) {
+      let p = made(id, band); for (let n = 1; n < 4; n++) { p = duplicatePart(p, part).project; expect(poor(p), `${n} copies of ${part}, ${id}, ${band}`).toEqual([]); }
+    }
+    // A second band on the same tower, and rods that keep their distance on the highest bands.
+    for (const band of ["160m", "20m", "2m", "23cm", "3cm"]) for (const id of ["shunt-tower", "dipole", "inverted-v", "vertical", "hairpin-yagi"]) expect(poor(addPart(made(id, band), "gamma").project), `${id}, ${band}`).toEqual([]);
+    for (const band of ["2200m", "630m", "80m", "2m"]) for (const id of ["efhw", "remote-tuner"]) { let p = made(id, band); for (let n = 0; n < 3; n++) { p = addPart(p, "counterpoise").project; expect(poor(p), `${id}, ${band}, ${n + 1} more`).toEqual([]); } }
+  });
   it("gives every copy of a named part its own name", () => {
     let p = design(DESIGNS.find((d) => d.id === "fan")!, ["40m", "20m"]); const named = p.blocks.find((b) => b.name)!;
     const names = [1, 2, 3].map(() => { const r = duplicatePart(p, named.id); p = r.project; return p.blocks.find((b) => b.id === r.id)!.name; });
     expect(names).toEqual([`${named.name} copy`, `${named.name} copy 2`, `${named.name} copy 3`]);
+    const long = updateBlock(p, named.id, { name: "x".repeat(80) }), one = duplicatePart(long, named.id), two = duplicatePart(one.project, named.id);
+    expect([one, two].map((r) => r.project.blocks.find((b) => b.id === r.id)!.name)).toEqual([`${"x".repeat(75)} copy`, `${"x".repeat(73)} copy 2`]);
     const again = duplicatePart(p, p.blocks.find((b) => b.name === names[1])!.id); expect(again.project.blocks.find((b) => b.id === again.id)!.name).toBe(`${named.name} copy 4`);
   });
   it("keeps the shape of wires when a support goes away, or when their far end is untied", () => {

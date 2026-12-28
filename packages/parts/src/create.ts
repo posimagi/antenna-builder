@@ -185,7 +185,9 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
         type: "element", length, fed: part === "driven", orientation: "across", diameter,
         material: boom ? "aluminum" : "copper", ...(part === "driven" ? { id: p.blocks.some((b) => b.id === "driven") ? undefined : "driven" } : {}),
       };
-      return wired(mount ? put({ ...it, mount }) : addClear(p, [...onSupport(p).map((m) => ({ ...it, mount: m })), it]));
+      // On a metal boom, it is held like the others: those that aren't fed in the middle are all bonded, or none is.
+      const others = p.blocks.filter((b) => b.type === "element" && b.fed !== true && b.mount?.on === boom?.id), bonded = part === "parasitic" && boom?.metal === true && others.length > 0 && others.every((b) => b.mount!.bonded === true);
+      return wired(mount ? put({ ...it, mount: bonded ? { ...mount, bonded: true } : mount }) : addClear(p, [...onSupport(p).map((m) => ({ ...it, mount: m })), it]));
     }
     case "vertical": {
       // Radials that are there already are meant for it.
@@ -217,7 +219,8 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const wires = p.blocks.filter((b) => b.type === "wire" && c.rails[b.id]), waits = (b: Block, end: string) => p.wires.some((l) => l.includes(`${b.id}.${end}`) && l.some((t) => t.endsWith(".antenna.pin") && !isWired(p, t.replace(/pin$/, "shield"))));
       const far = wires.find((b) => waits(b, "far")), w = far ?? wires.find((b) => waits(b, "near")) ?? wires[0]; // the end that has no return path yet
       const mount = target ?? (w && { on: w.id, at: far ? "far" : "near" });
-      return wired(put({ type: "counterpoise", length: L(0.05), heading: "180 deg", droop: "30 deg", diameter: thick("#14"), ...(mount ? { mount } : {}) }));
+      const rail = mount && c.rails[mount.on], high = rail ? pointAt(rail, rail.named[mount.at ?? ""] ?? parseAt(mount.at, rail.length))[2] : Infinity, droop = groundOf(p).kind === "free" || lam * 0.025 < high * 0.8 ? "30 deg" : "0 deg";
+      return wired(addClear(p, [180, 90, 270, 0, 135, 225, 45, 315].map((h) => ({ type: "counterpoise", length: L(0.05), heading: `${h} deg`, droop, diameter: thick("#14"), ...(mount ? { mount } : {}) }))));
     }
     case "coil": case "linear": case "trap": case "resistor": {
       const hosts = p.blocks.filter((b) => (b.type === "wire" || b.type === "element") && c.rails[b.id]), host = targetBlock ?? hosts.find((b) => isDriven(b, p)) ?? hosts[0];
@@ -243,11 +246,13 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const host = targetBlock ?? all.find((b) => b.type === "element" && b.fed === true) ?? all.find((b) => b.type === "mast" && b.metal === true) ?? all.find((b) => b.type === "element");
       const upright = !!host && (host.type === "mast" || (host.type === "element" && isUpright(host)));
       const at = o.target && !upright ? o.target.at : upright ? L(1 / 80) : "center", c0 = 1 / (2 * Math.PI * designMHz(p) * 1e6 * 110);
-      const r = put({ type: "gamma", length: L(upright ? 0.12 : 0.05), spacing: L(0.006), diameter: thick(small ? "3 mm" : "10 mm"), series: toInput(+c0.toPrecision(2), "capacitance"), ...(host ? { mount: { on: host.id, at } } : {}) });
-      if (!host) return r;
-      // Below is usual, where the boom is out of the way. Something else there means above.
-      const clear = (q: Project) => !compile(q, { ground: groundOf(q), designMHz: designMHz(q) }).issues.some((i) => i.code === "touching" && i.block === r.id), below = updateBlock(r.project, r.id, { side: "below" });
-      return { project: takeOver(upright || !clear(below) ? r.project : below, r.id, host), id: r.id };
+      // Far enough from what it runs along, which matters on the highest bands.
+      const rod = thick(small ? "3 mm" : "10 mm"), apart = Math.max(lam * 0.006, 0.75 * ((host ? c.values[`${host.id}.diameter`] ?? 0 : 0) + evaluate(rod, "length")));
+      const it: NewBlock = { type: "gamma", length: L(upright ? 0.12 : 0.05), spacing: size(apart, o.units), diameter: rod, series: toInput(+c0.toPrecision(2), "capacitance"), ...(host ? { mount: { on: host.id, at } } : {}) };
+      if (!host) return put(it);
+      // Below is usual, where the boom is out of the way. Something else there means above. On a tower, a second one goes to another side.
+      const r = addClear(p, upright ? [it, ...["90 deg", "180 deg", "270 deg"].map((heading) => ({ ...it, heading }))] : [{ ...it, side: "below" }, it]);
+      return { project: takeOver(r.project, r.id, host), id: r.id };
     }
     case "hairpin": return wired(put({ type: "stub", length: L(0.03), spacing: lam < 1 ? L(0.02) : thick("50 mm"), diameter: thick("6 mm") }));
     case "stub": return wired(put({ type: "stub", kind: "shorted", cable: usualCoax(p).cable, length: L(0.1) }));
@@ -314,9 +319,9 @@ export function freeEnd(p: Project, id: string, units?: UnitSystem): Project {
 
 /** "Long wire copy", and after that "Long wire copy 2". */
 function copyName(p: Project, name: string): string {
-  const first = `${name.replace(/ copy( \d+)?$/, "").slice(0, 70)} copy`, taken = new Set(p.blocks.map((b) => b.name));
-  let next = first;
-  for (let n = 2; taken.has(next); n++) next = `${first} ${n}`;
+  const base = name.replace(/ copy( \d+)?$/, ""), taken = new Set(p.blocks.map((b) => b.name)), called = (end: string) => base.slice(0, 80 - end.length) + end; // 80 characters is the most that a file can have
+  let next = called(" copy");
+  for (let n = 2; taken.has(next); n++) next = called(` copy ${n}`);
   return next;
 }
 
@@ -328,18 +333,17 @@ export function duplicatePart(p: Project, id: string, units?: UnitSystem): { pro
   // Across the way it runs now. A wire between supports has no heading of its own.
   const mine = c.strands.filter((x) => x.block === id).flatMap((x) => x.pieces), a = mine[0]?.a, z = mine.at(-1)?.b;
   const heading = a && z && Math.hypot(z[0] - a[0], z[1] - a[1]) > 1e-6 ? toBearing([z[0] - a[0], z[1] - a[1], 0]) : c.values[`${id}.heading`] ?? 0;
-  const turned = toInput((heading + Math.PI / 2) % (2 * Math.PI), "angle");
+  const turned = [2, 6, 1, 5, 3, 7, 4].map((k) => ({ heading: toInput((heading + (k * Math.PI) / 4) % (2 * Math.PI), "angle") })); // the first of these where nothing else runs yet
   const on = p.blocks.find((x) => x.id === rest.mount?.on), length = on ? c.values[`${on.id}.${isPost(on.type) ? "height" : "length"}`] ?? 1 : 0;
   const taken = p.blocks.filter((x) => x.mount?.on === on?.id && x.type === rest.type).map((x) => c.along[x.id] ?? 0);
 
   if (rest.type === "wire") {
     const { to: _to, via: _via, setBy: _setBy, ...free } = copy;
-    return addBlock(p, { // the same wire, running off to the side
-      ...free, setBy: "length+height", heading: turned, length: toInput(c.values[`${id}.length`] ?? lam / 2, "length", units),
-      endHeight: toInput(c.values[`${id}.endHeight`] ?? 2, "length", units),
-    });
+    return addClear(p, turned.map((way) => ({ // the same wire, running off to the side
+      ...free, ...way, setBy: "length+height", length: toInput(c.values[`${id}.length`] ?? lam / 2, "length", units), endHeight: toInput(c.values[`${id}.endHeight`] ?? 2, "length", units),
+    })));
   }
-  if (rest.type === "counterpoise") return addBlock(p, { ...copy, heading: turned });
+  if (rest.type === "counterpoise") return addClear(p, turned.map((way) => ({ ...copy, ...way })));
   if (rest.type === "radials") { const { mount: _mount, ...loose } = copy; return addBlock(p, loose); }
   if (!rest.mount) return addBlock(p, copy);
   if (rest.mount.on === "ground") {
@@ -355,8 +359,8 @@ export function duplicatePart(p: Project, id: string, units?: UnitSystem): { pro
     let turn = 0;
     try { turn = evaluate(String(rest.mount.turn ?? "0"), "angle"); } catch { /* a formula: start from zero */ }
     // The second conductors of two folded dipoles would meet under the mast, so the copy hangs lower.
-    const lower = rest.folded === true ? { at: size(Math.max(0.1, (c.along[id] ?? 0) - Math.max(0.5, 5 * (c.values[`${id}.foldSpacing`] ?? 0))), units) } : {};
-    return addBlock(p, { ...copy, mount: { ...rest.mount, ...lower, turn: toInput(turn + (there * Math.PI) / 6, "angle") } });
+    const step = Math.max(0.5, 5 * (c.values[`${id}.foldSpacing`] ?? 0)), lower = rest.folded === true ? [1, 2, 3, 4, 5].map((k) => ({ at: size(Math.max(0.1, (c.along[id] ?? 0) - k * step), units) })) : [{}];
+    return addClear(p, lower.map((way) => ({ ...copy, mount: { ...rest.mount!, ...way, turn: toInput(turn + (there * Math.PI) / 6, "angle") } })));
   }
   let at: number;
   if (on.type === "boom") at = freeSpot(p, on, length, c.along);

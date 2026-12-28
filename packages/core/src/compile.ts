@@ -654,6 +654,9 @@ class Compiler {
       const busy = [...held.flatMap((h) => this.leads(h.t, h.b, axis)), ...rings.flatMap((x) => this.spokes(x)).map((w) => beside(w, axis)).filter((w) => w !== null)];
       const coax = on.type !== "boom" ? [] : this.p.blocks.filter((x) => x.type === "feedline" && propText(x, "outside") === "include" && !isBalanced(x)).flatMap((x) => ["antenna", "radio"].flatMap((side) => leadsTo(this.p, x, side)));
       if (held.some((h) => coax.some((x) => x.id === h.b.id))) busy.push([0, 0, -1]); // it hangs down from there
+      // So does a matching part, to its side of the element that it is on.
+      const elements = held.filter((h) => h.b.type === "element"), rods = elements.flatMap((h) => this.p.blocks.filter((x) => propSpec(x, "side") && x.mount?.on === h.b.id).map((x) => beside(this.offSide(x, h.b, this.rails[h.b.id], 0), axis)));
+      busy.push(...rods.filter((w) => w !== null));
       let room = -1;
       for (let k = 0; k < 48; k++) { // the direction farthest from everything that leads away here
         const way = add(scale(u, Math.cos((k * Math.PI) / 24)), scale(v, Math.sin((k * Math.PI) / 24))), clear = Math.min(Math.PI / 2, ...busy.map((w) => Math.acos(Math.max(-1, Math.min(1, dot(w, way))))));
