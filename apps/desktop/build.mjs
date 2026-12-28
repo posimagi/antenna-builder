@@ -25,7 +25,7 @@ await copyFile(join(here, "../../vendor", archive), join(out, "nec2", archive));
 
 /** Everything that was built, to find out what is in it. */
 const made = [];
-for (const [name, input] of [["main", "src/main/main.ts"], ["preload", "src/preload/preload.ts"], ["solver", "src/solver/solver.ts"]]) {
+for (const [name, input] of [["main", "src/main/main.ts"], ["updater", "src/main/updater.ts"], ["preload", "src/preload/preload.ts"], ["solver", "src/solver/solver.ts"]]) {
   const b = await rolldown({ input: join(here, input), platform: "node", external: ["electron", /^node:/] });
   made.push(await b.write({ file: join(out, `${name}.cjs`), format: "cjs", codeSplitting: false }));
   await b.close();

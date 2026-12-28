@@ -1,0 +1,28 @@
+# How the app is packaged. `npm run package --workspace apps/desktop` makes the files for the system it runs on, in the folder release.
+appId: io.github.posimagi.antenna-builder
+productName: Antenna Builder
+copyright: © 2026 Elliot Daniel, K9EO
+artifactName: antenna-builder-${version}-${os}-${arch}.${ext}
+extraMetadata: { name: antenna-builder, homepage: "https://github.com/posimagi/antenna-builder", desktopName: antenna-builder.desktop }
+directories: { output: release, buildResources: icons }
+files: [dist/**, package.json, "!node_modules"] # dist has everything in it
+asarUnpack: [dist/nec2/**] # the threads that run NEC-2 can't read from the archive
+extraResources: [{ from: ../../LICENSE, to: LICENSE.txt }]
+publish: { provider: github, owner: posimagi, repo: antenna-builder }
+toolsets: { appimage: "1.0.3" } # the usual one needs libfuse2, which new versions of Ubuntu don't have
+win:
+  target: [{ target: nsis, arch: [x64] }, { target: portable, arch: [x64] }]
+nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, artifactName: "antenna-builder-${version}-${os}-${arch}-setup.${ext}" } # for the current user, so no administrator is needed
+portable: { artifactName: "antenna-builder-${version}-${os}-${arch}-portable.${ext}" }
+mac:
+  target: [{ target: dmg, arch: [arm64, x64] }] # updates from within the app would need a zip as well, and a signature
+  category: public.app-category.utilities
+  identity: "-" # signed without a certificate, because Apple Silicon doesn't start anything without a signature
+  hardenedRuntime: false # only for notarization, and without a certificate it keeps Electron's own files from loading
+  extraResources: [{ from: ../../node_modules/electron/dist/LICENSES.chromium.html, to: LICENSES.chromium.html }] # the other systems get it by themselves
+linux:
+  target: [{ target: AppImage, arch: [x64] }, { target: deb, arch: [x64] }]
+  category: HamRadio
+  maintainer: posimagi <posimagi@users.noreply.github.com> # a .deb has to have an address
+  synopsis: Antenna modeling with building blocks
+  syncDesktopName: true

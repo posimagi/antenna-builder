@@ -6,6 +6,7 @@ import { compile, type Compiled, emptyProject, followFeed, parseProject, type Pr
 import type { EngineInfo } from "@app/engines";
 import { designMHz, groundOf, settle } from "@app/parts";
 import type { PlainIssue, Settings } from "../shared/protocol.ts";
+import type { Update } from "./updates.ts";
 
 export type Pane = "blocks" | "view" | "results";
 export type Dialog = "deck" | "add" | "keys" | "report" | "reset" | "detail" | "about" | "updates" | "disclaimer" | "license" | "others" | null;
@@ -58,6 +59,8 @@ export interface State {
   question: ((answer: "save" | "leave" | "stay") => void) | null;
   /** Something went wrong, or is only worth a look. */
   message: string | { check: string } | null;
+  /** Null until something was looked for. */
+  update: Update | null;
   /** The start page is shown in place of the drawing. */
   choosing: boolean;
   /** How much larger the drawing is than what fits, and which place of it is in the middle, from 0 to 1. */
@@ -80,7 +83,7 @@ export const mostZoom = (share: number) => Math.max(5, 2 / share);
 export const useApp = create<State>(() => ({
   project: first, compiled: look(first, "metric"), past: [], future: [], saved: first, path: null, selected: null, line: null, band: "20m", focus: undefined,
   answers: {}, fresh: false, busy: false, engineIssues: [], unfit: {}, stability: null, failure: null, engine: undefined,
-  settings: { engines: [], units: "metric", theme: "system", region: "us", zoom: 1, started: true, autoUpdate: false }, pinned: null, gesture: null, typed: null, dragging: false, big: null, dialog: null, question: null, message: null, view: WHOLE, most: mostZoom(1), middle: 0.5, opened: 0, choosing: true,
+  settings: { engines: [], units: "metric", theme: "system", region: "us", zoom: 1, started: true, autoUpdate: false }, pinned: null, gesture: null, typed: null, dragging: false, big: null, dialog: null, question: null, message: null, update: null, view: WHOLE, most: mostZoom(1), middle: 0.5, opened: 0, choosing: true,
 }));
 
 const get = useApp.getState, set = useApp.setState;

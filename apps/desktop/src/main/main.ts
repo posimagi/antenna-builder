@@ -2,11 +2,13 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, normalize } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, screen, shell, utilityProcess, type UtilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, nativeTheme, net, screen, shell, utilityProcess, type UtilityProcess } from "electron";
 import { APP_NAME } from "../shared/name.ts";
 import { LEAST, placeOf, usual } from "./bounds.ts";
 import { included, withNec2 } from "./engines.ts";
 import { ownFolder, SETTINGS } from "./folder.ts";
+import { lookForUpdate, replacesItself } from "./updates.ts";
+import { version } from "../../package.json";
 import type { KnownEngine, License, Settings, UpdateCheck } from "../shared/protocol.ts";
 
 const testing = process.env.APP_TEST === "1"; // tests keep the window off the screen and use their own settings folder
@@ -119,9 +121,11 @@ ipcMain.handle("save-settings", (_e, patch: Partial<Settings>) => {
   if (mine.engine && !isProgram(mine.engine)) delete mine.engine;
   writeSettings(mine);
 });
-// Nothing is asked over the network yet. When this is built, `autoUpdate` decides whether it also runs at the start. Only versions with a build
-// count (0.1.0, 0.2.0, 1.0.0), which is what GitHub gives as the latest release: the ones in between are marked as pre-releases.
-ipcMain.handle("check-updates", (): UpdateCheck => ({ state: "unsupported" }));
+// The only thing that the app asks the network for by itself, and at the start only if `autoUpdate` is on.
+ipcMain.handle("check-updates", (): Promise<UpdateCheck> => lookForUpdate((url, options) => net.fetch(url, options), version, replacesItself(app.isPackaged, process.platform, process.env)));
+/** One download at a time, however often it is asked for. */
+let update: Promise<void> | null = null;
+ipcMain.handle("get-update", () => (update ??= (require(join(__dirname, "updater.cjs")) as typeof import("./updater.ts")).getUpdate((share) => win?.webContents.send("update-share", share)).catch((e: unknown) => { update = null; throw e; })));
 ipcMain.handle("licenses", async (): Promise<License[]> => JSON.parse(await readFile(join(__dirname, "licenses.json"), "utf8")));
 ipcMain.handle("chromium-licenses", async () => {
   // Beside the program, or on a Mac, beside the app when it runs from source and in its resources when it is a package.

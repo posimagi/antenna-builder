@@ -6,6 +6,7 @@ import { mac, MENUS, shown } from "../commands.ts";
 import { focusSelected, insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
 import { changeSettings, type Dialog, edit, exportText, openDialog, resetInterface, useApp } from "../store.ts";
+import { checkUpdates, getUpdate } from "../updates.ts";
 import { showEngines } from "./Engines.tsx";
 import { NumberInput } from "./Header.tsx";
 import { APP_NAME, REPOSITORY } from "../../shared/name.ts";
@@ -89,13 +90,26 @@ function Others() {
     <pre>{x.text}</pre></details>)}</>;
 }
 
+const DOWNLOADS = `${REPOSITORY}/releases/latest`;
+
+/** What is known about a newer release, and what can be done about it. */
+function Updates() {
+  const u = useApp((s) => s.update);
+  if (!u) return null;
+  const said = u.state === "checking" ? "Checking…" : u.state === "none" ? "There is no newer release." : u.state === "failed" ? u.why : u.state === "available" ? `Version ${u.version} is available.`
+    : u.state === "loading" ? `Downloading version ${u.version}: ${Math.floor(u.share * 100)}%` : `Version ${u.version} will be installed when you close the app.`;
+  return <div className="actions"><span role={u.state === "loading" ? undefined : "status"}>{said}</span>
+    {u.state === "available" && (u.own ? <button className="primary" onClick={() => void getUpdate()}>Download</button> : <a href={DOWNLOADS} target="_blank" rel="noreferrer">Download page</a>)}
+    {u.state === "failed" && <a href={DOWNLOADS} target="_blank" rel="noreferrer">Download page</a>}</div>;
+}
+
 function About({ checking = false }) {
-  const auto = useApp((s) => s.settings.autoUpdate), [said, setSaid] = useState("");
-  const check = async () => { const r = await window.app.checkUpdates(); setSaid(r.state === "unsupported" ? "This version can't check for updates yet." : ""); };
-  useEffect(() => { if (checking) void check(); }, [checking]);
+  const auto = useApp((s) => s.settings.autoUpdate);
+  useEffect(() => { if (checking) void checkUpdates(); }, [checking]);
   return <Shell title={APP_NAME}>
     <div className="maker"><img src={icon} alt="" width={64} height={64} /><p>Version {version}. Copyright © 2026 Elliot Daniel, K9EO.<br /><a href={REPOSITORY} target="_blank" rel="noreferrer">{APP_NAME} on GitHub</a></p></div>
-    <div className="actions"><button onClick={() => void check()}>Check for updates</button><label><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label><span role="status">{said}</span></div>
+    <div className="actions"><button onClick={() => void checkUpdates()}>Check for updates</button><label title="Each time the app starts, it asks GitHub for the latest release."><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label></div>
+    <Updates />
     <p>This software comes with <b>absolutely no warranty</b>. <button className="link" onClick={() => openDialog("disclaimer")}>Read the full disclaimer</button></p>
     <p>It is free software. You may share and change it under the terms of the GNU General Public License, version 3 or any later version. <button className="link" onClick={() => openDialog("license")}>Read the full license</button></p>
     <p>It includes open-source software by others. <button className="link" onClick={() => openDialog("others")}>Read their licenses</button></p>

@@ -1,22 +1,40 @@
-# Building from source
+# Installing Antenna Builder
 
-There are no finished downloads yet, so for now the app is built on your own computer. That takes a few minutes the first time.
+[Download](#download) a finished version, or [build it from source](#build-it-from-source).
 
 | System | State |
 |---|---|
 | Windows 10 and later | Used and tested all the time on Windows 11 |
-| Linux | Builds, opens, and calculates with NEC-2 on Ubuntu 26.04 |
-| macOS 13 and later | Builds and runs on a Mac with Apple Silicon. Not tried on one with an Intel processor |
+| Linux | Opens and calculates with NEC-2 on Ubuntu 26.04 |
+| macOS 13 and later | Runs from source on a Mac with Apple Silicon. Not tried on one with an Intel processor |
 
-## 1. Get Git and Node.js
+## Download
 
-The app needs [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org) 24 or later. `node --version` shows what you have.
+The files are on the [page of the latest release](https://github.com/posimagi/antenna-builder/releases/latest). They aren't signed, so Windows and macOS show a warning the first time.
+
+| System | File | Opening it the first time |
+|---|---|---|
+| Windows | `…-win-x64-setup.exe` installs the app for you alone, without an administrator. `…-win-x64-portable.exe` runs without installing | If "Windows protected your PC" appears, choose "More info", and then "Run anyway" |
+| macOS | `…-mac-arm64.dmg` for Apple Silicon, `…-mac-x64.dmg` for Intel. Drag the app into the Applications folder | Open it once and close the warning. Then choose "Open Anyway" under System Settings, "Privacy & Security" ([Apple's guide](https://support.apple.com/en-us/102445)) |
+| Linux | `….AppImage` runs on most distributions | Make it executable: `chmod +x antenna-builder-*.AppImage` |
+| Debian and Ubuntu | `….deb` | `sudo apt install ./antenna-builder-*.deb` |
+
+**Updates:** Help > "Check for updates" asks GitHub for the latest release. The installed version on Windows and the AppImage can download it and replace themselves when you close the
+app. For the others, get the new file from the same page. "Check for updates automatically" does this at each start, and is off until you turn it on.
+
+## Build it from source
+
+This takes a few minutes the first time.
+
+### 1. Get Git and Node.js
+
+Building needs [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org) 24 or later. `node --version` shows what you have.
 
 - **Windows:** use the installers from both sites.
 - **macOS:** use the installer from nodejs.org. The first `git` command offers to install Git. With Homebrew, `brew install git node` does both.
 - **Linux:** Git comes with your distribution. Its Node.js is often older than 24. If so, use a download from nodejs.org.
 
-## 2. Build and start the app
+### 2. Build and start the app
 
 The same on every system, in a terminal:
 
@@ -29,7 +47,15 @@ npm start
 
 The first start also downloads Electron, which is about 120 MB. After that, `npm start` is all it takes. Ctrl+C in the terminal closes the app.
 
-## 3. Engines
+### 3. Get a newer version
+
+```
+git pull
+npm install
+npm start
+```
+
+## Engines
 
 - **NEC-2** comes with the app, so there is nothing to do.
 - **NEC-5** has to be bought from Lawrence Livermore National Laboratory. Open the engine selector at the top right, choose "click here to connect it", and then the
@@ -38,15 +64,9 @@ The first start also downloads Electron, which is about 120 MB. After that, `npm
 - **NEC-4.2**, which is also from Lawrence Livermore National Laboratory, is connected in the same way. Nobody has tried it with this app yet, so check its results
   against NEC-2.
 
-## Getting a newer version
+## Settings
 
-```
-git pull
-npm install
-npm start
-```
-
-Your settings and antennas stay. Antennas are where you saved them, and the settings are in this folder:
+Your settings and antennas stay when you install or build a newer version. Antennas are where you saved them, and the settings are in this folder:
 
 | System | Folder |
 |---|---|

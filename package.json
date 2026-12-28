@@ -21,6 +21,11 @@
     "check": "npm run typecheck && npm run lint && npm run test",
     "cli": "node apps/cli/src/main.ts"
   },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
+  },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@vitejs/plugin-react": "^6.4.0",

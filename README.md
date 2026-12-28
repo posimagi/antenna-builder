@@ -4,16 +4,9 @@ A desktop app for modeling amateur radio antennas. Construct an antenna from par
 
 ## Getting started
 
-There are no finished downloads yet. With [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org) 24 or later, this builds the app and opens it:
+**[Download the latest release](https://github.com/posimagi/antenna-builder/releases/latest)** for Windows, macOS, or Linux.
 
-```
-git clone https://github.com/posimagi/antenna-builder.git
-cd antenna-builder
-npm install
-npm start
-```
-
-**[INSTALL.md](INSTALL.md) has the steps for Windows, macOS, and Linux,** and what to do if something goes wrong.
+[INSTALL.md](INSTALL.md) says which file to take, how to open it the first time, and how to build the app from source.
 
 NEC-2 is included with the app. It is free software and suits most antennas above the ground. NEC-4.2 and NEC-5 are more advanced and can calculate buried radials. They are
 licensed separately by Lawrence Livermore National Laboratory and not included. If you have them, you can connect them using the engine selector in the app.

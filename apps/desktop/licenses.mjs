@@ -8,8 +8,8 @@ const MIT = `Permission is hereby granted, free of charge, to any person obtaini
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`;
-/** Packages under the MIT license that leave its text out. The names are from their projects on GitHub. */
-const LEFT_OUT = { "@react-three/fiber": "Copyright (c) 2019-2025 Poimandres" };
+/** Packages under the MIT license that leave its text out. The names are from their projects on GitHub, or from the package if there is none. */
+const LEFT_OUT = { "@react-three/fiber": "Copyright (c) 2019-2025 Poimandres", "lazy-val": "Copyright (c) Vladimir Krivosheev" };
 
 async function licenseOf(folder) {
   const { name, version, license, repository, homepage } = JSON.parse(await readFile(join(folder, "package.json"), "utf8"));

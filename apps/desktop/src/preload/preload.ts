@@ -6,6 +6,8 @@ const bridge: Bridge = {
   saveSettings: (patch) => ipcRenderer.invoke("save-settings", patch),
   browseEngine: () => ipcRenderer.invoke("browse-engine"),
   checkUpdates: () => ipcRenderer.invoke("check-updates"),
+  getUpdate: () => ipcRenderer.invoke("get-update"),
+  onUpdate: (run) => { ipcRenderer.on("update-share", (_e, share: number) => run(share)); },
   licenses: () => ipcRenderer.invoke("licenses"),
   openChromiumLicenses: () => ipcRenderer.invoke("chromium-licenses"),
   openFile: () => ipcRenderer.invoke("open-file"),

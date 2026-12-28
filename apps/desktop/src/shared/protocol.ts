@@ -41,8 +41,8 @@ export interface Settings { panes?: Panes; /** The size of the window and where 
 /** Software by others that is in the app. The build collects them. */
 export interface License { name: string; version: string; license: string; url?: string; text: string }
 
-/** What came of looking for a newer version. More answers follow when there are releases to look for. */
-export interface UpdateCheck { state: "unsupported" }
+/** What came of looking for a newer release. `own`: the app can download it and replace itself. Otherwise the user gets it from the page with the downloads. */
+export type UpdateCheck = { state: "none" } | { state: "failed"; why: string } | { state: "available"; version: string; own: boolean };
 
 /** What the preload script offers the interface. */
 export interface Bridge {
@@ -50,6 +50,10 @@ export interface Bridge {
   saveSettings(patch: Partial<Settings>): Promise<void>;
   browseEngine(): Promise<string | null>;
   checkUpdates(): Promise<UpdateCheck>;
+  /** Downloads the newest release. It takes the place of this one when the app is closed. */
+  getUpdate(): Promise<void>;
+  /** How much of it has arrived, from 0 to 1. */
+  onUpdate(run: (share: number) => void): void;
   licenses(): Promise<License[]>;
   /** Opens the list that comes with Electron in the browser. It is about Chromium, Node.js, and what they contain, and far too long to show here. */
   openChromiumLicenses(): Promise<void>;

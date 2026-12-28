@@ -201,8 +201,6 @@ test("the About window has the license, the disclaimer, and the update settings"
   await app.evaluate(({ shell }) => { (globalThis as unknown as { went: string[] }).went = []; shell.openExternal = async (url) => { (globalThis as unknown as { went: string[] }).went.push(url); }; });
   await box.getByRole("link", { name: /on GitHub/ }).click();
   await expect.poll(() => app.evaluate(() => (globalThis as unknown as { went: string[] }).went)).toEqual(["https://github.com/posimagi/antenna-builder"]);
-  await box.getByRole("button", { name: "Check for updates" }).click();
-  await expect(box.getByRole("status")).toContainText("can't check for updates yet");
   await expect(auto).not.toBeChecked(); await auto.check();
   await shot(page, "about");
   await box.getByRole("button", { name: "Read the full disclaimer" }).click();
@@ -227,6 +225,28 @@ test("the About window has the license, the disclaimer, and the update settings"
   await page.keyboard.press("Escape"); await expect(box).toHaveCount(0);
   await pick(page, "Help", "About"); await expect(auto).toBeChecked();
   expect((await page.evaluate(() => window.app.settings())).autoUpdate).toBe(true);
+});
+
+test("a newer release is offered, on request or at the start", async ({ app, page }) => {
+  const answers = (tag: string | null) => app.evaluate(({ net }, t) => { net.fetch = async () => { if (!t) throw new Error("offline"); return new Response(JSON.stringify({ tag_name: t })); }; }, tag);
+  const box = page.locator("dialog"), said = box.getByRole("status"), check = box.getByRole("button", { name: "Check for updates" });
+  await open(page, "Dipole");
+  await answers(null); await pick(page, "Help", "Check for updates");
+  await expect(said).toHaveText("GitHub couldn't be reached.");
+  await answers("v0.0.1"); await check.click(); await expect(said).toHaveText("There is no newer release.");
+  await expect(box.getByRole("link", { name: "Download page" })).toHaveCount(0);
+  await answers("v9.1.0"); await check.click(); await expect(said).toHaveText("Version 9.1.0 is available.");
+  await expect(box.getByRole("link", { name: "Download page" })).toHaveAttribute("href", "https://github.com/posimagi/antenna-builder/releases/latest"); // built from source, so it can't replace itself
+  await shot(page, "update");
+  await page.keyboard.press("Escape");
+  await page.locator("header").getByRole("button", { name: "Version 9.1.0 is available" }).click(); await expect(said).toHaveText("Version 9.1.0 is available.");
+
+  // At the start, only when it is wanted, and without a word when there is nothing new.
+  const header = page.locator("header").getByRole("button", { name: /^Version/ });
+  await page.reload(); await expect(page.locator(".menubar")).toBeVisible(); await page.waitForTimeout(300); await expect(header).toHaveCount(0);
+  await page.evaluate(() => window.app.saveSettings({ autoUpdate: true }));
+  await page.reload(); await expect(header).toHaveText("Version 9.1.0 is available");
+  await answers(null); await page.reload(); await expect(page.locator(".menubar")).toBeVisible(); await page.waitForTimeout(300); await expect(header).toHaveCount(0); await expect(page.locator(".checks")).not.toContainText("GitHub");
 });
 
 test("custom soil takes numbers and refuses nonsense", async ({ page }) => {
@@ -1059,7 +1079,8 @@ test("the menus work with the mouse and the keyboard, and show their shortcuts",
   await page.keyboard.press("Control+y"); await expect(block(page, "director")).toHaveCount(0);
 
   await page.keyboard.press("?"); await expect(page.locator(".keys")).toContainText("Ctrl+Shift+S"); await shot(page, "keys"); await page.keyboard.press("Escape");
-  await pick(page, "Help", "Check for updates"); await expect(page.locator("dialog").getByRole("status")).toContainText("can't check for updates yet"); await page.keyboard.press("Escape");
+  await app.evaluate(({ net }) => { net.fetch = async () => new Response("", { status: 404 }); });
+  await pick(page, "Help", "Check for updates"); await expect(page.locator("dialog").getByRole("status")).toHaveText("There is no newer release."); await page.keyboard.press("Escape");
   await pick(page, "Config", "Engines…"); await expect(page.locator("#engines")).toBeVisible(); await page.keyboard.press("Escape");
   await app.evaluate(() => { process.env.APP_TEST_CLOSE = "1"; });
   await pick(page, "File", "Exit"); await expect(page.locator("dialog")).toContainText("Save your changes?"); await page.locator("dialog").getByRole("button", { name: "Cancel" }).click();
