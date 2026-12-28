@@ -993,7 +993,7 @@ class Compiler {
         this.issue("error", "raised-at-ground", `${this.name(b.id)} are raised, but the base they're on is at ground level.`, {
           block: b.id, prop: "placement",
           fixes: [
-            ...(on && (!on.mount || on.mount.on === "ground") ? [setPropsFix("Raise the base to 2 m", on.id, { mount: { on: "ground", ...on.mount, offset: [on.mount?.offset?.[0] ?? "0 m", on.mount?.offset?.[1] ?? "0 m", "2 m"] } })] : []),
+            ...(on && (!on.mount || on.mount.on === "ground") ? [this.raiseBase(on)] : []),
             setPropFix("Bury them", b.id, "placement", "buried"),
           ],
         });
@@ -1093,6 +1093,14 @@ class Compiler {
     return straight;
   }
 
+  /** Lifts a vertical off the ground, along with whatever holds the wires that are tied to it. */
+  private raiseBase(on: Block): Fix {
+    const up = this.o.units === "feet" ? "7 ft" : "2 m", by = evaluate(up, "length"), holds = (w: Block) => [w.from, w.to, ...(w.via ?? [])].flatMap((m) => m?.on ?? []);
+    const high = new Set(this.p.blocks.filter((w) => w.type === "wire" && holds(w).includes(on.id)).flatMap(holds).filter((id) => id !== on.id && isPost(this.byId.get(id)?.type ?? "wire")));
+    const heights = [...high].map((id): [string, string] => [id, toInput(this.val(this.byId.get(id)!, "height") + by, "length", this.o.units)]);
+    return { label: `Raise the base to ${this.show(by).replace(/\.0+(?=\D|$)/, "")}`, apply: (p) => heights.reduce((q, [id, height]) => updateBlock(q, id, { height }), updateBlock(p, on.id, { mount: { on: "ground", ...on.mount, offset: [on.mount?.offset?.[0] ?? "0 m", on.mount?.offset?.[1] ?? "0 m", up] } })) };
+  }
+
   /** The outside of a coax shield, from the feedpoint to the ground. */
   private shield(b: Block) {
     const at = this.locate(b);
@@ -1113,7 +1121,7 @@ class Compiler {
       }
       for (const c of chokes) {
         this.issue("info", "idle-choke", isBalanced(b) ? `${this.name(c.id)} does nothing on ${this.name(b.id)}. It works on the outside of a coax.` : `${this.name(c.id)} has no effect while the outside of the coax is ignored.`,
-          { block: c.id, fixes: isBalanced(b) || !hangs ? [] : [includeShieldFix(b.id)] });
+          { block: c.id, fixes: isBalanced(b) || !hangs || this.along[c.id] > drop - 0.02 ? [] : [includeShieldFix(b.id)] }); // below that, it would still do nothing
       }
       return;
     }

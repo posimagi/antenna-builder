@@ -3,7 +3,7 @@
 // Tubes, spacings, coils, and capacitors change in proportion, so that a beam or a match keeps working. Wire keeps its gauge, and its length makes up
 // for that. Supports get no lower on the higher bands, and on the lower ones no taller than what most people can put up, unless the antenna needs it.
 
-import { type Block, compile, evaluate, isLoop, isPost, LIGHT, type Mount, type Project, SPECS, toInput, usualCoax, wholeFeet } from "@app/core";
+import { type Block, compile, evaluate, isLoop, isPost, LIGHT, type Mount, type Project, SPECS, toInput, type UnitSystem, updateBlock, usualCoax, wholeFeet } from "@app/core";
 import { bandOf, BANDS, CABLES, designMHz, groundOf, middleOf } from "./catalog.ts";
 import { dishFor, resonantLength, resonantLoop } from "./create.ts";
 import { type Starter, STARTERS } from "./starters.ts";
@@ -90,6 +90,19 @@ function resizeBlock(b: Block, from: number, to: number, most = Infinity, grow =
   for (const key of ["mount", "from", "to"] as const) if (out[key]) out[key] = at(out[key]);
   if (out.via) out.via = out.via.map(at);
   return out;
+}
+
+/**
+ * Changes a choice. Where that brings a size with it that nobody has set, such as the tube of a metal boom or the distance between the conductors of
+ * a folded dipole, it gets one that suits the band. The usual sizes are for HF.
+ */
+export function choose(p: Project, id: string, key: string, value: unknown, units: UnitSystem = "metric"): Project {
+  const q = updateBlock(p, id, { [key]: value }), b = q.blocks.find((x) => x.id === id)!, f = designMHz(p), brings = b.type === "boom" && key === "metal" ? "diameter" : b.type === "element" && key === "folded" ? "foldSpacing" : null;
+  if (value !== true || !brings || b[brings] !== undefined) return q;
+  const like = design(DESIGNS.find((s) => s.id === (key === "metal" ? "gamma-yagi" : "folded"))!, [p.bands[0]]).blocks.find((x) => x.type === b.type)!, usual = SPECS[b.type].props.find((s) => s.key === brings)!.default as string;
+  const c = compile(q, { ground: groundOf(q), designMHz: f }), size = LIGHT / f < 5 ? String(like[brings]) : usual, thick = 4 * (key === "folded" ? c.values[`${id}.diameter`] ?? 0 : 0);
+  const least = evaluate(size, "length") < thick ? neat(thick) : size;
+  return least === usual ? q : updateBlock(q, id, { [brings]: units === "feet" ? toInput(evaluate(least, "length"), "length", "feet") : least });
 }
 
 /** One dipole for each band, each turned a little from the last. */

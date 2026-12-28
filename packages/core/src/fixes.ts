@@ -101,13 +101,16 @@ export const radioFix = (label: string, plug: string): Fix => ({
 /** How high a new mast or tree is. */
 export const newHeight = (units?: UnitSystem) => (units === "feet" ? "33 ft" : "10 m");
 
+/** Wire for what a button adds: #14, or thinner on bands where that would be a tube. */
+const wireFor = (wavelength: number, units?: UnitSystem) => (wavelength < 1 ? toInput(wavelength / 150, "length", units) : "#14");
+
 /** One that slopes down by 30°, unless that would take it into the ground. */
 export const addCounterpoiseFix = (on: string, at: string, terminal: string, bearing: number, height: number, wavelength: number, units?: UnitSystem): Fix => ({
   label: "Add a counterpoise",
   apply: (p) => {
     const r = addBlock(p, {
       type: "counterpoise", mount: { on, at }, length: toInput(wavelength * 0.05, "length", units),
-      heading: toInput(bearing, "angle"), droop: wavelength * 0.025 < height * 0.8 ? "30 deg" : "0 deg", diameter: "#14",
+      heading: toInput(bearing, "angle"), droop: wavelength * 0.025 < height * 0.8 ? "30 deg" : "0 deg", diameter: wireFor(wavelength, units),
     });
     return addLine(r.project, `${r.id}.near`, terminal);
   },
@@ -118,7 +121,7 @@ export const addRadialsFix = (on: string, terminal: string, placement: "buried" 
   apply: (p) => {
     const r = addBlock(p, {
       type: "radials", mount: { on, at: "base" }, count: placement === "raised" ? "4" : "16",
-      length: toInput(wavelength * 0.24, "length", units), placement, diameter: "#14",
+      length: toInput(wavelength * 0.24, "length", units), placement, diameter: wireFor(wavelength, units),
     });
     return addLine(r.project, `${r.id}.hub`, terminal);
   },

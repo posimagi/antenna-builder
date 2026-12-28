@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Block, cableAt, compile, conducts, dist, emptyProject, evaluate, followFeed, LIGHT, mesh, parseProject, ProjectSchema, type Project, removeBlock, removeLine, serializeProject, updateBlock, type Vec3 } from "@app/core";
-import { addPart, bandFor, bandOf, BANDS, design, designMHz, DESIGNS, duplicatePart, freeEnd, frequencyIn, groundOf, inFeet, middleOf, PARTS, removePart, sectionsOf, settle, STARTERS } from "../src/index.ts";
+import { addPart, bandFor, bandOf, BANDS, choose, design, designMHz, DESIGNS, duplicatePart, freeEnd, frequencyIn, groundOf, inFeet, middleOf, PARTS, removePart, sectionsOf, settle, STARTERS } from "../src/index.ts";
 
 const starter = (id: string) => structuredClone(STARTERS.find((s) => s.id === id)!.project);
 const look = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
@@ -258,6 +258,25 @@ describe("adding", () => {
     expect(more).toEqual([]); expect(issue.fixes.map((f) => f.label)).toEqual(["Mount it on Tree"]); expect(says(issue.fixes[0].apply(lost)).filter((i) => i.level !== "info")).toEqual([]);
     const bare = removeBlock(yagi, "mast"), mast = says(bare).find((i) => i.code === "unmounted")!.fixes; expect(mast.map((f) => f.label)).toEqual(["Add a mast"]); expect(says(mast[0].apply(bare)).filter((i) => i.level !== "info")).toEqual([]); // there is nothing to put it on
     const two = says(addPart(yagi, "radio").project).find((i) => i.code === "two-radios")!; expect(two.fixes.map((f) => f.label)).toEqual(["Remove Radio 2"]); expect(says(two.fixes[0].apply(addPart(yagi, "radio").project))).toEqual(says(yagi));
+  });
+  it("gives a metal boom and a folded dipole sizes that suit the band", () => {
+    const made = (id: string, band: string) => design(DESIGNS.find((d) => d.id === id)!, [band]), at = (p: Project, id: string, key: string) => p.blocks.find((b) => b.id === id)![key];
+    const wrong = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues.filter((i) => i.level === "error").map((i) => i.message);
+    for (const { id: band } of BANDS) {
+      expect(wrong(choose(made("yagi", band), "boom", "metal", true)), `a metal boom, ${band}`).toEqual([]);
+      for (const id of ["dipole", "yagi"]) expect(wrong(choose(made(id, band), "driven", "folded", true)), `${id}, ${band}`).toEqual([]);
+    }
+    expect(at(choose(made("yagi", "20m"), "boom", "metal", true), "boom", "diameter")).toBeUndefined(); // the usual 50 mm
+    expect(evaluate(String(at(choose(made("yagi", "70cm"), "boom", "metal", true), "boom", "diameter")), "length")).toBeLessThan(0.02);
+    expect(at(choose(made("dipole", "70cm"), "driven", "folded", true, "feet"), "driven", "foldSpacing")).toMatch(/"$|in$/);
+    const own = updateBlock(made("yagi", "70cm"), "boom", { diameter: "30 mm" }); expect(at(choose(own, "boom", "metal", true), "boom", "diameter")).toBe("30 mm");
+  });
+  it("lifts a vertical along with what holds its top wire", () => {
+    for (const units of ["metric", "feet"] as const) for (const band of ["80m", "20m", "10m"]) for (const id of ["vertical", "inverted-l", "tee-top"]) {
+      const p = updateBlock(design(DESIGNS.find((d) => d.id === id)!, [band]), "radials", { placement: "raised" }), says = (q: Project) => compile(q, { ground: groundOf(q), designMHz: designMHz(q), units }).issues;
+      const fix = says(p).find((i) => i.code === "raised-at-ground")!.fixes[0]; expect(fix.label).toBe(units === "feet" ? "Raise the base to 7'" : "Raise the base to 2 m");
+      expect(says(fix.apply(p)).map((i) => i.message), `${id}, ${band}`).toEqual([]);
+    }
   });
   it("leaves a second coax alone, whatever the antenna", () => {
     for (const d of DESIGNS) { const p = design(d, [d.id === "dish" ? "3cm" : "20m"]), q = addPart(p, "feedline"); expect(q.project.wires, d.id).toEqual(p.wires); }
