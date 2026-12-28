@@ -511,20 +511,36 @@ ${lines.map((l) => `  - ${l}`).join("\n")}
     q = connect(addPart(q, "stub").project, "stub.across.pin", "tuner.antenna.pin"); for (const w of [480, 680]) sound(q, scene(q, { w, h: 500 }));
   });
 
-  it("writes what a coil reads where no name of a terminal is", () => {
-    const p = parseProject(`
-format: 2
-bands: [40m]
-parts:
-  mast: {type: mast, on: ground, height: 15 m}
-  driven: {type: element, on: mast at top, length: 13 m, fed: center}
-  near: {type: coil, on: driven at 5 m}
-  far: {type: coil, on: driven at 1 m, name: Linear loading}
-  radio: {type: radio}
-connections: [radio.antenna.pin to driven.arm1, radio.antenna.shield to driven.arm2]
-`), boxes = scene(p, undefined, { near: ["0.7 kV, 2.6 W"], far: ["0.7 kV, 2.6 W"] }).boxes, of = (id: string) => boxes.find((b) => b.block === id)!;
-    expect(of("near").over).toBe(true); expect(of("far").over).toBe(false);
-    expect(of("far").w).toBeGreaterThan("Linear loading".length * 6.2);
+  /** A few antennas with coils and traps: on each arm of a dipole, a bent dipole, a vertical, and the elements of a beam. */
+  const loaded = (): [string, Project][] => {
+    const put = (id: string, bands: string[], spots: [string, string][], part: "trap" | "coil" | "linear" = "trap") => spots.reduce((p, [on, at]) => addPart(p, part, { target: { on, at } }).project, design(DESIGNS.find((d) => d.id === id)!, bands));
+    const arms = (id: string, at: number[]) => at.flatMap((f): [string, string][] => [[id, `${50 - f}%`], [id, `${50 + f}%`]]), beam = ["reflector", "driven", "director"];
+    return [
+      ["trap dipole", put("dipole", ["40m"], arms("dipole", [20, 34]))], ["trap inverted V", put("inverted-v", ["80m"], arms("dipole", [20]))], ["trap vertical", put("vertical", ["40m"], [["vertical", "35%"], ["vertical", "60%"]])],
+      ["tribander", put("yagi", ["20m"], beam.flatMap((id) => arms(id, [22, 34])))], ["tribander with a gamma match", put("gamma-yagi", ["20m"], beam.flatMap((id) => arms(id, [30])))],
+      ["short Yagi", put("hairpin-yagi", ["20m"], beam.flatMap((id) => arms(id, [25])), "coil")], ["Moxon", put("moxon", ["20m"], arms("driven", [20]), "linear")],
+    ];
+  };
+  const wide = (text: string, each: number) => text.length * each;
+  /** Everything that is written or drawn, with the part it belongs to. */
+  const things = (s: Scene) => {
+    const line = (x: number, y: number, w: number, anchor: string) => ({ l: anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2, t: y - 9, w, h: 11 });
+    return [
+      ...s.bars.filter((b) => b.title).flatMap((b) => [{ who: b.block, what: b.title, ...line(b.label.x, b.label.y, wide(b.title, 6), b.anchor) }, { who: b.block, what: b.sub, ...line(b.label.x, b.label.y + 15, wide(b.sub, 5.2), b.anchor) }]),
+      ...s.fans.flatMap((f) => [{ who: f.block, what: f.title, ...line(f.label.x, f.label.y, wide(f.title, 6), f.anchor) }, { who: f.block, what: f.sub, ...line(f.label.x, f.label.y + 15, wide(f.sub, 5.2), f.anchor) }]),
+      ...s.pins.flatMap(({ block, tag }) => (tag ? [{ who: block, what: tag.text, ...line(tag.x, tag.y, wide(tag.text, 5), tag.anchor) }] : [])), ...s.plugs.map((q) => ({ who: q.block, what: "connector", l: q.left, t: q.top, w: q.w, h: q.h })),
+      ...s.boxes.flatMap((b) => [{ who: b.block, what: "box", l: b.x, t: b.y, w: b.w, h: b.h }, ...(b.note ? [{ who: b.block, what: "text", ...line(b.note.x, b.note.y, wide(b.sub, 5.4) + 6 + wide(b.readings?.[0] ?? "", 5.2), b.note.anchor) }]
+        : [])]),
+    ];
+  };
+  it("keeps coils and traps, and what they read, clear of each other and of every name", () => {
+    for (const [title, p] of loaded()) for (const room of [{ w: 660, h: 660 }, { w: 830, h: 780 }, { w: 1200, h: 900 }, { w: 420, h: 520 }]) {
+      const ids = p.blocks.filter((b) => b.type === "load").map((b) => b.id), read = Object.fromEntries(ids.map((id) => [id, ["210 V, 0.2 W lost"]])), s = scene(p, room, read), before = scene(p, room);
+      sound(p, s); expect(before.boxes.map((b) => [b.x, b.y])).toEqual(s.boxes.map((b) => [b.x, b.y])); // nothing moves when the results arrive
+      const all = things(s), own = all.filter((q) => ids.includes(q.who));
+      for (const a of own) for (const b of all) if (a !== b && a.who !== b.who) expect(a.l + a.w <= b.l || b.l + b.w <= a.l || a.t + a.h <= b.t || b.t + b.h <= a.t, `${title}, ${room.w} wide: ${a.who} (${a.what}) and ${b.who} (${b.what})`).toBe(true);
+      for (const a of own) { expect(a.l, title).toBeGreaterThan(2); expect(a.l + a.w, title).toBeLessThan(s.width - 2); }
+    }
   });
   const fed = (part: string, by: string) => [`${part}.antenna.pin to ${by}.arm1`, `${part}.antenna.shield to ${by}.arm2`];
   const at = (s: Scene, id: string) => s.boxes.find((b) => b.block === id)!;

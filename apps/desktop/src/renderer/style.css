@@ -124,7 +124,7 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 .fan{cursor:pointer}.fan line{stroke:var(--metal);stroke-width:1.5}.fan.sel line{stroke-width:2.6}
 .box{cursor:pointer;outline:none}.box rect{fill:var(--elec-fill);stroke:var(--elec);stroke-width:1.4}
 .box.metal rect{fill:var(--metal-fill);stroke:var(--metal)}.box.sel rect{stroke:var(--sel);stroke-width:2.4}
-.box.loose rect{stroke-dasharray:6 4;fill:var(--panel)}
+.box.loose rect{stroke-dasharray:6 4;fill:var(--panel)}.box .lead{stroke:var(--elec);stroke-width:1;opacity:.55}
 .wire path{fill:none}.wire .gap{stroke:var(--panel);stroke-width:9}.wire .edge{stroke:var(--elec);stroke-width:2.6}.wire.metal .edge{stroke:var(--metal)}.wire{cursor:pointer}.wire.sel .edge{stroke:var(--sel);stroke-width:3.6}
 .wire.coax .edge,.wire.ladder .edge{stroke-width:8}.wire.coax .core{stroke:var(--elec-fill);stroke-width:2.4}.wire.ladder .core{stroke:var(--panel);stroke-width:4}.wire.coax.sel .edge,.wire.ladder.sel .edge{stroke-width:9}
 .wire-draft{fill:none;stroke:var(--now);stroke-width:2.6;stroke-dasharray:6 4;pointer-events:none}

@@ -50,7 +50,12 @@ export interface Update { issues: Issue[]; answer: Answer | null; done: boolean 
 
 const NO_ANSWER: Issue = { level: "error", code: "engine-no-answer", message: "Unsolvable. Check for a short or an open circuit.", fixes: [] };
 /** Lines that lead nowhere, far too much cable, or an antenna far too short. Without this, the only sign would be a radiated share of 0%. */
-const NO_POWER: Issue = { level: "warn", code: "engine-no-power", message: "Almost no power reaches the antenna. It is lost in the feed system.", fixes: [] };
+function noPower(f: Focus, p: Project, c: Compiled): Issue {
+  const most = f.losses.reduce((a, l) => (l.kind === "part" && l.watts > a.watts ? l : a), { block: null as string | null, watts: 0 }).block, line = p.blocks.find((b) => b.id === most && b.type === "feedline");
+  const swr = line ? Math.max(0, ...Object.values(f.parts[line.id]?.sides ?? {}).map((s) => s.swr)) : 0; // highest at the end toward the antenna
+  const why = line ? `${c.names[line.id] ?? line.id} absorbs it${swr >= 10 ? `, because the SWR at its antenna end is ${swr >= 100 ? "over 100" : Math.round(swr)}` : ""}.` : "It is lost in the feed system.";
+  return { level: "warn", code: "engine-no-power", message: `Almost no power reaches the antenna. ${why}`, ...(most ? { block: most } : {}), fixes: [] };
+}
 /** More lost there than the radio gives means that power comes out of the antenna. The stability check says so. */
 const starved = (f: NonNullable<Answer["focus"]>) => { const lost = f.losses.reduce((sum, l) => sum + (l.kind === "part" ? l.watts : 0), 0) / f.power; return lost > 0.999 && lost < 1.001; };
 
@@ -155,7 +160,7 @@ export class Simulator {
     const t0 = performance.now();
     const say = (done: boolean) => {
       const answer = assemble(c, m, known, wanted, focus, q, done, done ? (performance.now() - t0) / 1000 : 0);
-      const first = !done ? [] : !answer.focus ? [NO_ANSWER] : starved(answer.focus) ? [NO_POWER] : [];
+      const first = !done ? [] : !answer.focus ? [NO_ANSWER] : starved(answer.focus) ? [noPower(answer.focus, q.project, c)] : [];
       const doubts = (done && answer.focus?.currents && this.engine.doubts?.(c, answer.focus.currents, m.ground, focus)) || [];
       emit({ issues: [...first, ...issues, ...doubts], answer, done });
     };

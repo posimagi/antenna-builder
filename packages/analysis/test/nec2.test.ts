@@ -185,6 +185,10 @@ describe("NEC-2", () => {
     await sim.solve({ project: p, band: "20m", quality: "coarse" }, (u) => all.push(u), never);
     expect(all.at(-1)!.answer!.focus!.figures.radiated).toBeLessThan(1e-6); expect(all.at(-1)!.issues.map((i) => i.code)).toEqual(["engine-no-power"]);
     expect(await sim.stability(p, "20m", undefined, never)).toMatchObject({ stable: true });
+    // It says which cable takes it, and why: an antenna that is far too short for the band, or too much cable.
+    const short = design(DESIGNS[0], ["20m"]), said = async (q: Project, band: string) => { const out: Update[] = []; await sim.solve({ project: { ...q, bands: [band] }, band, quality: "coarse" }, (u) => out.push(u), never); return out.at(-1)!.issues.filter((i) => i.code === "engine-no-power").map((i) => [i.message, i.block]); };
+    expect(await said(short, "2200m")).toEqual([["Almost no power reaches the antenna. Coax absorbs it, because the SWR at its antenna end is over 100.", "coax"]]); expect(await said(short, "20m")).toEqual([]);
+    expect(await said(updateBlock(short, "coax", { length: "900 m" }), "20m")).toEqual([["Almost no power reaches the antenna. Coax absorbs it.", "coax"]]);
   });
 
   it("finds out without soil whether the power adds up, and how far off the gain is", async () => {

@@ -45,10 +45,10 @@ export interface Box {
   block: string; kind: "metal" | "elec"; x: number; y: number; w: number; h: number; title: string; sub: string; readings?: string[];
   /** The top of its area, which positions chosen by the user count from. */
   top: number;
-  /** Small, and on something else. `over` puts what it reads above it. */
-  chip?: boolean; over?: boolean; loose?: boolean;
-  /** Whether what it reads goes to its right, because a conductor runs down through it. */
-  aside?: boolean;
+  /** Small, and on something else. */
+  chip?: boolean; loose?: boolean;
+  /** Where the name and the reading of a coil, a trap, or the like are written. Its box is only a mark on the conductor. `lead` goes there from the mark, if it isn't next to it. */
+  note?: Pt & { anchor: "start" | "middle" | "end"; lead?: [Pt, Pt] };
   /** Where its text starts, and how much room there is. */
   text?: { x: number; y: number; w: number };
   /** Where the SWR on each side is written. */
@@ -135,6 +135,11 @@ const NAMES = 26;
 const LANE = { off: 16, step: 24 };
 /** How far apart elements at the same place are drawn, and their names. */
 const FAN = { step: 42, name: 30 };
+/** A mark on a conductor: how long it is across that, and along it, and how far apart several of them are. The room that a reading such as "210 V, 0.2 W lost" takes. */
+const MARK = { across: 20, along: 10, apart: 14, reading: 96 };
+/** Where the text of a mark can go: how far beside it and up or down from there, or above and below it. The best places come first. */
+const NOTES = [0, 14, 30, 50, 74, 102].flatMap((out) => [0, 4, -4, 9, -9, 14, -14, 20, -20, 27, -27, 35, -35, 44, -44, 54, -54, 65, -65, 77, -77, 90, -90].map((down) => ({ out, down, cost: Math.abs(down) + out / 2 }))).sort((a, b) => a.cost - b.cost);
+const ROWS = [0, 13, 26, 39, 52, 65, 78].flatMap((more) => (["middle", "start", "end"] as const).flatMap((anchor) => [-1, 1].map((way) => ({ more, anchor, way, cost: more + (anchor === "middle" ? 0 : 4) + (way > 0 ? 6 : 0) })))).sort((a, b) => a.cost - b.cost);
 /** Where something that hangs below a box starts: beside the cable that goes down from its middle. */
 const besides = (w: number) => w / 2 + 27;
 /** Two terminals of one connector: how far apart, how far when what they lead to is farther apart, and the connector around them. */
@@ -332,7 +337,9 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const floors = new Map<string, number>();
   for (const b of booms) floors.set(root(b).id, (floors.get(root(b).id) ?? 0) + 1);
   const stacked = (b: Block) => floors.get(root(b).id)! > 1, small = Math.max(0, ...floors.values()) > 2 ? 0.74 : 1, HALF = 62 * small, deep = { x: DEPTH.x * small, y: DEPTH.y * small };
-  const boomPx = Math.min(560, Math.max(380, booms.length > 1 ? 380 : room.w - 130));
+  /** Whether there are coils, traps, or the like on it. What they read takes room beside it. */
+  const loaded = (b: Block) => p.blocks.some((q) => q.type === "load" && q.mount?.on === b.id);
+  const crowd = inner.some((b) => across(b) && parent(b)?.type === "boom" && loaded(b)), boomPx = Math.min(560, Math.max(crowd ? 470 : 380, booms.length > 1 ? 380 : room.w - (crowd ? 220 : 130)));
   /** Where along a boom the thing that carries it is, from 0 to 1. */
   const hold = (b: Block) => { const n = c.rails[b.id].length; return n ? reach(c.rails[b.id].points, c.places[b.id]) / n : 0; };
   /** How far along a boom an element is drawn. One that is past the end is drawn past it, but not so far away that nothing else can be seen. */
@@ -389,13 +396,13 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     const more = (l: number, z: number) => { lefts[r] = Math.max(lefts[r], l); rights[r] = Math.max(rights[r], z); };
     if (across(b) && parent(b)?.type !== "boom") more(190, 190);
     if (b.type === "boom") { const k = fronts[b.id] > 0 ? hold(b) : 1 - hold(b); more(boomPx * k + (stacked(b) ? 34 + 7.4 * Math.max(brief(name(b)).length, 7) : 60), boomPx * (1 - k) + 74 + DEPTH.x);
-      for (const q of inner) if (q.type === "element" && q.mount?.on === b.id) { const s = share(q, b), at = boomPx * ((fronts[b.id] > 0 ? s : 1 - s) - k); more(60 - at, at + (stacked(b) && isUpright(q) ? 150 : 74 + DEPTH.x)); }
+      for (const q of inner) if (q.type === "element" && q.mount?.on === b.id) { const s = share(q, b), at = boomPx * ((fronts[b.id] > 0 ? s : 1 - s) - k); more(60 - at, at + (loaded(q) ? 160 + DEPTH.x : stacked(b) && isUpright(q) ? 150 : 74 + DEPTH.x)); }
       // The names of a feedpoint are to the right of it.
       for (const q of inner) if (q.mount?.on === b.id && (isDriven(q, p) || p.blocks.some((x) => x.type === "gamma" && x.mount?.on === q.id))) { const s = clamp((c.along[q.id] ?? 0) / (c.rails[b.id].length || 1), 0, 1); more(0, boomPx * ((fronts[b.id] > 0 ? s : 1 - s) - k) + 146 + LANE.step * (floors.get(root(b).id)! - 1)); }
     }
     if (b.type === "radials") more(84, 215);
     if (b.type === "counterpoise") more(lies(b) < 0 ? 184 : 0, lies(b) > 0 ? 184 : 0);
-    if (b.type === "element" && isUpright(b)) more(0, 150);
+    if (b.type === "element" && isUpright(b)) more(0, loaded(b) ? 172 : 150);
     if (b.type === "element" && parent(b)?.type !== "boom" && isDriven(b, p)) more(76 + LANE.step * inner.filter((q) => q !== b && isDriven(q, p) && root(q) === root(b) && isUpright(q) === isUpright(b)).length, 0);
     if (b.type === "wire" && inAir(b)) more(190, 190);
     else if (free.has(b.id)) more(Math.max(0, 40 - free.get(b.id)!), Math.max(0, 40 + free.get(b.id)!));
@@ -506,7 +513,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
         const sub = `${o.show(n)}${upAt(b)}${b.metal === true ? ", metal" : ""}${elsewhereTo(b)}`, need = Math.max(7.4 * brief(name(b)).length, 6.2 * sub.length) + 16;
         const trunk = up?.type === "tree" ? bar.get(up.id)!.drawn![0].x : at.x;
         const busy = [[x0, x0], [Math.min(at.x, trunk) - 14, Math.max(at.x, trunk) + 14], ...inner.filter((q) => q.mount?.on === b.id).map((q) => {
-          const x = x0 + boomPx * share((c.along[q.id] ?? 0) / (n || 1)), more = isUpright(q) || hasStub(q) || inner.some((z) => z.mount?.on === q.id) ? 110 : 0;
+          const x = x0 + boomPx * share((c.along[q.id] ?? 0) / (n || 1)), more = isUpright(q) || hasStub(q) || p.blocks.some((z) => z.mount?.on === q.id && z.type !== "gamma") ? 110 : 0;
           const bent = Math.min((v(q, "bendLength") * boomPx) / n, 150), [back, ahead] = ["back", "forward"].map((k) => (propText(q, "bend") === k ? bent : 0));
           return [x - DEPTH.x - 12 - Math.max(more, back), x + Math.max(isDriven(q, p) ? 130 : 14 + more, ahead)];
         }), [x1, x1]];
@@ -678,20 +685,31 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
 
   // ---------- things on a conductor or at a feedpoint ----------
   const chip = (q: Block, x: number, at: number, w = 76, h = BOX.chip) => boxes.push({ block: q.id, kind: "elec", x: Math.max(4, x), y: at, w, h, title: "", sub: name(q), readings: results(q), top: 0, chip: true });
+  for (const h of bars) { // a coil, a trap, or the like is a mark at its place
+    const all = riders(h.block).filter((b) => b.type === "load"), total = h.pts.slice(1).reduce((n, q, i) => n + Math.hypot(q.x - h.pts[i].x, q.y - h.pts[i].y), 0);
+    if (!all.length) continue;
+    const px = (d: number) => clamp(h.steps ? Math.abs(lookUp(h.steps, clamp(d, 0, h.length)) - h.pts[0].y) : (d / (h.length || 1)) * total, 0, total);
+    // Clear of what holds it, and of its terminals.
+    const taken: [number, number][] = [];
+    for (const s of [...(h.at ? [h.at] : []), ...pins.filter((q) => q.block === h.block)].map((q) => project(h, q)).filter((q) => q.away < 30).map((q) => px(q.metres)).sort((a, b) => a - b)) {
+      const last = taken.at(-1);
+      if (last && s - 16 < last[1] + 12) last[1] = s + 16; else taken.push([s - 16, s + 16]);
+    }
+    const out = (s: number) => { const t = taken.find(([a, z]) => s > a && s < z); return !t ? s : (s < (t[0] + t[1]) / 2 && t[0] > 0) || t[1] > total ? t[0] : t[1]; };
+    const at = all.map((b) => out(px(c.along[b.id] ?? 0)));
+    for (let n = 0; n < 12; n++) for (let i = 1; i < at.length; i++) { // and of each other
+      const near = MARK.apart - (at[i] - at[i - 1]);
+      if (near > 0.1) { at[i - 1] = out(Math.max(4, at[i - 1] - near / 2)); at[i] = out(Math.min(total - 4, at[i] + near / 2)); }
+    }
+    all.forEach((b, i) => {
+      const f = clamp(at[i] / (total || 1), 0, 1), q = along(h.pts, f), [a, z] = [along(h.pts, Math.max(0, f - 0.01)), along(h.pts, Math.min(1, f + 0.01))], flat = Math.abs(z.x - a.x) > Math.abs(z.y - a.y), [w, tall] = flat ? [MARK.along, MARK.across] : [MARK.across, MARK.along];
+      chip(b, q.x - w / 2, q.y - tall / 2, w, tall);
+      boxes[boxes.length - 1].note = { x: q.x, y: q.y, anchor: "start" };
+    });
+  }
   for (const b of p.blocks) {
-    if (areas.get(b.id) !== "antenna" || SPECS[b.type].family !== "feed" || isLoose(b)) continue;
-    if (b.type === "load") {
-      const at = b.mount && spot(b.mount.on, c.along[b.id] ?? 0);
-      const host = at && byId.get(b.mount!.on)!, h = host && bar.get(host.id);
-      if (!at || !host || !h) continue;
-      const w = clamp(name(b).length * 6.4 + 10, 76, 104);
-      // On a driven element of a beam it goes beside it, clear of the feedpoint.
-      if (h.on && byId.get(h.on)?.type === "boom" && isDriven(host, p)) { const side = at.y < h.at!.y ? -1 : 1; chip(b, at.x - 8 - w, h.at!.y + side * Math.max(44, Math.abs(at.y - h.at!.y)) - 13, w); }
-      else if (isUpright(host) && host.type === "element") { // clear of the name of its base
-        chip(b, at.x - w / 2, (terminalsOf(host, p).some((t) => t.spec.id === "base") ? Math.min(at.y, h.pts[0].y - 30) : at.y) - 13, w);
-        boxes[boxes.length - 1].aside = true;
-      } else chip(b, at.x - w / 2, at.y - 13, w);
-    } else if (b.type === "gamma") {
+    if (areas.get(b.id) !== "antenna" || isLoose(b)) continue;
+    if (b.type === "gamma") {
       const host = b.mount && bar.get(b.mount.on), at = b.mount && spot(b.mount.on, c.along[b.id] ?? 0);
       if (!host || !at) continue;
       const d = clamp(c.along[b.id] ?? 0, 0, host.length), last = d > host.length * 0.98, step = pointOf(host, d + host.length * (last ? -0.02 : 0.02)), n = (last ? -1 : 1) * (Math.hypot(step.x - at.x, step.y - at.y) || 1), u = { x: (step.x - at.x) / n, y: (step.y - at.y) / n };
@@ -891,8 +909,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     const first = f.anchor === "end" ? -1 : 1, off = Math.abs(f.label.x - f.at.x), places = [0, 60, 120, 180].flatMap((more) => [first, -first].map((s) => ({ label: { x: f.at.x + s * (off + more), y: f.label.y }, anchor: s < 0 ? "end" as const : "start" as const })));
     Object.assign(f, places.reduce((a, q) => { const n = a.n && busy(q); return n < a.n ? { q, n } : a; }, { q: places[0], n: Infinity }).q); // the first free one, or the one with least in the way
   }
-  const solid = [...firm, ...fans.map((f) => nameOf(f)),
-    ...boxes.filter((q) => q.aside).map((q) => ({ left: q.x + q.w + 6, top: q.y + 6, w: 96, h: 14 }))]; // what a coil reads
+  const solid = [...firm, ...fans.map((f) => nameOf(f))];
   const hits = (b: Bar, at = b.label, anchor = b.anchor) => {
     const { left, top, w, h } = textOf(b, at, anchor), t = { left: left + 3, top: top + 3, w: w - 6, h: h - 6 };
     return (left < 4 || left + w > width - 4 || top < 4 ? 3 : 0) + solid.filter((z) => meets(t, z)).length + routes.filter((q) => crosses(t, q, 0, 0)).length
@@ -909,6 +926,44 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   for (const b of bars) {
     let least = b.title ? hits(b) : 0;
     for (const q of least ? elsewhere(b) : []) { const n = hits(b, q.label, q.anchor); if (n < least) { Object.assign(b, q); least = n; } if (!least) break; }
+  }
+  // What a mark is and reads goes next to it, or to the closest place with nothing in it.
+  const noted = boxes.filter((b) => b.note);
+  if (noted.length) {
+    const texts: Room[] = [...firm, ...fans.map((f) => nameOf(f)), ...bars.flatMap((b) => (b.title ? [textOf(b)] : [])), { left: 0, top: 0, w: 84, h: 28 }, { left: width - 160, top: 0, w: 160, h: 42 }]; // the last two are the name of the area and what is radiated
+    const dots = [...bars.flatMap((b) => [b.drawn ?? b.pts, ...(b.limbs ?? [])].flatMap((q) => q.slice(1).flatMap((z, i) => { const n = Math.ceil(Math.hypot(z.x - q[i].x, z.y - q[i].y) / 6) || 1; return Array.from({ length: n + 1 }, (_, k) => ({ x: q[i].x + ((z.x - q[i].x) * k) / n, y: q[i].y + ((z.y - q[i].y) * k) / n, r: b.width / 2 + 2, on: b.block })); }))), ...routes.flatMap((q, i) => q.map((z) => ({ ...z, r: 5, on: `line ${i}` })))];
+    for (const b of noted) {
+      const m = { x: b.x + b.w / 2, y: b.y + b.h / 2 }, flat = b.h > b.w, title = brief(b.sub, 22).length * 6 + 6, own = b.readings?.[0], host = byId.get(b.block)!.mount!.on;
+      let best: { t: Room; note: NonNullable<Box["note"]> } | null = null, least = Infinity;
+      const close = (x0: number, y0: number, x1: number, y1: number) => x1 > m.x - 280 && x0 < m.x + 280 && y1 > m.y - 120 && y0 < m.y + 120, near = texts.filter((z) => close(z.left, z.top, z.left + z.w, z.top + z.h)), points = dots.filter((q) => close(q.x, q.y, q.x, q.y)), others = points.filter((q) => q.on !== host);
+      /** How much is in the way of a text and of its line. Something that the line crosses counts least. It stops at `least`, because then another place is better anyway. */
+      const busy = (t: Room, lead?: [Pt, Pt]) => {
+        let n = t.left < 6 || t.left + t.w > width - 6 || t.top < 6 || t.top + t.h > ground + under ? 9 : 0;
+        for (const z of near) { if (n >= least) return n; if (meets(t, z)) n += 9; }
+        for (const q of points) { if (n >= least) return n; if (q.x > t.left - q.r && q.x < t.left + t.w + q.r && q.y > t.top - q.r && q.y < t.top + t.h + q.r) n += 9; }
+        if (!lead || n >= least) return n;
+        const steps = Math.ceil(Math.hypot(lead[1].x - lead[0].x, lead[1].y - lead[0].y) / 4), path = Array.from({ length: steps + 1 }, (_, k) => ({ x: lead[0].x + ((lead[1].x - lead[0].x) * k) / steps, y: lead[0].y + ((lead[1].y - lead[0].y) * k) / steps })), crossed = new Set<string>();
+        for (const z of near) if (path.some((q) => q.x > z.left && q.x < z.left + z.w && q.y > z.top && q.y < z.top + z.h)) n += 9;
+        if (n < least) for (const q of others) if (!crossed.has(q.on) && path.some((z) => Math.abs(q.x - z.x) < q.r && Math.hypot(q.x - z.x, q.y - z.y) < q.r)) crossed.add(q.on);
+        return n + crossed.size;
+      };
+      for (const w of own ? [title + Math.max(MARK.reading, own.length * 5.7), title + own.length * 5.7] : [title + MARK.reading, title]) {
+        const beside = () => { for (const { out, down } of NOTES) for (const s of [1, -1]) {
+          const x = m.x + s * (b.w / 2 + 5 + out), y = m.y + 4 + down, lead: [Pt, Pt] | undefined = out || Math.abs(down) > 5 ? [{ x: m.x + s * (b.w / 2 + 1), y: m.y }, { x: x - s * 2, y: y - 4 }] : undefined, anchor = s > 0 ? "start" as const : "end" as const, t = written(x, y, w, anchor), n = busy(t, lead);
+          if (n < least) { least = n; best = { t, note: { x, y, anchor, ...(lead ? { lead } : {}) } }; }
+          if (!least) return;
+        } };
+        const over = () => { for (const { more, anchor, way } of ROWS) {
+          const x = m.x + (anchor === "start" ? -5 : anchor === "end" ? 5 : 0), y = m.y + way * (b.h / 2 + more) + (way < 0 ? -5 : 13), lead: [Pt, Pt] | undefined = more ? [{ x: m.x, y: m.y + way * (b.h / 2 + 1) }, { x: m.x, y: y + (way < 0 ? 3 : -11) }] : undefined, t = written(x, y, w, anchor), n = busy(t, lead);
+          if (n < least) { least = n; best = { t, note: { x, y, anchor, ...(lead ? { lead } : {}) } }; }
+          if (!least) return;
+        } };
+        for (const look of flat ? [over, beside] : [beside, over]) if (least) look();
+        if (!least) break;
+      }
+      const found = best as { t: Room; note: NonNullable<Box["note"]> } | null;
+      if (found) { b.note = found.note; texts.push(found.t); solid.push(found.t); }
+    }
   }
   let right = Math.max(width, ...boxes.map((b) => b.x + b.w + 16), ...bars.flatMap((b) => [...b.pts, ...(b.drawn ?? [])].map((q) => q.x + 20)), ...pins.flatMap(({ tag }) => (tag ? [(tag.anchor === "end" ? tag.x : tag.x + 5.8 * tag.text.length) + 8] : [])));
   /** The first free place from the right edge. If there is none, the drawing gets wider. In a low pane, that doesn't make it smaller. */
@@ -934,11 +989,6 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       return x > tag.x - off && x < tag.x + w + off && y > tag.y - 9 - off && y < tag.y + 3 + off;
     }));
     for (let i = 0; i < 4 && bars.some(hit); i++) tag.y += 11;
-  }
-  // What a coil reads goes above it where the name of a terminal is in the way.
-  for (const b of boxes) if (b.chip && !b.aside && b.readings?.[0]) {
-    const half = b.readings[0].length * 2.9, x = b.x + b.w / 2, y = b.y + b.h + 12;
-    b.over = pins.some(({ tag }) => { if (!tag) return false; const w = tag.text.length * 5.6, from = tag.anchor === "end" ? tag.x - w : tag.anchor === "middle" ? tag.x - w / 2 : tag.x; return Math.abs(tag.y - y) < 12 && from < x + half + 4 && from + w > x - half - 4; });
   }
   // The direction to the right goes just above the soil: to the edge, or to the first free place from there.
   const words = `${compass(faces)} →`, broad = 6.7 * words.length, line = ground - 8;

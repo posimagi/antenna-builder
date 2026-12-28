@@ -282,14 +282,16 @@ export function Diagram() {
               else if (chip) { e.stopPropagation(); select(b.block); }
               else start(e, { t: "box", id: b.block, grab: { x: p.x - b.x, y: p.y - b.y }, from: p, moved: false, loose: !!b.loose, top: b.top }, b.block);
             }}>
-            <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={chip ? 5 : 8} />
-            {chip ? <text className="small" x={b.x + b.w / 2} y={b.y + b.h - 10} textAnchor="middle">{b.sub.length > b.w / 6.2 ? `${b.sub.slice(0, Math.floor(b.w / 6.2) - 1)}…` : b.sub}</text> : (
+            {b.note && <rect className="hit" x={b.x - 3} y={b.y - 3} width={b.w + 6} height={b.h + 6} />}
+            {b.note?.lead && <line className="lead" x1={b.note.lead[0].x} y1={b.note.lead[0].y} x2={b.note.lead[1].x} y2={b.note.lead[1].y} />}
+            <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={b.note ? 3 : chip ? 5 : 8} />
+            {b.note ? <text className="over" x={b.note.x} y={b.note.y} textAnchor={b.note.anchor}>{brief(b.sub, 22) !== b.sub && <title>{b.sub}</title>}<tspan className="small">{brief(b.sub, 22)}</tspan>{b.readings?.[0] && <tspan className="reading" dx={6}>{b.readings[0]}</tspan>}</text>
+              : chip ? <text className="small" x={b.x + b.w / 2} y={b.y + b.h - 10} textAnchor="middle">{b.sub.length > b.w / 6.2 ? `${b.sub.slice(0, Math.floor(b.w / 6.2) - 1)}…` : b.sub}</text> : (
               <text x={t.x} y={t.y}>{(short(b.title, t.w, true) !== b.title || short(b.sub, t.w) !== b.sub) && <title>{b.title}, {b.sub}</title>}
                 <tspan className="strong">{short(b.title, t.w, true)}</tspan><tspan className="small" x={t.x} dy={17}>{short(b.sub, t.w)}</tspan>
                 {b.readings?.map((r) => <tspan key={r} className="reading" x={t.x} dy={BOX.line}>{r}</tspan>)}</text>
             )}
             {marks.map((m) => <text key={m.side} className="reading side" data-side={m.side} x={m.x} y={m.y} textAnchor="middle" transform={m.turned ? `rotate(-90 ${m.x} ${m.y})` : undefined}><title>{m.about}</title>{m.text}</text>)}
-            {chip && b.readings?.[0] && <text className="reading over" x={b.aside ? b.x + b.w + 6 : b.x + b.w / 2} y={b.aside ? b.y + b.h / 2 + 4 : b.over ? b.y - 6 : b.y + b.h + 12} textAnchor={b.aside ? "start" : "middle"}>{b.readings[0]}</text>}
           </g>
         );
       })}
