@@ -585,8 +585,10 @@ test("everything can be reached and read without a mouse", async ({ app, page })
 });
 
 test("a dipole can be built from nothing", async ({ page }) => {
+  await page.keyboard.press("Tab"); await expect(page.locator('.top[data-label="File"]')).toBeFocused(); await page.keyboard.press("Tab"); await expect(page.getByLabel("Project name")).toBeFocused();
   await page.getByRole("button", { name: "Blank slate" }).click();
   await page.locator(".palette").getByText("Mast").click();
+  await expect(selector(page)).toHaveClass(/ok/); await page.waitForTimeout(1300); await expect(page.locator(".bands")).toHaveText("20 m"); // there is nothing to calculate yet
   await page.keyboard.press("/");
   await page.getByLabel("Part name").fill("driven");
   await page.keyboard.press("Enter");

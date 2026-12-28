@@ -53,6 +53,7 @@ export function MenuBar() {
   const keys = (e: React.KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey) { close(); return; } // the shortcut itself still counts
     if (e.altKey || e.key === "Alt" || e.key === "F10") return;
+    if (e.key === "Tab" && open === null && !letters) return; // reached with Tab, so it goes on from here
     e.stopPropagation(); // a "/" or Delete in here is not meant for the drawing
     const top = tops(), here = document.activeElement as HTMLButtonElement, now = open ?? top.indexOf(here), list = buttons(bar.current!.querySelector(".drop")), at = list.indexOf(here);
     const side = (d: number) => { const i = (now + d + top.length) % top.length; if (open === null) top[i].focus(); else show(i); };

@@ -45,7 +45,7 @@ function Lowest({ answer, solving, current }: { answer: Answer | undefined; solv
 }
 
 function Bands() {
-  const bands = useApp((s) => s.project.bands), band = useApp((s) => s.band), answers = useApp((s) => s.answers), unfit = useApp((s) => s.unfit), region = useApp((s) => s.settings.region), solving = useApp((s) => !!s.engine?.ok && s.compiled.ok && !s.dragging), fresh = useApp((s) => s.fresh);
+  const bands = useApp((s) => s.project.bands), band = useApp((s) => s.band), answers = useApp((s) => s.answers), unfit = useApp((s) => s.unfit), region = useApp((s) => s.settings.region), solving = useApp((s) => !!s.engine?.ok && s.compiled.ok && s.compiled.ports.length > 0 && !s.dragging), fresh = useApp((s) => s.fresh);
   const drop = (id: string) => edit((p) => ({ ...p, bands: p.bands.filter((b) => b !== id) })), add = (id: string) => { edit((p) => ({ ...p, bands: [...p.bands, id] })); setBand(id); };
   return <>
     <ListButton id="band-list" about="Choose bands" choose="Choose bands" list={bandMenu(region, bands).map((b) => {

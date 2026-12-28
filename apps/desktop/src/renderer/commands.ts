@@ -37,7 +37,7 @@ export const MENUS: Menu[] = [
   { label: "File", sections: [
     { items: [{ label: "New…", keys: "Ctrl+N", always: true, run: newAntenna }, { label: "Open…", keys: "Ctrl+O", always: true, run: () => void openProject() }] },
     { items: [{ label: "Save", keys: "Ctrl+S", always: true, run: () => void saveProject(), off: (s) => s.path !== null && !isUnsaved(s) }, { label: "Save as…", keys: "Ctrl+Shift+S", always: true, run: () => void saveProject(true) }] },
-    { items: [{ label: "Engine input…", run: () => openDialog("deck"), off: (s) => !s.compiled.ok, hint: "What the engine is given, to look at or to save for another program" }] },
+    { items: [{ label: "Engine input…", run: () => openDialog("deck"), off: (s) => !s.compiled.ok || !s.compiled.ports.length, hint: "What the engine is given, to look at or to save for another program" }] },
     { items: [{ label: mac ? "Quit" : "Exit", keys: mac ? "Ctrl+Q" : "Alt+F4", run: () => window.app.exit() }] },
   ] },
   { label: "Edit", sections: [
