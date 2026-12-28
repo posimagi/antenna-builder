@@ -24,8 +24,13 @@ export function usualCoax(p: Project, height = 10): { cable: string; length: num
   return { cable: u.cable, length: u.short ?? Math.max(u.least!, Math.round(height + u.beyond!)), hf: u === USUAL[0] };
 }
 
+/** A round length in feet, or in inches if it is short. From `fives` feet on, in steps of 5. */
+export function wholeFeet(metres: number, fives: number): string {
+  const n = metres / 0.3048, inches = Math.max(1, Math.round(n * 12));
+  return n > fives ? `${Math.round(n / 5) * 5} ft` : n > 2 ? `${Math.round(n)} ft` : inches % 12 ? `${inches} in` : `${inches / 12} ft`;
+}
 /** The same as settings of a new block, with a round number in either system of units. */
 export function newCoax(p: Project, height?: number, units?: UnitSystem): { type: "feedline"; cable: string; length: string } {
-  const { cable, length } = usualCoax(p, height), feet = length / 0.3048;
-  return { type: "feedline", cable, length: units === "feet" ? `${feet > 10 ? Math.round(feet / 5) * 5 : Math.round(feet)} ft` : toInput(length, "length") };
+  const { cable, length } = usualCoax(p, height);
+  return { type: "feedline", cable, length: units === "feet" ? wholeFeet(length, 10) : toInput(length, "length") };
 }

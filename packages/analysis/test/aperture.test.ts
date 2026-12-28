@@ -49,6 +49,17 @@ describe("a dish and its feed", () => {
   });
 });
 
+describe("a rectangular horn", () => {
+  it("is an open waveguide at first, and says when it is wide enough for other modes in either direction", () => {
+    for (const band of ["23cm", "3cm", "1.2cm", "1mm"]) {
+      const p = updateBlock(design(DESIGNS.find((d) => d.id === "dish")!, [band]), "horn", { kind: "rect" }), said = (rest: Record<string, string>) => { const q = updateBlock(p, "horn", rest); return hornIssues(compile(q, { ground: groundOf(q), designMHz: designMHz(q) }), band).map((i) => `${i.code} ${i.prop}`); };
+      expect(said({}), band).toEqual([]);
+      expect(said({ width: "1.2 * wavelength", height: "0.9 * wavelength" })).toEqual(["horn-modes height"]); expect(said({ width: "1.6 * wavelength" })).toEqual(["horn-modes width"]);
+      expect(said({ width: "1.2 * wavelength", height: "0.9 * wavelength", flare: "0.6 * wavelength" })).toEqual([]);
+    }
+  });
+});
+
 describe("large dishes", () => {
   it("are computed at every size, and quickly enough", () => {
     const wave = 0.03, can: HornShape = { kind: "round", diameter: 0.75 * wave, flare: 0 }; // some sizes failed because of rounding

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compile, dist, evaluate, lerp, liftRadialsFix, mesh, parseProject, type Project, serializeProject, withDetail } from "@app/core";
+import { compile, dist, emptyProject, evaluate, lerp, liftRadialsFix, mesh, parseProject, type Project, serializeProject, withDetail } from "@app/core";
 import { NEC2_RULES, NEC5_RULES } from "@app/engines";
 import { addPart, bandOf, BANDS, cableOf, design, DESIGNS, designMHz, groundOf, inFeet, middleOf, settle, STARTERS } from "../src/index.ts";
 import { resonantLoop } from "../src/create.ts";
@@ -85,6 +85,12 @@ describe("a design for a band", () => {
       expect(serializeProject(q), `${s.id}, ${id}`).not.toMatch(/: -?[\d.]+ (m|cm|mm)( - .*)?$/m); expect(b.issues.filter((i) => i.level !== "info"), `${s.id}, ${id}`).toEqual([]);
       a.strands.forEach((x, i) => { const long = (y: typeof x) => y.pieces.reduce((n, z) => n + Math.hypot(...z.a.map((v, k) => v - z.b[k])), 0); c.a = long(x); c.b = long(b.strands[i]); expect(Math.abs(c.b / c.a - 1), `${s.id}, ${id}, ${x.block}`).toBeLessThan(0.005); });
     }
+  });
+  it("has a round length of coax in feet, however short", () => {
+    const coax = (band: string) => { const p = inFeet(design(of("dipole"), [band])); return p.blocks.find((b) => b.type === "feedline")!.length; };
+    expect(["20m", "2m", "5cm", "3cm", "1.2cm"].map(coax)).toEqual(["65 ft", "50 ft", "3 ft", "1 ft", "4 in"]);
+    const added = (band: string) => { const p = addPart({ ...emptyProject(), bands: [band] }, "feedline", { units: "feet" }).project; return p.blocks[0].length; };
+    expect(["5cm", "3cm", "1.2cm", "1mm"].map(added)).toEqual(["3 ft", "1 ft", "4 in", "4 in"]);
   });
   it("keeps the shape of a loop that is much smaller than its height", () => {
     for (const id of ["10m", "2m", "70cm", "23cm", "3cm", "1mm"]) {

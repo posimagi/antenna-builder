@@ -301,8 +301,8 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     props: [
       { key: "kind", label: "Kind", kind: "choice", default: "round", choices: [["round", "Round"], ["rect", "Rectangular"], ["known", "Defined by its beamwidth"]], help: "Beamwidth is for horns with rings, steps, or a septum." },
       { key: "diameter", label: "Diameter", kind: "length", default: "0.76 * wavelength", min: 1e-5, max: 1e4, when: (b) => kindOf(b) === "round", help: "Of the opening, inside." },
-      { key: "width", label: "H-plane width", kind: "length", default: "1.2 * wavelength", min: 1e-5, max: 1e4, when: (b) => kindOf(b) === "rect", help: "Of the opening, inside, across the electric field. This is the wide side of the waveguide." },
-      { key: "height", label: "E-plane width", kind: "length", default: "0.9 * wavelength", min: 1e-5, max: 1e4, when: (b) => kindOf(b) === "rect", help: "Of the opening, inside, along the electric field. This is the narrow side of the waveguide." },
+      { key: "width", label: "H-plane width", kind: "length", default: "0.76 * wavelength", min: 1e-5, max: 1e4, when: (b) => kindOf(b) === "rect", help: "Of the opening, inside, across the electric field. This is the wide side of the waveguide." },
+      { key: "height", label: "E-plane width", kind: "length", default: "0.34 * wavelength", min: 1e-5, max: 1e4, when: (b) => kindOf(b) === "rect", help: "Of the opening, inside, along the electric field. This is the narrow side of the waveguide." },
       { key: "flare", label: "Flare length", kind: "length", default: "0 mm", min: 0, max: 1e5, when: (b) => kindOf(b) !== "known", help: "From where the waveguide begins to widen to the opening. 0 for an open pipe." },
       { key: "beam", label: "10 dB beamwidth", kind: "angle", default: "120 deg", min: 0.05, max: 2.96, when: (b) => kindOf(b) === "known", help: "The full angle between the directions where it is 10 dB down." },
       { key: "polarization", label: "Polarization", kind: "choice", default: "horizontal", choices: [["horizontal", "Horizontal"], ["vertical", "Vertical"], ["circular", "Circular"]] },

@@ -3,7 +3,7 @@
 // Tubes, spacings, coils, and capacitors change in proportion, so that a beam or a match keeps working. Wire keeps its gauge, and its length makes up
 // for that. Supports get no lower on the higher bands, and on the lower ones no taller than what most people can put up, unless the antenna needs it.
 
-import { type Block, compile, evaluate, FEET, isLoop, isPost, LIGHT, type Mount, type Project, SPECS, toInput, usualCoax } from "@app/core";
+import { type Block, compile, evaluate, isLoop, isPost, LIGHT, type Mount, type Project, SPECS, toInput, usualCoax, wholeFeet } from "@app/core";
 import { bandOf, BANDS, CABLES, designMHz, groundOf, middleOf } from "./catalog.ts";
 import { dishFor, resonantLength, resonantLoop } from "./create.ts";
 import { type Starter, STARTERS } from "./starters.ts";
@@ -135,12 +135,12 @@ function raise(old: Project, p: Project, k: number): Project {
 export function inFeet(p: Project): Project {
   const metric = /^-?[\d.]+ ?(m|cm|mm)( - [\d.]+ ?(m|cm|mm))?$/, wires = p.blocks.some((b) => b.type === "wire");
   const plain = <T,>(v: T): T | string => (typeof v === "string" && metric.test(v) ? v.split(" - ").map((x) => toInput(evaluate(x, "length"), "length", "feet")).join(" - ") : v);
-  const whole = (v: unknown) => { const n = evaluate(String(v), "length") / FEET; return `${n > 40 ? Math.round(n / 5) * 5 : Math.round(n)} ft`; };
+  const whole = (v: unknown) => wholeFeet(evaluate(String(v), "length"), 40);
   const at = (m: Mount): Mount => ({ ...m, ...(m.at ? { at: plain(m.at) } : {}), ...(m.offset ? { offset: m.offset.map(plain) as Mount["offset"] } : {}) });
   return { ...p, blocks: p.blocks.map((b) => {
     const out: Block = { ...b };
     for (const s of SPECS[b.type].props) if (s.kind === "length" && b[s.key] !== undefined) out[s.key] = plain(b[s.key]);
-    if (b.type === "feedline" && isCoax(b) && evaluate(String(b.length), "length") > 1) out.length = whole(b.length);
+    if (b.type === "feedline" && isCoax(b)) out.length = whole(b.length);
     if (b.type === "mast" && !wires && b.metal !== true && evaluate(String(b.height), "length") > 1) out.height = whole(b.height);
     for (const key of ["mount", "from", "to"] as const) if (out[key]) out[key] = at(out[key]);
     if (out.via) out.via = out.via.map(at);

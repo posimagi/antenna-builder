@@ -193,8 +193,8 @@ Can be on: a dish, a mast, a tree, a building, an anchor point.
 |---|---|---|---|
 | `kind` | Kind. Beamwidth is for horns with rings, steps, or a septum. | `round`<br>`rect`: rectangular<br>`known`: defined by its beamwidth | `round` |
 | `diameter` | Diameter. Of the opening, inside. | length | `0.76 * wavelength` |
-| `width` | H-plane width. Of the opening, inside, across the electric field. This is the wide side of the waveguide. | length | `1.2 * wavelength` |
-| `height` | E-plane width. Of the opening, inside, along the electric field. This is the narrow side of the waveguide. | length | `0.9 * wavelength` |
+| `width` | H-plane width. Of the opening, inside, across the electric field. This is the wide side of the waveguide. | length | `0.76 * wavelength` |
+| `height` | E-plane width. Of the opening, inside, along the electric field. This is the narrow side of the waveguide. | length | `0.34 * wavelength` |
 | `flare` | Flare length. From where the waveguide begins to widen to the opening. 0 for an open pipe. | length | `0 mm` |
 | `beam` | 10 dB beamwidth. The full angle between the directions where it is 10 dB down. | angle | `120 deg` |
 | `polarization` | Polarization | `horizontal`<br>`vertical`<br>`circular` | `horizontal` |
