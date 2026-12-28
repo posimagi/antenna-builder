@@ -1198,6 +1198,36 @@ test("a box that is dragged stays in the drawing, and Esc takes back a drag", as
   expect(Math.abs(await at() - top * 0.75)).toBeLessThan(top * 0.08);
 });
 
+test("zoomed in, a box stays where it is dropped, and the scale stays when the drawing grows", async ({ page }) => {
+  await open(page, "Dipole"); await settled(page);
+  const drawing = page.locator("svg.diagram"), pane = (await drawing.boundingBox())!, seen = async () => (await drawing.getAttribute("viewBox"))!.split(" ").map(Number), radio = block(page, "radio").locator("rect").first(), coax = block(page, "coax").locator("rect").first();
+  const c = await middle(radio); await page.mouse.move(c.x, c.y); await page.keyboard.down("Control"); for (let i = 0; i < 2; i++) await page.mouse.wheel(0, -100); await page.keyboard.up("Control"); await expect(drawing).toHaveClass(/zoomed/); // it stays under the pointer
+  const before = await seen(), from = (await radio.boundingBox())!, grab = { x: from.x + 30, y: from.y + from.height / 2 }, by = { x: pane.x + pane.width - from.x - 40, y: 0 };
+  await page.mouse.move(grab.x, grab.y); await page.mouse.down(); await page.mouse.move(grab.x + by.x, grab.y, { steps: 8 }); await page.mouse.up();
+  const near = async (what: string, x: number) => { const b = (await radio.boundingBox())!; expect(Math.abs(b.x - x), what).toBeLessThan(12); expect(Math.abs(b.y - from.y), what).toBeLessThan(12); };
+  await near("where it was dropped", from.x + by.x); const after = await seen(); expect(after[2] / before[2]).toBeCloseTo(1, 3);
+  await page.keyboard.press("Control+z"); await near("back again", from.x); expect((await seen())[2] / before[2]).toBeCloseTo(1, 3);
+  await page.locator(".palette").getByText("Mast", { exact: true }).click(); await expect(page.locator('.bar[data-block="mast2"]')).toBeInViewport(); expect((await seen())[2] / before[2], "after adding a mast").toBeCloseTo(1, 3);
+  await page.keyboard.press("Control+0"); await expect.poll(async () => (await seen())[0]).toBe(0); await expect(coax).toBeInViewport();
+});
+
+test("zoomed in, taking a part whose middle is out of sight doesn't move the view, also right after a key", async ({ page }) => {
+  await open(page, "Dipole"); await settled(page);
+  const seen = async () => (await page.locator("svg.diagram").getAttribute("viewBox"))!.split(" ").map(Number);
+  for (const [id, share] of [["mast", 0.85], ["driven", 0.04]] as const) {
+    await page.keyboard.press("Control+0"); await page.keyboard.press("Escape");
+    const on = () => page.locator(`.bar[data-block="${id}"] .hit`).evaluate((x, k) => { const p = x as SVGPathElement, q = p.getPointAtLength(p.getTotalLength() * k).matrixTransform(p.getScreenCTM()!); return { x: q.x, y: q.y }; }, share);
+    let at = await on(); const pane = (await page.locator("svg.diagram").boundingBox())!;
+    await page.mouse.move(at.x, at.y); await page.keyboard.down("Control"); for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -100); await page.keyboard.up("Control");
+    if (id === "mast") { await drag(page, { x: pane.x + 40, y: pane.y + 60 }, { x: pane.x + 40, y: pane.y + pane.height - 60 }); } // its top is near the lower edge then
+    at = await on(); await page.mouse.move(at.x, at.y);
+    const view = await seen(), middleOf = await middle(page.locator(`.bar[data-block="${id}"] .hit`));
+    expect(middleOf.x < pane.x || middleOf.y > pane.y + pane.height || middleOf.x > pane.x + pane.width, `the middle of ${id} is out of sight`).toBe(true);
+    await page.keyboard.press("Shift"); await page.mouse.down(); await expect(page.locator(`.bar[data-block="${id}"]`)).toHaveClass(/sel/); expect(await seen(), id).toEqual(view);
+    await page.mouse.move(at.x, at.y + 30, { steps: 3 }); await page.mouse.up(); if (id === "driven") expect((await seen()).slice(0, 3), id).toEqual(view.slice(0, 3)); // the pane can get lower, if there is a problem to show
+  }
+});
+
 test("the drawing arranges itself again when a connection is made or broken, and the antenna stays as it is", async ({ page }) => {
   await open(page, "Three-element Yagi");
   await settled(page);

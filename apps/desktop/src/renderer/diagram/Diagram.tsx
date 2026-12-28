@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Loss, Side as SideReading } from "@app/analysis";
 import { areasOf, type BlockType, cableAt, canConnect, connect, endIds, format, isPost, isUpright, isWired, mateOf, type Project, references, SPECS, terminalsAt, toInput, updateBlock } from "@app/core";
 import { addPart, type Between, duplicatePart, mountOn, type PartId, partOf, removePart } from "@app/parts";
@@ -74,12 +74,15 @@ export const swrText = (s: number) => (s >= 100 || !Number.isFinite(s) ? "over 1
 /** The same, short enough for the side of a block. */
 const sideText = (s: number) => (s >= 100 || !Number.isFinite(s) ? ">100" : swrText(s));
 
+/** The size of the pane, until it is measured. */
+const UNKNOWN = { w: 660, h: 660 };
+
 export function Diagram() {
   const project = useApp((s) => s.project), compiled = useApp((s) => s.compiled), selected = useApp((s) => s.selected), line = useApp((s) => s.line);
   const system = useApp((s) => s.settings.units), fresh = useApp((s) => s.fresh), readings = useReadings(), sideOf = useSides();
   const areas = useMemo(() => areasOf(project), [project]);
   const soil = useWatts((l) => l.kind === "ground"), wire = useWatts((l) => l.kind === "wire"), sky = useWatts((l) => l.kind === "radiated"), feed = useWatts((l) => l.kind === "part" && areas.get(l.block!) === "feedline");
-  const [room, setRoom] = useState({ w: 660, h: 660 });
+  const [room, setRoom] = useState(UNKNOWN);
   const dragging = useApp((s) => s.dragging), still = useRef<Pick<Scene, "fronts" | "heights"> | null>(null); // what stays as it is while a part is dragged
   const scene = useMemo<Scene>(() => layout(project, compiled, { show: (v) => format(v, "length", system), readings, room, ...(dragging ? still.current : {}) }), [project, compiled, system, readings, room, dragging]);
   useEffect(() => { still.current = { fronts: scene.fronts, heights: scene.heights }; }, [scene]);
@@ -97,11 +100,16 @@ export function Diagram() {
   }, []);
 
   // ---------- zoom ----------
-  const view = useApp((s) => s.view), share = Math.min(room.w / scene.width, room.h / scene.height), seen = { w: room.w / share / view.zoom, h: room.h / share / view.zoom }, most = mostZoom(share);
+  const stored = useApp((s) => s.view), share = Math.min(room.w / scene.width, room.h / scene.height), most = mostZoom(share);
+  /** Zoomed in, the scale and the top left corner stay when the drawing or its pane changes, such as after a box was dropped or when a problem appears below. */
+  const last = useRef<{ share: number; w: number; h: number; x: number; y: number } | null>(null), was = last.current;
+  const held = !!was && stored.zoom > 1 && live?.t !== "box" && (was.share !== share || was.w !== scene.width || was.h !== scene.height), zoom = held ? clamp((stored.zoom * was.share) / share, 1, most) : stored.zoom;
+  const seen = { w: room.w / share / zoom, h: room.h / share / zoom }, view = held ? { zoom, x: (was.x + seen.w / 2) / scene.width, y: (was.y + seen.h / 2) / scene.height } : stored;
   useEffect(() => { useApp.setState((s) => ({ most, middle: scene.low / scene.height / 2, ...(s.view.zoom > most ? { view: { ...s.view, zoom: most } } : {}) })); }, [most, scene.low, scene.height]);
   /** The middle of what is seen, never so far out that there is an empty edge. */
   const middle = (x: number, y: number): Pt => ({ x: seen.w >= scene.width ? scene.width / 2 : clamp(x * scene.width, seen.w / 2, scene.width - seen.w / 2), y: seen.h >= scene.height ? scene.height / 2 : clamp(y * scene.height, seen.h / 2, scene.height - seen.h / 2) });
   const mid = middle(view.x, view.y), goTo = (q: Pt, zoom = view.zoom) => useApp.setState({ view: { zoom, x: q.x / scene.width, y: q.y / scene.height } });
+  useLayoutEffect(() => { if (live?.t !== "box" && room !== UNKNOWN) last.current = { share, w: scene.width, h: scene.height, x: mid.x - seen.w / 2, y: mid.y - seen.h / 2 }; if (held) useApp.setState({ view }); });
   /** The part of the drawing on screen. It stays the same while a box is dragged. If the scale changed with each move, the box would run away from the mouse. */
   const box = view.zoom > 1 ? `${mid.x - seen.w / 2} ${mid.y - seen.h / 2} ${seen.w} ${seen.h}` : `0 0 ${scene.width} ${scene.height}`, frame = useRef(box);
   const wheel = useRef<(e: WheelEvent) => void>(() => {});
@@ -113,9 +121,9 @@ export function Diagram() {
     if (zoom !== view.zoom) goTo({ x: p.x + (mid.x - p.x) * k, y: p.y + (mid.y - p.y) * k }, zoom); // what is under the pointer stays there
   };
   useEffect(() => { const el = svg.current!, on = (e: WheelEvent) => wheel.current(e); el.addEventListener("wheel", on, { passive: false }); return () => el.removeEventListener("wheel", on); }, []);
-  /** Brings a part into sight, if it isn't. */
-  const reveal = (el: Element | null) => {
-    if (!el || view.zoom <= 1) return;
+  /** Brings a part into sight, if it isn't. One that was just clicked is, even if its middle isn't, and has to stay under the pointer. */
+  const pressed = useRef(false), reveal = (el: Element | null) => {
+    if (!el || view.zoom <= 1 || pressed.current) return;
     const r = el.getBoundingClientRect(), s = svg.current!.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     if (x < s.left || x > s.right || y < s.top || y > s.bottom) goTo(at({ clientX: x, clientY: y }));
   };
@@ -250,7 +258,7 @@ export function Diagram() {
   const on = (id: string) => selected === id;
   return (
     <svg ref={svg} className={`diagram ${fresh ? "" : "stale"} ${view.zoom > 1 ? "zoomed" : ""}`} viewBox={live?.t === "box" && live.moved && !live.loose ? frame.current : box} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Block diagram"
-      onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onFocus={(e) => { if (e.target.matches(":focus-visible")) reveal(e.target); }}
+      onPointerDownCapture={() => { pressed.current = true; setTimeout(() => { pressed.current = false; }); }} onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onFocus={(e) => { if (e.target.matches(":focus-visible")) reveal(e.target); }}
       onPointerDown={(e) => { if (e.button === 0) { if (view.zoom > 1) start(e, { t: "pan", from: { x: e.clientX, y: e.clientY }, mid, moved: false }); else select(null); } }}>
       {scene.zones.map((z, i) => (
         <g key={z.id} className="zone">{i > 0 && <line x1={8} x2={scene.width - 8} y1={z.top} y2={z.top} />}<text x={14} y={z.top + 20}>{z.label}</text>{z.id === "antenna" && sky && <text className="reading" x={scene.width - 14} y={z.top + 20} textAnchor="end">{sky} radiated{wire && <tspan x={scene.width - 14} dy={15}>{wire} resistive loss</tspan>}</text>}</g>
