@@ -115,9 +115,18 @@ function readGround(v: unknown): Project["site"] {
   return { soil: "custom", er: n("dielectric", SOIL_LIMITS.er), sigma: n("conductivity", SOIL_LIMITS.sigma) };
 }
 
+/** How finely conductors are divided. It changes the results, so what can't be used isn't dropped in silence. */
+function readDetail(v: unknown, say: Say): Record<string, unknown> | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  if (!isRecord(v)) return fail("“detail” should look like {segments: 60, tips: true, feeds: true}.");
+  const out = Object.fromEntries(Object.entries(v).map(([k, x]) => [k.trim().toLowerCase(), x]));
+  for (const k of Object.keys(out)) if (!["segments", "tips", "feeds"].includes(k)) say(`This file sets “${k}” of detail, which isn't known here. It has no effect.`);
+  return out;
+}
+
 function readLines(p: Project, v: unknown, say: Say): [string, string][] {
   const out: [string, string][] = [];
-  for (const line of Array.isArray(v) ? v : v ? fail("“connections” should be a list, with lines such as - coax.radio to radio.antenna.") : []) {
+  for (const line of Array.isArray(v) ? v : v !== undefined && v !== null && v !== "" ? fail("“connections” should be a list, with lines such as - coax.radio to radio.antenna.") : []) {
     const ends = typeof line === "string" ? line.split(/\s+to\s+/) : Array.isArray(line) ? line.map(String) : [];
     if (ends.length !== 2) fail(`Can't read the connection “${typeof line === "string" ? line : JSON.stringify(line)}”. It should look like coax.antenna.pin to driven.arm1.`);
     const [a, b] = ends.map((x) => toTerminals(p, x)), wrong = [a, b].find((x) => typeof x === "string"), left = `The connection “${ends.join(" to ")}” is left out.`;
@@ -153,13 +162,15 @@ export function parseProject(text: string, say: Say = () => {}): Project {
   if ("blocks" in v) return fail("This file was made by an early version of the app, before the file format was settled. It can't be opened anymore.");
   if (Number(v.format) > FILE_FORMAT) return fail("This file was made by a newer version of the app.");
   if (v.parts !== null && !isRecord(v.parts)) return fail("“parts” should list parts by name.");
-  if (v.bands && (isRecord(v.bands) || v.bands === true)) return fail(inWords({ code: "", message: "" }, "bands"));
+  if (isRecord(v.bands) || typeof v.bands === "boolean") return fail(inWords({ code: "", message: "" }, "bands"));
+  if (isRecord(v.name) || Array.isArray(v.name)) return fail("“name” should be a single value.");
   for (const k of Object.keys(v)) if (!TOP.includes(k)) say(`This file has an entry called “${k}”, which isn't known here. It has no effect.`);
   // Also `20 m, 40 m` and `40`
   const names = (x: unknown) => (Array.isArray(x) ? x.map((y) => String(y).trim()) : typeof x === "string" ? x.replace(/(\d)\s+(?=(?:[cm]?m|met(?:er|re)s?)\b)/gi, "$1").split(/[,\s]+/).filter(Boolean) : typeof x === "number" ? [String(x)] : undefined);
+  const detail = readDetail(v.detail, say);
   const draft = {
     ...(String(v.name ?? "").trim() ? { name: String(v.name) } : {}), blocks: Object.entries(v.parts ?? {}).map(([id, x]) => readPart(id, x, say)), wires: [], site: readGround(v.ground),
-    ...(names(v.bands) ? { bands: names(v.bands) } : {}), ...(isRecord(v.detail) ? { detail: v.detail } : {}), ...(isRecord(v.layout) ? { canvas: v.layout } : {}),
+    ...(names(v.bands) ? { bands: names(v.bands) } : {}), ...(detail ? { detail } : {}), ...(isRecord(v.layout) ? { canvas: v.layout } : {}),
   };
   const r = ProjectSchema.safeParse(draft);
   if (!r.success) {
