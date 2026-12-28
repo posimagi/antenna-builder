@@ -49,4 +49,4 @@ jobs:
           git commit -am "Version $next"
           git tag "v$next"
           git push --atomic origin main "v$next" # a push made with this token doesn't start the workflow again
-          gh release create "v$next" --prerelease --verify-tag --title "v$next" --generate-notes --notes "Source code only, without a build."
+          gh release create "v$next" --prerelease --verify-tag --title "v$next" --generate-notes
