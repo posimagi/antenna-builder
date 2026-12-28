@@ -848,6 +848,18 @@ test("a project is saved and opened again, and a bad file is refused", async ({ 
   await expect(page.getByLabel("Project name")).toHaveValue("20m dipole");
   await page.keyboard.press("Control+o");
   await expect(page.getByLabel("Project name")).toHaveValue("My wire");
+  // Someone edited the file in the meantime. That isn't replaced without a question.
+  const theirs = text.replace("name: My wire", "name: Edited by hand"), clash = page.locator("dialog", { hasText: "Replace the file?" }), named = page.getByLabel("Project name");
+  await writeFile(file, theirs); await named.fill("Mine"); await page.keyboard.press("Control+s");
+  await expect(clash).toContainText("“mine.yaml” was changed by another program after it was opened or saved here."); await shot(page, "changed-file");
+  await clash.getByRole("button", { name: "Cancel" }).click(); expect(await readFile(file, "utf8")).toBe(theirs); await expect(page.locator(".unsaved")).toHaveCount(1);
+  await app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = (async () => ({ canceled: false, filePath: f })) as never; }, join(folder, "other.yaml"));
+  await page.keyboard.press("Control+s"); await clash.getByRole("button", { name: "Save as…" }).click(); await expect(page.locator(".unsaved")).toHaveCount(0);
+  expect(await readFile(file, "utf8")).toBe(theirs); expect(await readFile(join(folder, "other.yaml"), "utf8")).toContain("name: Mine");
+  await writeFile(join(folder, "other.yaml"), theirs); await named.fill("My wire"); await page.keyboard.press("Control+s"); await clash.getByRole("button", { name: "Replace" }).click();
+  await expect(page.locator(".unsaved")).toHaveCount(0); expect(await readFile(join(folder, "other.yaml"), "utf8")).toBe(text);
+  await named.fill("Again"); await page.keyboard.press("Control+s"); await expect(page.locator(".unsaved")).toHaveCount(0); await expect(clash).toHaveCount(0); // its own changes don't count
+  await named.fill("My wire"); await rm(join(folder, "other.yaml")); await page.keyboard.press("Control+s"); await expect(page.locator(".unsaved")).toHaveCount(0); expect(await readFile(join(folder, "other.yaml"), "utf8")).toBe(text); // gone, so there is nothing to lose
   // Where a file can't be written, nothing is lost: it stays unsaved, with a reason, and no part of it is left behind.
   await app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = (async () => ({ canceled: false, filePath: f })) as never; }, join(folder, "gone", "mine.yaml"));
   await page.keyboard.press("Control+Shift+s");

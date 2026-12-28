@@ -59,7 +59,8 @@ export interface Bridge {
   openChromiumLicenses(): Promise<void>;
   openFile(): Promise<{ path: string; text: string } | { problem: string } | null>;
   /** Saves to `path` when it is a file the user already chose, and asks otherwise. */
-  saveFile(path: string | null, text: string, name: string): Promise<string | null>;
+  /** Where it was saved. `changed` if another program has changed the file since, and nothing was written. With `replace`, that doesn't matter. */
+  saveFile(path: string | null, text: string, name: string, replace?: boolean): Promise<string | null | { changed: true }>;
   exportText(text: string, name: string, extension: string): Promise<string | null>;
   setTitle(title: string, unsaved: boolean): void;
   /** The user wants to close the window, and there are changes. `closeNow` closes it. */

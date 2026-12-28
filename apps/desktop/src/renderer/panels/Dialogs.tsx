@@ -5,7 +5,7 @@ import { findParts } from "@app/parts";
 import { mac, MENUS, shown } from "../commands.ts";
 import { focusSelected, insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
-import { changeSettings, type Dialog, edit, exportText, openDialog, resetInterface, useApp } from "../store.ts";
+import { changeSettings, type Dialog, edit, exportText, openDialog, type Reply, resetInterface, useApp } from "../store.ts";
 import { checkUpdates, getUpdate } from "../updates.ts";
 import { showEngines } from "./Engines.tsx";
 import { NumberInput } from "./Header.tsx";
@@ -155,7 +155,7 @@ const Reset = () => <Shell title="Reset all elements to default sizes?">
   <div className="actions"><button className="primary" onClick={() => void resetInterface()}>Reset</button><button onClick={() => openDialog(null)}>Cancel</button></div></Shell>;
 
 /** Goes on top of any other dialog. */
-function Leave({ answer }: { answer: (a: "save" | "leave" | "stay") => void }) {
+function Leave({ answer }: { answer: (a: Reply) => void }) {
   const name = useApp((s) => s.project.name);
   return <Shell title="Save your changes?" close={() => answer("stay")}>
     <p>“{name}” has changes that aren't saved.</p>
@@ -163,9 +163,18 @@ function Leave({ answer }: { answer: (a: "save" | "leave" | "stay") => void }) {
   </Shell>;
 }
 
+/** The file has something else in it than when it was opened or saved here. */
+function Changed({ answer }: { answer: (a: Reply) => void }) {
+  const file = useApp((s) => s.path?.split(/[\\/]/).pop());
+  return <Shell title="Replace the file?" close={() => answer("stay")}>
+    <p>“{file}” was changed by another program after it was opened or saved here.</p>
+    <div className="actions"><button className="primary" onClick={() => answer("as")}>Save as…</button><button onClick={() => answer("replace")}>Replace</button><button onClick={() => answer("stay")}>Cancel</button></div>
+  </Shell>;
+}
+
 export function Dialogs() {
   const d = useApp((s) => s.dialog), question = useApp((s) => s.question);
-  return <><Opened d={d} />{question && <Leave answer={question} />}</>;
+  return <><Opened d={d} />{question && (question.about === "leave" ? <Leave answer={question.answer} /> : <Changed answer={question.answer} />)}</>;
 }
 function Opened({ d }: { d: Dialog }) {
   return d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "report" ? <ReportIssue /> : d === "detail" ? <DetailSettings /> : d === "reset" ? <Reset /> : d === "about" || d === "updates" ? <About checking={d === "updates"} />

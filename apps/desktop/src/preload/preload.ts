@@ -11,7 +11,7 @@ const bridge: Bridge = {
   licenses: () => ipcRenderer.invoke("licenses"),
   openChromiumLicenses: () => ipcRenderer.invoke("chromium-licenses"),
   openFile: () => ipcRenderer.invoke("open-file"),
-  saveFile: (path, text, name) => ipcRenderer.invoke("save-file", path, text, name),
+  saveFile: (path, text, name, replace) => ipcRenderer.invoke("save-file", path, text, name, replace),
   exportText: (text, name, extension) => ipcRenderer.invoke("export-text", text, name, extension),
   setTitle: (title, unsaved) => ipcRenderer.send("title", title, unsaved),
   onClosing: (run) => { ipcRenderer.on("closing", () => run()); },

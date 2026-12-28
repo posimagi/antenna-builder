@@ -112,6 +112,13 @@ async function write(path: string, text: string) {
   try { await writeFile(temp, text, { flush: true }); await rename(temp, path); } catch (e) { await unlink(temp).catch(() => {}); throw new Error(why(e)); }
 }
 
+/** What was last read from each file, or written to it. A file with something else in it was changed by another program, such as an editor. */
+const seen = new Map<string, string>();
+async function wasChanged(path: string): Promise<boolean> {
+  const known = seen.get(path), now = known === undefined ? undefined : await readText(path).catch(() => undefined); // it may be gone
+  return now !== undefined && now !== known;
+}
+
 ipcMain.handle("settings", () => readSettings());
 /** What the interface may change. */
 const ITS_OWN = ["engines", "engine", "units", "theme", "region", "zoom", "started", "autoUpdate", "panes"] as const;
@@ -147,11 +154,11 @@ ipcMain.handle("open-file", async () => {
     const text = await readText(path);
     if (text === null) return { problem: "This file is too big to be an antenna." };
     remember(path);
-    allowed.add(path);
+    allowed.add(path); seen.set(path, text);
     return { path, text };
   } catch (e) { return { problem: `The file couldn't be opened. ${why(e)}` }; }
 });
-ipcMain.handle("save-file", async (_e, path: string | null, text: string, name: string) => {
+ipcMain.handle("save-file", async (_e, path: string | null, text: string, name: string, replace?: boolean) => {
   let to = path && allowed.has(path) && !/\.json$/i.test(path) ? path : null; // what is written is no longer JSON
   if (!to) {
     const r = await dialog.showSaveDialog(win!, { defaultPath: fileName(name, "yaml"), filters: FILTERS("yaml", "yml") });
@@ -161,8 +168,8 @@ ipcMain.handle("save-file", async (_e, path: string | null, text: string, name: 
     if (process.platform === "linux" && !/\.ya?ml$/i.test(to) && !existsSync(`${to}.yaml`)) to += ".yaml";
     remember(to);
     allowed.add(to);
-  }
-  await write(to, text);
+  } else if (!replace && (await wasChanged(to))) return { changed: true };
+  await write(to, text); seen.set(to, Buffer.from(text).toString());
   return to;
 });
 ipcMain.handle("export-text", async (_e, text: string, name: string, extension: string) => {

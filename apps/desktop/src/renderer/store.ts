@@ -11,6 +11,8 @@ import type { Update } from "./updates.ts";
 export type Pane = "blocks" | "view" | "results";
 export type Dialog = "deck" | "add" | "keys" | "report" | "reset" | "detail" | "about" | "updates" | "disclaimer" | "license" | "others" | null;
 
+/** What people answer when something could be lost. */
+export type Reply = "save" | "leave" | "replace" | "as" | "stay";
 export interface Pinned {
   /** Goes before the old value, as in “was 1.4” or “dipole 7.7”. */
   word: "was" | "dipole";
@@ -57,7 +59,7 @@ export interface State {
   big: Pane | null;
   dialog: Dialog;
   /** Waits for an answer: save the current antenna, leave it, or stay. */
-  question: ((answer: "save" | "leave" | "stay") => void) | null;
+  question: { about: "leave" | "changed"; answer: (a: Reply) => void } | null;
   /** Something went wrong, or is only worth a look. */
   message: string | { check: string } | null;
   /** Null until something was looked for. */
@@ -177,15 +179,17 @@ export async function resetInterface() {
 
 export const isUnsaved = (s: State) => s.project !== s.saved && JSON.stringify(s.project) !== JSON.stringify(s.saved);
 
+/** The answer to a question on top of everything else. */
+const asked = (about: "leave" | "changed") => new Promise<Reply>((resolve) => {
+  get().question?.answer("stay"); // only one question at a time
+  const question = { about, answer: (a: Reply) => { if (get().question === question) set({ question: null }); resolve(a); } };
+  set({ question });
+});
 /** Ask before unsaved work goes away, and offer to save it first. */
 export async function mayLeave(): Promise<boolean> {
   finishTyping();
   if (!isUnsaved(get())) return true;
-  get().question?.("stay"); // only one question at a time
-  const answer = await new Promise<"save" | "leave" | "stay">((resolve) => {
-    const question = (a: "save" | "leave" | "stay") => { if (get().question === question) set({ question: null }); resolve(a); };
-    set({ question });
-  });
+  const answer = await asked("leave");
   return answer === "leave" || (answer === "save" && (await saveProject()) && !isUnsaved(get())); // an edit made while the file was being written counts
 }
 
@@ -202,10 +206,14 @@ export async function openProject() {
 }
 export async function saveProject(as = false): Promise<boolean> {
   endGesture();
-  const { project, path } = get();
+  const { project, path } = get(), text = serializeProject(project);
   try {
-    const to = await window.app.saveFile(as ? null : path, serializeProject(project), project.name);
-    if (!to) return false;
+    let to = await window.app.saveFile(as ? null : path, text, project.name);
+    if (to && typeof to === "object") { // someone's work is in that file
+      const answer = await asked("changed");
+      to = answer === "stay" ? null : await window.app.saveFile(answer === "as" ? null : path, text, project.name, true);
+    }
+    if (!to || typeof to === "object") return false;
     set({ saved: project, path: to, message: null });
     return true;
   } catch (e) { notSaved(e); return false; }
