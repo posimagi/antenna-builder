@@ -82,19 +82,22 @@ export function Diagram() {
   const system = useApp((s) => s.settings.units), fresh = useApp((s) => s.fresh), readings = useReadings(), sideOf = useSides();
   const areas = useMemo(() => areasOf(project), [project]);
   const soil = useWatts((l) => l.kind === "ground"), wire = useWatts((l) => l.kind === "wire"), sky = useWatts((l) => l.kind === "radiated"), feed = useWatts((l) => l.kind === "part" && areas.get(l.block!) === "feedline");
-  const [room, setRoom] = useState(UNKNOWN);
+  const [pane, setPane] = useState(UNKNOWN), kept = useRef(pane), [live, setLive] = useState<Drag | null>(null);
+  /** While a part is dragged, nothing else moves, also when something appears below the drawing and takes some of its room. */
+  const frozen = live?.t === "slide" || (live?.t === "box" && live.moved && !live.loose), room = frozen ? kept.current : pane;
+  useLayoutEffect(() => { if (!frozen) kept.current = pane; });
   const dragging = useApp((s) => s.dragging), still = useRef<Pick<Scene, "fronts" | "heights"> | null>(null); // what stays as it is while a part is dragged
   const scene = useMemo<Scene>(() => layout(project, compiled, { show: (v) => format(v, "length", system), readings, room, ...(dragging ? still.current : {}) }), [project, compiled, system, readings, room, dragging]);
   useEffect(() => { still.current = { fronts: scene.fronts, heights: scene.heights }; }, [scene]);
   const svg = useRef<SVGSVGElement>(null), drag = useRef<Drag | null>(null);
-  const [live, setLive] = useState<Drag | null>(null), [glow, setGlow] = useState<string | null>(null); // the one part that would take what is dragged
+  const [glow, setGlow] = useState<string | null>(null); // the one part that would take what is dragged
   const at = (e: { clientX: number; clientY: number }): Pt => {
     const m = svg.current!.getScreenCTM()!.inverse(), p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m);
     return { x: p.x, y: p.y };
   };
 
   useEffect(() => {
-    const o = new ResizeObserver(([e]) => { const { width: w, height: h } = e.contentRect; if (w > 50 && h > 50) setRoom({ w: Math.round(w), h: Math.round(h) }); });
+    const o = new ResizeObserver(([e]) => { const { width: w, height: h } = e.contentRect; if (w > 50 && h > 50) setPane({ w: Math.round(w), h: Math.round(h) }); });
     o.observe(svg.current!);
     return () => o.disconnect();
   }, []);
@@ -110,8 +113,13 @@ export function Diagram() {
   const middle = (x: number, y: number): Pt => ({ x: seen.w >= scene.width ? scene.width / 2 : clamp(x * scene.width, seen.w / 2, scene.width - seen.w / 2), y: seen.h >= scene.height ? scene.height / 2 : clamp(y * scene.height, seen.h / 2, scene.height - seen.h / 2) });
   const mid = middle(view.x, view.y), goTo = (q: Pt, zoom = view.zoom) => useApp.setState({ view: { zoom, x: q.x / scene.width, y: q.y / scene.height } });
   useLayoutEffect(() => { if (live?.t !== "box" && room !== UNKNOWN) last.current = { share, w: scene.width, h: scene.height, x: mid.x - seen.w / 2, y: mid.y - seen.h / 2 }; if (held) useApp.setState({ view }); });
-  /** The part of the drawing on screen. It stays the same while a box is dragged. If the scale changed with each move, the box would run away from the mouse. */
+  /** The part of the drawing on screen. It stays the same while a part is dragged. If the scale changed with each move, the part would run away from the mouse. */
   const box = view.zoom > 1 ? `${mid.x - seen.w / 2} ${mid.y - seen.h / 2} ${seen.w} ${seen.h}` : `0 0 ${scene.width} ${scene.height}`, frame = useRef(box);
+  const framed = () => {
+    if (pane.w === room.w && pane.h === room.h) return frame.current;
+    const [x, y, w, h] = frame.current.split(" ").map(Number), k = Math.min(room.w / w, room.h / h); // less of it is seen, at the same scale and place
+    return `${x + (w - room.w / k) / 2} ${y + (h - room.h / k) / 2} ${pane.w / k} ${pane.h / k}`;
+  };
   const wheel = useRef<(e: WheelEvent) => void>(() => {});
   wheel.current = (e) => {
     if (!e.ctrlKey && !e.metaKey) return; // Ctrl, or ⌘ on a Mac. Pinching on a touchpad arrives as Ctrl with many small steps, and one notch of a wheel as a large one
@@ -257,7 +265,7 @@ export function Diagram() {
   const ghost = live?.t === "box" && live.loose && live.moved ? live : null;
   const on = (id: string) => selected === id;
   return (
-    <svg ref={svg} className={`diagram ${fresh ? "" : "stale"} ${view.zoom > 1 ? "zoomed" : ""}`} viewBox={live?.t === "box" && live.moved && !live.loose ? frame.current : box} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Block diagram"
+    <svg ref={svg} className={`diagram ${fresh ? "" : "stale"} ${view.zoom > 1 ? "zoomed" : ""}`} viewBox={frozen ? framed() : box} preserveAspectRatio="xMidYMid meet" role="group" aria-label="Block diagram"
       onPointerDownCapture={() => { pressed.current = true; setTimeout(() => { pressed.current = false; }); }} onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onFocus={(e) => { if (e.target.matches(":focus-visible")) reveal(e.target); }}
       onPointerDown={(e) => { if (e.button === 0) { if (view.zoom > 1) start(e, { t: "pan", from: { x: e.clientX, y: e.clientY }, mid, moved: false }); else select(null); } }}>
       {scene.zones.map((z, i) => (

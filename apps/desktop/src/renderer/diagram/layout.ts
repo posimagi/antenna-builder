@@ -540,9 +540,10 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       case "boom": {
         // Its name goes below it, into the first gap that is wide enough, or below the near ends of the elements, where only the mast and feedlines are in the way.
         // If there is no room there either, it goes farther down, at the end where no feedline comes down.
+        // Its elements need room above the soil, but while something is dragged, it stays under the pointer.
         const way = fronts[b.id], share = (d: number) => (way > 0 ? d : 1 - d);
         const fedRight = inner.some((q) => q.mount?.on === b.id && isDriven(q, p) && boomPx * (1 - share((c.along[q.id] ?? 0) / (rail.length || 1))) < 130);
-        const by = Math.min(at.y, ground - 110), x0 = at.x - boomPx * share(hold(b)), x1 = x0 + boomPx, n = rail.length, step = [1, 2.5, 5, 10, 20, 50, 100].map((s) => s * 10 ** (Math.floor(Math.log10(n)) - 1)).find((s) => n / s <= 14) ?? n;
+        const by = o.heights ? at.y : Math.min(at.y, ground - 110), x0 = at.x - boomPx * share(hold(b)), x1 = x0 + boomPx, n = rail.length, step = [1, 2.5, 5, 10, 20, 50, 100].map((s) => s * 10 ** (Math.floor(Math.log10(n)) - 1)).find((s) => n / s <= 14) ?? n;
         const sub = boomSays(b), need = Math.max(7.4 * brief(name(b)).length, 6.2 * sub.length) + 16;
         const trunk = up?.type === "tree" ? bar.get(up.id)!.drawn![0].x : at.x;
         const busy = [[x0, x0], [Math.min(at.x, trunk) - 14, Math.max(at.x, trunk) + 14], ...inner.filter((q) => q.mount?.on === b.id).map((q) => {

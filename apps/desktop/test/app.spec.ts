@@ -1207,6 +1207,18 @@ test("a box that is dragged stays in the drawing, and Esc takes back a drag", as
   expect(Math.abs(await at() - top * 0.75)).toBeLessThan(top * 0.08);
 });
 
+test("a boom stays under the pointer down to the soil, also when notes appear meanwhile", async ({ page, app }) => {
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1050, 760); });
+  await open(page, "Three-element Yagi"); await settled(page);
+  const boom = page.locator('.bar[data-block="boom"]'), top = async () => (await boom.locator(".tick").first().boundingBox())!.y, was = await top(), b = (await boom.boundingBox())!;
+  const grab = await page.evaluate(([x, y, w]) => { for (let i = 1; i < 40; i++) if (document.elementFromPoint(x + (w * i) / 40, y + 5)?.closest('[data-block="boom"]')) return { x: x + (w * i) / 40, y: y + 5 }; return null; }, [b.x, b.y, b.width]);
+  await page.mouse.move(grab!.x, grab!.y); await page.mouse.down();
+  const height = async () => Number(/at ([\d.]+) (c?)m/.exec((await boom.getAttribute("aria-label"))!)!.slice(1, 3).reduce((n, c) => (c ? String(+n / 100) : n))); let low = 12;
+  for (let down = 8; low > 0 && down < 400; down += 8) { await page.mouse.move(grab!.x, grab!.y + down); await page.waitForTimeout(60); low = await height(); await expect.poll(async () => Math.abs((await top()) - was - down), { message: `${down} px down, ${low} m` }).toBeLessThan(9); }
+  expect(low).toBe(0); await expect(page.locator(".checks")).toContainText("reaches the ground");
+  await page.keyboard.press("Escape"); await page.mouse.up(); await expect.poll(async () => Math.abs((await top()) - was)).toBeLessThan(1);
+});
+
 test("zoomed in, a box stays where it is dropped, and the scale stays when the drawing grows", async ({ page }) => {
   await open(page, "Dipole"); await settled(page);
   const drawing = page.locator("svg.diagram"), pane = (await drawing.boundingBox())!, seen = async () => (await drawing.getAttribute("viewBox"))!.split(" ").map(Number), radio = block(page, "radio").locator("rect").first(), coax = block(page, "coax").locator("rect").first();
