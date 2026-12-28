@@ -62,10 +62,10 @@ const at = (p: Pattern, theta: number, phi: number) => {
  * first lobe counts. A beam that points up keeps its angle.
  */
 function lowest(p: Pattern, theta: number, phi: number): number {
-  const { thetas, dTheta } = p.grid, count = 24, g = (t: number) => at(p, t, phi), horizon = thetas - 1;
+  const { thetas, dTheta } = p.grid, count = dTheta < 0.2 ? 48 : 24, g = (t: number) => at(p, t, phi), horizon = thetas - 1;
   if (dTheta > 0.25 || horizon * dTheta > 90) return theta;
   const mean = (from: number) => { let sum = 0; for (let t = from; t > from - count; t--) sum += 10 ** (g(t) / 10); return sum / count; };
-  if (mean(horizon) < 0.966 * mean(Math.min(horizon, Math.max(count, theta + count / 2)))) return theta; // 0.15 dB
+  if (mean(horizon - 1) < 0.966 * mean(Math.min(horizon, Math.max(count, theta + count / 2)))) return theta; // 0.15 dB. At the horizon itself, there is nothing
   let best = -Infinity;
   for (let t = horizon; t > horizon - count; t--) best = Math.max(best, g(t));
   for (let t = horizon - 1; t > horizon - count; t--) if (g(t) > best - 1 && g(t) >= g(t - 1) && g(t) >= g(t + 1)) return t;

@@ -5,7 +5,7 @@
 //
 // All angles here are in radians from the axis. E and H are the planes along the electric field, and across it.
 
-import type { DishShape, HornShape } from "@app/core";
+import { type DishShape, GUIDE, type HornShape } from "@app/core";
 import type { Cx } from "./complex.ts";
 
 /** Gain by angle from the axis: field in both planes, and scattered power that adds without phase. Tables with `STEPS` steps to 180°. */
@@ -22,8 +22,6 @@ export interface Beam {
 export interface DishFigures { /** Share of the power that the area of the dish could use. */ efficiency: number; /** Share that goes past the edge. */ spill: number; /** How much weaker the field at the edge is than in the middle, in dB. */ taper: number }
 
 const C = 299.792458, TE11 = 1.8411837813406593;
-/** A standard waveguide on an amateur band, in wavelengths, which a horn starts from. */
-const GUIDE = { width: 0.78, height: 0.36, round: 0.75 };
 
 /** Bessel functions of the first kind, order 0 and 2, from a table: they are needed by the million. */
 const TABLE = 0.01, bessel = (() => {
@@ -157,9 +155,10 @@ function efficiencyOf(dish: DishShape, feed: HornShape, wave: number): number {
 
 /** The same kind of horn in the size that gives a dish the most gain. A round pipe gets a flare once it would be wide enough for other modes. */
 export function fitHorn(dish: DishShape, feed: HornShape, wave: number): HornShape {
-  const flare = (size: number, pipe: number) => (feed.kind !== "known" && feed.flare > 0 ? feed.flare : Math.max(0, size - pipe * wave) * 1.2);
-  const horn = (x: number): HornShape => (feed.kind === "known" ? { kind: "known", beam: x } : feed.kind === "round" ? { kind: "round", diameter: x * wave, flare: x > 0.9 ? flare(x * wave, 0.75) : feed.flare }
-    : { kind: "rect", width: x * wave, height: x * wave * 0.78, flare: flare(x * wave, 0.6) }); // so that both planes are about equally wide. Without a flare, the narrow side stays below half a wavelength
+  // About 23 degrees on each side, or what the horn has, but never more than 45.
+  const flare = (wider: number) => (feed.kind !== "known" && feed.flare > 0 ? Math.max(feed.flare, wider * wave * 0.55) : wider * wave * 1.2);
+  const horn = (x: number): HornShape => (feed.kind === "known" ? { kind: "known", beam: x } : feed.kind === "round" ? { kind: "round", diameter: x * wave, flare: x > 0.9 || feed.flare > 0 ? flare(x - GUIDE.round) : 0 }
+    : { kind: "rect", width: x * wave, height: x * wave * 0.78, flare: flare(Math.max(x - GUIDE.width, x * 0.78 - GUIDE.height)) }); // so that both planes are about equally wide
   // There is one best size, so the interval gets shorter by the golden section, on a logarithmic scale.
   const g = (Math.sqrt(5) - 1) / 2, score = (x: number) => efficiencyOf(dish, horn(Math.exp(x)), wave), [lo, hi] = feed.kind === "known" ? [0.2, 2.9] : [0.62, 6];
   let a = Math.log(lo), b = Math.log(hi), c = b - g * (b - a), d = a + g * (b - a), fc = score(c), fd = score(d);

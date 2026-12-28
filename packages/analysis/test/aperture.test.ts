@@ -56,6 +56,7 @@ describe("a rectangular horn", () => {
       expect(said({}), band).toEqual([]);
       expect(said({ width: "1.2 * wavelength", height: "0.9 * wavelength" })).toEqual(["horn-modes height"]); expect(said({ width: "1.6 * wavelength" })).toEqual(["horn-modes width"]);
       expect(said({ width: "0.8 * wavelength", height: "0.55 * wavelength" })).toEqual(["horn-modes height"]);
+      expect(said({ width: "4 * wavelength", height: "3 * wavelength", flare: "0.01 * wavelength" })).toEqual(["horn-steep flare"]); expect(said({ width: "4 * wavelength", height: "3 * wavelength", flare: "3 * wavelength" })).toEqual([]);
       expect(said({ width: "1.2 * wavelength", height: "0.9 * wavelength", flare: "0.6 * wavelength" })).toEqual([]);
     }
   });

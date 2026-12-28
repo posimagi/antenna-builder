@@ -1,6 +1,6 @@
 // Data tables. The loss of a cable follows the data sheet of a maker, within 7% from 10 MHz up. Soils are typical published values, rounded.
 
-import { type Compiled, CUTOFF, format, type Ground, type Issue, LIGHT, type LineConstants, meantBy, type Project, setPropFix, spaced, SPECS, type UnitSystem } from "@app/core";
+import { type Compiled, CUTOFF, format, type Ground, GUIDE, type Issue, LIGHT, type LineConstants, meantBy, type Project, setPropFix, spaced, SPECS, type UnitSystem } from "@app/core";
 
 export interface Cable {
   id: string; label: string;
@@ -58,6 +58,9 @@ export function hornIssues(c: Compiled, band: string, units?: UnitSystem): Issue
     fixes: [setPropFix("Make it wider", a.horn, feed.kind === "round" ? "diameter" : "width", { value: wave * (feed.kind === "round" ? 0.76 : 0.75), kind: "length" }, units)] });
   // Fed in the middle, a round pipe and the wide side of a rectangular one only carry the next mode when they are much wider. The narrow side does from half a wavelength on.
   const modes = feed.kind === "known" || feed.flare ? null : feed.kind === "round" ? size > 1.22 * short && "diameter" : size > 1.5 * short ? "width" : feed.height > short / 2 && "height";
+  // The opening is taken to be lit as evenly as a flare of up to 45° on each side does it.
+  const steep = feed.kind !== "known" && feed.flare > 0 && (feed.kind === "round" ? feed.diameter - GUIDE.round * wave : Math.max(feed.width - GUIDE.width * wave, feed.height - GUIDE.height * wave)) / 2 > feed.flare;
+  if (steep && size > least * 1.01) out.push({ level: "warn", code: "horn-steep", message: `${c.names[a.horn]} widens by more than 45° on each side. Results are less exact.`, block: a.horn, prop: "flare", fixes: [] });
   if (modes && size > least * 1.01) out.push({ level: "warn", code: "horn-modes", message: `${c.names[a.horn]} is wide enough for other waveguide modes on ${label}. Results are less exact.`, block: a.horn, prop: modes, fixes: [] });
   if (reflector && reflector.diameter < 5 * wave) out.push({ level: reflector.diameter < 2 * wave ? "error" : "warn", code: "small-dish", message: `${c.names[a.dish!]} is only ${+(reflector.diameter / wave).toPrecision(2)} wavelengths wide on ${label}. ${reflector.diameter < 2 * wave ? "It needs at least 2." : "Results are less exact below 5."}`, block: a.dish, prop: "diameter", fixes: [] });
   for (const [id, prop, size, most, is] of [[a.dish, "diameter", reflector?.diameter ?? 0, 1000, "wide"], [a.horn, feed.kind === "rect" ? "width" : "diameter", feed.kind === "round" ? feed.diameter : feed.kind === "rect" ? Math.max(feed.width, feed.height) : 0, 100, "wide"], [a.horn, "flare", feed.kind === "known" ? 0 : feed.flare, 500, "long"]] as const)

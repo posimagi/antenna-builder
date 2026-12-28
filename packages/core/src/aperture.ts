@@ -29,6 +29,8 @@ export interface Aperture {
 
 /** The smallest opening that a wave gets through, in wavelengths. */
 export const CUTOFF = { round: 1.8411837813406593 / Math.PI, rect: 0.5 };
+/** A standard waveguide on an amateur band, in wavelengths, which a horn starts from. */
+export const GUIDE = { width: 0.78, height: 0.36, round: 0.75 };
 
 /** A direction by compass and by its angle above the horizon. */
 export const toward = (bearing: number, tilt: number): Vec3 => [clean(Math.cos(bearing) * Math.cos(tilt)), clean(-Math.sin(bearing) * Math.cos(tilt)), clean(Math.sin(tilt))];
