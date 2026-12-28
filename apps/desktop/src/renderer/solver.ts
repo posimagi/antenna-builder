@@ -2,7 +2,7 @@
 
 import type { Answer, Match, Stability } from "@app/analysis";
 import type { EngineInfo } from "@app/engines";
-import { format, type Project } from "@app/core";
+import type { Project } from "@app/core";
 import { referenceDipole } from "@app/parts";
 import type { Channel, FromSolver, Settings, ToSolver } from "../shared/protocol.ts";
 import { type Pinned, type State, useApp, without } from "./store.ts";
@@ -165,7 +165,7 @@ export const deck = () => { const { project, band, focus } = get(); return ask<s
 export async function compareWithDipole() {
   const s = get(), dish = s.compiled.aperture, tops = dish ? [dish.at[2]] : s.compiled.strands.flatMap((x) => x.pieces.flatMap((q) => [q.a[2], q.b[2]]));
   const height = Math.max(1, ...tops), bearing = s.answers[s.band]?.focus?.figures.bearing ?? 0;
-  let mine: Pinned = { label: `dipole at ${format(height, "length", s.settings.units)}`, word: "dipole", answers: {} };
+  let mine: Pinned = { word: "dipole", height, answers: {} };
   set({ pinned: mine });
   for (const band of [s.band, ...s.project.bands.filter((b) => b !== s.band)]) {
     const a = await ask<Answer | null>((id) => ({ t: "answer", id, q: { project: referenceDipole(s.project, band, height, bearing), band, quality: "fine", focus: band === s.band ? s.focus : undefined } })).catch(() => null);

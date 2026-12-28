@@ -12,9 +12,10 @@ export type Pane = "blocks" | "view" | "results";
 export type Dialog = "deck" | "add" | "keys" | "report" | "reset" | "detail" | "about" | "updates" | "disclaimer" | "license" | "others" | null;
 
 export interface Pinned {
-  label: string;
   /** Goes before the old value, as in “was 1.4” or “dipole 7.7”. */
-  word: string;
+  word: "was" | "dipole";
+  /** Of the dipole, in meters. */
+  height?: number;
   answers: Record<string, Answer>;
 }
 

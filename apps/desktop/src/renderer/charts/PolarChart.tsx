@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { Pinned } from "../store.ts";
 import { logRadius, RINGS } from "./scale.ts";
 
 /** 0 to 90 is ahead, 90 to 180 is behind, and past those is below the horizon (free space only). */
@@ -12,7 +13,7 @@ const S = 260, C = S / 2, R0 = 104;
  * A slice through the pattern. `up` draws half a circle with the horizon at the bottom, right side forward;
  * otherwise a full circle with north on top, clockwise.
  */
-export function PolarChart({ title, rays, pinned, outer, up }: { title: string; rays: Ray[]; pinned?: Ray[]; outer: number; up?: boolean }) {
+export function PolarChart({ title, rays, pinned, outer, up, word }: { title: string; rays: Ray[]; pinned?: Ray[]; outer: number; up?: boolean; word?: Pinned["word"] }) {
   const svg = useRef<SVGSVGElement>(null), [hover, setHover] = useState<number | null>(null);
   const full = up && rays[0].angle < 0, cy = up && !full ? 150 : C, height = up && !full ? 178 : S;
   const spot = (r: Ray) => {
@@ -40,7 +41,7 @@ export function PolarChart({ title, rays, pinned, outer, up }: { title: string; 
         <path className="series now wash" d={path(rays)} />
         {now && <circle className="dot now" cx={spot(now)[0]} cy={spot(now)[1]} r={5} />}
       </svg>
-      <p className="readout" aria-live="off">{now ? <><b>{dBi(now.gain)}{now.gain > -60 && " dBi"}</b> at {up ? skyward(now.angle) : `${now.angle % 360}°`}{then && `, pinned ${dBi(then.gain)}`}</> : <>Outer ring {dBi(outer)} dBi</>}</p>
+      <p className="readout" aria-live="off">{now ? <><b>{dBi(now.gain)}{now.gain > -60 && " dBi"}</b> at {up ? skyward(now.angle) : `${now.angle % 360}°`}{then && `, ${word === "dipole" ? "dipole" : "pinned"} ${dBi(then.gain)}`}</> : <>Outer ring {dBi(outer)} dBi</>}</p>
     </figure>
   );
 }

@@ -80,7 +80,7 @@ describe("antenna files", () => {
     expect(parseProject("bands: 20 m, 40 meters\nparts: {}").bands).toEqual(["20m", "40meters"]); expect(parseProject("Bands: 40\nParts: {}").bands).toEqual(["40"]);
   });
   it.each([
-    ["  a: {type: mast, hight: 12 m}", "", "", "This file sets “hight” of a, which isn't known here. It has no effect."], ["", "", "band: 40m\n", "This file has an entry called “band”, which isn't known here. It has no effect."], ["", "", "layout: here\n", "“layout” isn't a list of places in the drawing. It has no effect."], ["", "", "detail: {segment: 60}\n", "This file sets “segment” of detail, which isn't known here. It has no effect."],
+    ["  a: {type: mast, hight: 12 m}", "", "", "This file sets “hight” of a, which isn't known here. It has no effect."], ["", "", "band: 40m\n", "This file has an entry called “band”, which isn't known here. It has no effect."], ["", "", "layout: here\n", "“layout” isn't a list of places in the drawing. It has no effect."], ["", "", "layout: false\n", "“layout” isn't a list of places in the drawing. It has no effect."], ["", "", "detail: {segment: 60}\n", "This file sets “segment” of detail, which isn't known here. It has no effect."],
     ["  a: {type: wire, set by: guesswork}", "", "", "This file sets “set by” of a to “guesswork”, which isn't known here. “Length and slope” is used instead."],
     ["", "  - coax.antenna to dipol.feedpoint", "", "The connection “coax.antenna to dipol.feedpoint” is left out. There is no part called “dipol” in this file."],
     ["", "  - coax.antenna.pin to dipole.arm3", "", "The connection “coax.antenna.pin to dipole.arm3” is left out. “dipole” has the terminals arm1, arm2, end1, and end2."],

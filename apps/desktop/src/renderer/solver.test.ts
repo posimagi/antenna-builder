@@ -124,7 +124,7 @@ describe("asking the solver", async () => {
     say({ t: "reply", id: asks()[1].id, value: answer("20m") }); await tick();
     expect(useApp.getState().pinned).toBeNull(); expect(asks()).toHaveLength(2);
     for (const [word, stays] of [["dipole", false], ["was", true]] as const) {
-      useApp.setState({ pinned: { label: "", word, answers: {} } });
+      useApp.setState({ pinned: { word, answers: {} } });
       useEngine("other"); expect(useApp.getState().pinned, "the same engine again").not.toBeNull();
       useEngine(`${word} two`); expect(useApp.getState().pinned !== null, word).toBe(stays); useEngine("other");
     }

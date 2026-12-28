@@ -45,8 +45,10 @@ const ABOUT = {
 /** One line for each band, so that a compromise on one of them doesn't stay hidden. */
 function AllBands() {
   const bands = useApp((s) => s.project.bands), answers = useApp((s) => s.answers), unfit = useApp((s) => s.unfit), now = useApp((s) => s.band);
+  // Another frequency can be picked on the chart, and a band keeps it until its next calculation.
+  const moved = bands.flatMap((id) => { const f = answers[id]?.focus?.f; return f && Math.abs(f - middleOf(bandOf(id))) > 1e-6 ? [`${mhz(f)} MHz on ${bandOf(id).label}`] : []; });
   return (
-    <><p className="about" id="bands-about">Frequencies in MHz. Gain, angle, and radiated power are for the middle of each band.</p><table className="all-bands" aria-label="All bands" aria-describedby="bands-about">
+    <><p className="about" id="bands-about">Frequencies in MHz. Gain, angle, and radiated power are for the middle of each band{moved.length ? `, except for ${moved.join(", ")}` : ""}.</p><table className="all-bands" aria-label="All bands" aria-describedby="bands-about">
       <thead><tr><th>Band</th><th>Lowest SWR</th><th>Gain</th><th>Angle</th><th>Radiated</th></tr></thead>
       <tbody>{bands.map((id) => {
         const a = answers[id], sum = a?.whole ? summarize(a.points) : null, g = a?.focus?.figures;
@@ -80,7 +82,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
       </section>
     );
   }
-  const f = focus.figures, word = s.pinned?.word, pin = s.pinned?.answers[s.band], old = pin?.focus, all = f.beamwidth === null && f.frontToBack < 1.5;
+  const f = focus.figures, word = s.pinned?.word, pinnedName = word === "dipole" ? `dipole at ${format(s.pinned!.height!, "length", s.settings.units)}` : "this version", pin = s.pinned?.answers[s.band], old = pin?.focus, all = f.beamwidth === null && f.frontToBack < 1.5;
   const { grid } = focus.pattern, free = grid.dTheta * (grid.thetas - 1) > 90, high = f.elevation > 70 && !free, side = high ? 30 : f.elevation, outer = Math.max(f.gain, old?.figures.gain ?? -99), far = reach(f), horn = !!s.compiled.aperture && !s.compiled.aperture.dish, width = (q: typeof f) => (q.beamwidth === null ? "none" : `${+q.beamwidth.toPrecision(3)}°`);
   return (
     <section className={`results ${s.fresh ? "" : "stale"}`} role={role} aria-label="Results" aria-busy={s.busy}>
@@ -89,8 +91,8 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
         {tools}
       </h2>
       <div className="actions-row">
-        {s.pinned ? <button className="link" onClick={() => useApp.setState({ pinned: null })}>Unpin {s.pinned.label}</button>
-          : <><button className="link" title="Keep these results on the charts while you change things" onClick={() => useApp.setState({ pinned: { label: "this version", word: "was", answers: s.answers } })}>Pin to compare</button>
+        {s.pinned ? <button className="link" onClick={() => useApp.setState({ pinned: null })}>Unpin {pinnedName}</button>
+          : <><button className="link" title="Keep these results on the charts while you change things" onClick={() => useApp.setState({ pinned: { word: "was", answers: s.answers } })}>Pin to compare</button>
             <button className="link" title="Show a dipole as high as the top of this antenna, fed without loss" disabled={!s.fresh} onClick={() => void compareWithDipole()}>Compare with a dipole</button></>}
         {!s.compiled.aperture && <button className="link" title="How finely conductors are divided for the calculation" onClick={() => openDialog("detail")}>{s.project.detail ? "Calculation detail (changed)" : "Calculation detail"}</button>}
       </div>
@@ -106,14 +108,14 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
       </div>
       {s.stability && !s.stability.stable && <p className="unstable" role="alert"><b>⚠ This calculation isn't stable.</b> {s.stability.reason}</p>}
       <Tabs label="Results" panel="tab-panel" now={tab} onPick={setTab} all={[["swr", "SWR"], ["pattern", "Pattern"], ["power", "Power"], ...(s.project.bands.length > 1 ? [["bands", "All bands"] as const] : [])]} />
-      {s.pinned && <div className="legend">{((tab === "swr" && !table) || tab === "pattern") && <><span><i className="now" />Now</span><span><i className="pinned" />{s.pinned.word === "was" ? "Pinned" : s.pinned.label[0].toUpperCase() + s.pinned.label.slice(1)}</span></>}{!pin && <em>{s.pinned.word === "dipole" ? "No results for the dipole on this band yet." : "The pinned version has no results for this band."}</em>}
-        {old && Math.abs(old.f - focus.f) > 1e-6 && <em>Its gain and pattern are for {mhz(old.f)} MHz.</em>}</div>}
+      {s.pinned && <div className="legend">{((tab === "swr" && !table) || tab === "pattern") && <><span><i className="now" />Now</span><span><i className="pinned" />{word === "dipole" ? pinnedName[0].toUpperCase() + pinnedName.slice(1) : "Pinned"}</span></>}{!pin && <em>{word === "dipole" ? "No results for the dipole on this band yet." : "The pinned version has no results for this band."}</em>}
+        {old && Math.abs(old.f - focus.f) > 1e-6 && <em>{word === "dipole" ? "The dipole's" : "The pinned"} gain and pattern are for {mhz(old.f)} MHz.</em>}</div>}
       <div className={`body ${tab}`} role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
-        {tab === "swr" && <Swr table={table} onTable={setTable} answer={answer} pinned={pin} focus={s.focus ?? middleOf(bandOf(s.band))} onFocus={setFocus} />}
+        {tab === "swr" && <Swr table={table} onTable={setTable} answer={answer} pinned={pin} word={word} focus={s.focus ?? middleOf(bandOf(s.band))} onFocus={setFocus} />}
         {tab === "pattern" && <>
           <div className="polar-room"><div className="polars">
-            <PolarChart up title={`From the side, toward ${f.bearing}°`} rays={elevationCut(focus.pattern, f.bearing)} pinned={old ? elevationCut(old.pattern, f.bearing) : undefined} outer={outer} />
-            <PolarChart title={`From above, at ${angle(side)}° up`} rays={azimuthCut(focus.pattern, side)} pinned={old ? azimuthCut(old.pattern, side) : undefined} outer={outer} />
+            <PolarChart up title={`From the side, toward ${f.bearing}°`} rays={elevationCut(focus.pattern, f.bearing)} pinned={old ? elevationCut(old.pattern, f.bearing) : undefined} outer={outer} word={word} />
+            <PolarChart title={`From above, at ${angle(side)}° up`} rays={azimuthCut(focus.pattern, side)} pinned={old ? azimuthCut(old.pattern, side) : undefined} outer={outer} word={word} />
           </div></div>
           <table className="angles" aria-label={`Gain toward ${f.bearing}°, by angle above the horizon`}>
             <thead><tr><th>Angle</th>{[5, 10, 20, 30, 60].map((a) => <th key={a}>{a}°</th>)}</tr></thead>

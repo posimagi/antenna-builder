@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import type { Answer, SweepPoint } from "@app/analysis";
 import { bandOf, mhz } from "@app/parts";
 import { swrText } from "../diagram/Diagram.tsx";
+import type { Pinned } from "../store.ts";
 import { bandTicks, rangeOf, summarize, swrAt, swrTicks, swrTop } from "./scale.ts";
 import { useWhole } from "./useWhole.ts";
 
 const W = 420, TALL = 218, L = 34, R = 12, T = 14, B = 30;
 
-interface Shown { answer: Answer; pinned?: Answer; focus: number; onFocus: (f: number) => void }
+interface Shown { answer: Answer; pinned?: Answer; word?: Pinned["word"]; focus: number; onFocus: (f: number) => void }
 const untunedOf = (a: Answer) => a.points.filter((p) => p.untuned !== undefined).map((p) => ({ ...p, swr: p.untuned! }));
 const closestTo = (points: SweepPoint[], f: number) => points.reduce((b, p) => (Math.abs(p.f - f) < Math.abs(b.f - f) ? p : b), points[0]);
 
@@ -28,16 +29,16 @@ export function Swr({ table, onTable, ...shown }: Shown & { table: boolean; onTa
   );
 }
 
-function SwrTable({ answer, pinned, focus, onFocus }: Shown) {
+function SwrTable({ answer, pinned, word, focus, onFocus }: Shown) {
   const tuned = untunedOf(answer).length > 0, now = closestTo(answer.points, focus);
   return (
-    <div className="room scroll" tabIndex={0} role="group" aria-label="SWR table"><table aria-label="SWR across the band"><thead><tr><th scope="col">MHz</th><th scope="col">SWR</th>{tuned && <th scope="col">Antenna side of tuner</th>}<th scope="col">R (Ω)</th><th scope="col">X (Ω)</th>{pinned && <th scope="col">Pinned SWR</th>}</tr></thead>
+    <div className="room scroll" tabIndex={0} role="group" aria-label="SWR table"><table aria-label="SWR across the band"><thead><tr><th scope="col">MHz</th><th scope="col">SWR</th>{tuned && <th scope="col">Antenna side of tuner</th>}<th scope="col">R (Ω)</th><th scope="col">X (Ω)</th>{pinned && <th scope="col">{word === "dipole" ? "SWR of the dipole" : "Pinned SWR"}</th>}</tr></thead>
       <tbody>{answer.points.map((p) => <tr key={p.f} className={p === now ? "on" : ""} onClick={() => onFocus(p.f)}><td><button className="plain" aria-pressed={p === now}>{mhz(p.f)}</button></td><td>{swrText(p.swr)}</td>{tuned && <td>{swrText(p.untuned ?? NaN)}</td>}<td>{signed(p.z.re)}</td><td>{signed(p.z.im)}</td>{pinned && <td>{swrText(swrAt(pinned.points, p.f))}</td>}</tr>)}</tbody></table></div>
   );
 }
 const signed = (n: number) => n.toFixed(1).replace(/^-(?!0\.0$)/, "−").replace("-", "");
 
-function SwrChart({ answer, pinned, focus, onFocus }: Shown) {
+function SwrChart({ answer, pinned, word, focus, onFocus }: Shown) {
   const svg = useRef<SVGSVGElement>(null), room = useRef<HTMLDivElement>(null), [hover, setHover] = useState<number | null>(null), [H, setH] = useState(TALL);
   // As tall as there is room for, up to its usual shape, so that nobody has to scroll to see the frequencies.
   useEffect(() => {
@@ -78,7 +79,7 @@ function SwrChart({ answer, pinned, focus, onFocus }: Shown) {
           <rect width={136} height={other ? 66 : 50} rx={5} />
           <text x={9} y={17}><tspan className="strong">{swrText(shown.swr)}</tspan><tspan className="small"> SWR at {mhz(shown.f)}</tspan></text>
           <text x={9} y={35} className="small">{shown.z.re.toFixed(1)} {shown.z.im < 0 ? "−" : "+"} j{Math.abs(shown.z.im).toFixed(1)} Ω</text>
-          {other && <text x={9} y={53} className="small">Pinned: {swrText(other)}</text>}
+          {other && <text x={9} y={53} className="small">{word === "dipole" ? "Dipole" : "Pinned"}: {swrText(other)}</text>}
         </g>
       )}
     </svg></div>

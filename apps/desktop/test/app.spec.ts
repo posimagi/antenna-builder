@@ -164,6 +164,9 @@ test("results are compared with a dipole, rated, and listed for all bands", asyn
   const tiles = await page.locator(".tiles").evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, rows: new Set([...e.children].map((x) => (x as HTMLElement).offsetTop)).size }));
   expect(tiles).toEqual({ over: 0, rows: 1 }); // all in one row, so that the chart keeps its height
   await shot(page, "compare-dipole");
+  await page.getByRole("tab", { name: "Pattern" }).click(); await page.locator(".polar").first().hover({ position: { x: 130, y: 60 } }); await expect(page.locator(".readout").first()).toContainText(/, dipole −?\d/);
+  await page.locator(".menubar .top", { hasText: "Config" }).click(); await page.locator('.drop [data-label="Feet and inches"]').click(); await expect(page.locator(".legend")).toContainText("Dipole at 26' 3\"");
+  await page.locator(".menubar .top", { hasText: "Config" }).click(); await page.locator('.drop [data-label="Metric"]').click(); await expect(page.locator(".legend")).toContainText("Dipole at 8.00 m");
   await page.getByRole("tab", { name: "All bands" }).click();
   await expect(page.locator(".all-bands tbody tr")).toHaveCount(3);
   await expect(page.locator(".all-bands")).not.toContainText("Calculating");
@@ -171,6 +174,10 @@ test("results are compared with a dipole, rated, and listed for all bands", asyn
   await page.locator(".all-bands").getByRole("button", { name: "20 m" }).click();
   await expect(page.locator(".band.on")).toContainText("20 m");
   await settled(page);
+  await expect(page.locator("#bands-about")).toHaveText("Frequencies in MHz. Gain, angle, and radiated power are for the middle of each band.");
+  await page.getByRole("tab", { name: "SWR", exact: true }).click(); await page.getByRole("button", { name: "SWR table" }).click(); await page.getByRole("button", { name: "14.000", exact: true }).click(); await settled(page);
+  await expect(page.locator(".legend")).toContainText("The dipole's gain and pattern are for 14.175 MHz."); await page.getByRole("button", { name: "SWR chart" }).click();
+  await page.getByRole("tab", { name: "All bands" }).click(); await expect(page.locator("#bands-about")).toContainText("for the middle of each band, except for 14.000 MHz on 20 m.");
   await page.getByRole("button", { name: /^Unpin/ }).click();
   await expect(page.locator(".legend")).toHaveCount(0);
 });
