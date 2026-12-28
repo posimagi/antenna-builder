@@ -1,6 +1,6 @@
 # Installing Antenna Builder
 
-[Download](#download) a finished version, or [build it from source](#build-it-from-source).
+[Download](#download) a finished version, or [build it from source](#build-from-source).
 
 | System | State |
 |---|---|
