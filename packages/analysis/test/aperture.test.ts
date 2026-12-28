@@ -76,7 +76,7 @@ describe("the sky around a dish or a horn", () => {
 });
 
 describe("a dish in a project", () => {
-  const start = (band: string) => design(DESIGNS.find((d) => d.id === "dish")!, [band]);
+  const start = (band: string) => design(DESIGNS.find((d) => d.id === "dish")!, [band]), look = (q: Project) => compile(q, { ground: groundOf(q), designMHz: designMHz(q) });
   /** An engine that must not be asked for anything. */
   const idle = Object.assign(Object.create(Nec2Engine.prototype) as Engine, { run: () => { throw new Error("an engine was asked"); } });
   const solve = async (p: Project, band = p.bands[0], sim = new Simulator(idle)) => { let last: Update | undefined; await sim.solve({ project: p, band, quality: "fine" }, (u) => { last = u; }, never); return last!; };
@@ -90,7 +90,7 @@ describe("a dish in a project", () => {
     }
   });
   it("says what keeps it from working", () => {
-    const p = start("3cm"), look = (q: Project) => compile(q, { ground: groundOf(q), designMHz: designMHz(q) }), codes = (q: Project, band = "3cm") => [...look(q).issues, ...hornIssues(look(q), band)].filter((i) => i.level !== "info").map((i) => i.code);
+    const p = start("3cm"), codes = (q: Project, band = "3cm") => [...look(q).issues, ...hornIssues(look(q), band)].filter((i) => i.level !== "info").map((i) => i.code);
     expect(codes(p)).toEqual([]);
     const thin = updateBlock(p, "horn", { diameter: "14 mm" }), [cut] = hornIssues(look(thin), "3cm"); expect(cut.code).toBe("horn-cutoff"); expect(codes(cut.fixes[0].apply(thin))).toEqual([]);
     expect(codes(p, "70cm")).toEqual(["horn-cutoff", "small-dish"]); // both only work on the band they were made for
@@ -113,10 +113,22 @@ describe("a dish in a project", () => {
     }
   });
   it("can be copied, and a horn never ends up beside the focus", () => {
-    const p = start("3cm"), look = (q: Project) => compile(q, { ground: groundOf(q), designMHz: designMHz(q) }), horn = duplicatePart(p, "horn"); expect(horn.project.blocks.find((b) => b.id === horn.id)!.mount).toBeUndefined();
+    const p = start("3cm"), horn = duplicatePart(p, "horn"); expect(horn.project.blocks.find((b) => b.id === horn.id)!.mount).toBeUndefined();
     const dish = duplicatePart(p, "dish"), both = duplicatePart(dish.project, "horn"), c = look(both.project); expect(both.project.blocks.find((b) => b.id === both.id)!.mount).toEqual({ on: dish.id, at: "focus" });
     expect(dist(c.places[both.id], c.rails[dish.id].points[1])).toBe(0); expect(c.aperture!.horn).toBe("horn"); expect(c.ok).toBe(true); expect(c.issues.map((i) => i.message)).toEqual(["Feedhorn 2 isn't connected, so it does nothing."]);
     const off = look(updateBlock(p, "horn", { mount: { on: "dish", at: "5 cm" } })); expect(off.places.horn).toEqual(look(p).places.horn);
+  });
+  it("takes a loose horn, whichever of the two comes first", () => {
+    const o = { ground: { kind: "free" } as const, designMHz: 10250 }, bare = { ...start("3cm"), blocks: [] };
+    const horn = addPart(bare, "horn"), both = addPart(horn.project, "dish"); expect(both.project.blocks.find((b) => b.id === horn.id)!.mount).toEqual({ on: both.id, at: "focus" });
+    const apart = updateBlock(both.project, horn.id, { mount: undefined }), said = compile(apart, o).issues.find((i) => i.block === horn.id && i.code === "unmounted")!;
+    expect(said.fixes.map((f) => f.label)).toEqual(["Mount it on Dish"]); expect(said.fixes[0].apply(apart)).toEqual(both.project);
+  });
+  it("connects a new horn to the coax that is left over", () => {
+    const p = start("3cm"), { fixes } = look(removePart(p, "horn")).issues.find((i) => i.code === "no-feedhorn")!, c = look(fixes[0].apply(removePart(p, "horn"))); expect(c.issues).toEqual([]); expect(c.aperture!.dish).toBe("dish");
+  });
+  it("over soil, has its best angle a little above the horizon", () => {
+    const c = look(start("3cm")), { peak } = skyOf(c.aperture!, { kind: "real", er: 13, sigma: 0.005 }, 10250); expect(peak!.elevation).toBeGreaterThan(0.05); expect(peak!.elevation).toBeLessThan(0.5);
   });
   it("has no input to show, and none of the checks for wires", async () => {
     const p = start("3cm"), sim = new Simulator(idle); expect(() => sim.deck(p, "3cm")).toThrow(/no input/);

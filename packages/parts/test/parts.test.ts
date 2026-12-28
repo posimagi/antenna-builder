@@ -161,6 +161,12 @@ describe("adding", () => {
     expect(issues.filter((i) => i.level === "error").map((i) => i.message)).toEqual(["There is no radio yet, so there is nothing to feed the antenna."]);
     expect(long("Reflector") / long("Driven element")).toBeCloseTo(1.05, 2); expect(long("Director") / long("Driven element")).toBeCloseTo(0.94, 2);
   });
+  it("buries radials no deeper than they are long", () => {
+    for (const band of ["40m", "2m", "70cm", "13cm", "1.2cm"]) for (const units of ["metric", "feet"] as const) {
+      const { project: p, id } = addPart({ ...emptyProject(), bands: [band] }, "radials", { units }), { values } = compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
+      expect(values[`${id}.depth`] ?? 0.05, `${band} ${units}`).toBeLessThan(values[`${id}.length`] / 5); expect(values[`${id}.depth`] ?? 0.05).toBeLessThan(0.052);
+    }
+  });
   it("connects radials that were there before the vertical, and nothing that is somewhere else", () => {
     const { p, issues } = add(["feedline", "radio", "radials", "vertical"]);
     expect(issues.filter((i) => i.level === "error").map((i) => i.message)).toEqual([]);

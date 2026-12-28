@@ -92,7 +92,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
         {s.pinned ? <button className="link" onClick={() => useApp.setState({ pinned: null })}>Unpin {s.pinned.label}</button>
           : <><button className="link" title="Keep these results on the charts while you change things" onClick={() => useApp.setState({ pinned: { label: "this version", word: "was", answers: s.answers } })}>Pin to compare</button>
             <button className="link" title="Show a dipole as high as the top of this antenna, fed without loss" disabled={!s.fresh} onClick={() => void compareWithDipole()}>Compare with a dipole</button></>}
-        <button className="link" title="How finely conductors are divided for the calculation" onClick={() => openDialog("detail")}>{s.project.detail ? "Calculation detail (changed)" : "Calculation detail"}</button>
+        {!s.compiled.aperture && <button className="link" title="How finely conductors are divided for the calculation" onClick={() => openDialog("detail")}>{s.project.detail ? "Calculation detail (changed)" : "Calculation detail"}</button>}
       </div>
       <p className="sr" role="status">{s.fresh && !s.busy ? `Results at ${mhz(focus.f)} megahertz: SWR ${swrText(focus.swr)}, gain ${db(f.gain, " dBi")}.` : ""}</p>
       <div className="tiles">

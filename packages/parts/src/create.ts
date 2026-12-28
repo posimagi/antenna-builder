@@ -224,7 +224,7 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const high = base ? (c.places[base.id]?.[2] ?? 0) > Math.min(0.05, lam / 20) : false;
       const it: NewBlock = {
         type: "radials", count: high ? "4" : "16", length: L(0.24), placement: first ? propText(first, "placement") : high ? "raised" : "buried", ...(first?.droop ? { droop: first.droop } : {}), diameter: thick("#14"),
-        ...(feet && !high && !(first && propText(first, "placement") !== "buried") ? { depth: IN_INCHES["50 mm"] } : {}),
+        ...(!high && !(first && propText(first, "placement") !== "buried") && (feet || lam < 2) ? { depth: lam < 2 ? L(1 / 40) : IN_INCHES["50 mm"] } : {}), // no deeper than one is long
       };
       return wired(addClear(p, (base ? [{ on: base.id, at: "base" }] : [{ on: "ground" }, ...onGround(p, c, lam, o)]).map((mount) => ({ ...it, mount }))));
     }
@@ -237,7 +237,8 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
     }
     case "dish": {
       const mount = target ?? onSupport(p)[0];
-      return put({ type: "dish", ...dishFor(lam, o.units), ...(mount ? { mount } : {}) });
+      const r = put({ type: "dish", ...dishFor(lam, o.units), ...(mount ? { mount } : {}) }), loose = p.blocks.find((b) => b.type === "horn" && !b.mount?.on);
+      return loose ? { ...r, project: updateBlock(r.project, loose.id, { mount: { on: r.id, at: "focus" } }) } : r;
     }
     case "horn": {
       const on = targetBlock ?? bareDish(p);

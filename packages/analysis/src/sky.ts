@@ -90,7 +90,7 @@ export function skyOf(a: Aperture, ground: Ground, f: number, rough = false): { 
     const flat = Math.hypot(a.axis[0], a.axis[1]) > 1e-6, bearing = flat ? toBearing(a.axis) : 0, el = Math.asin(Math.max(-1, Math.min(1, a.axis[2]))), least = free ? -Math.PI / 2 : 0;
     const from = Math.max(least, el - 2 * beam.width), to = Math.max(from + beam.width / 2, Math.min(Math.PI / 2, el + 2 * beam.width)), N = 800;
     let best = -1, angle = 0;
-    for (let i = 0; i <= N; i++) { const e = Math.min(Math.PI / 2, from + ((to - from) * i) / N), { t, R, shake } = row(Math.PI / 2 - e), g = at(t, -bearing, R, shake); if (g > best * (1 + 1e-6)) { best = g; angle = e; } }
+    for (let i = 0; i <= N; i++) { const e = Math.min(Math.PI / 2, from + ((to - from) * i) / N), { t, R, shake } = row(Math.PI / 2 - e), g = at(t, -bearing, R, shake); if (g > best * (1 + 1e-6)) { best = g; angle = Math.PI / 2 - t; } }
     if (free && best <= at(Math.PI / 2 - el, -bearing, [0, 0, 0, 0], [0, 0]) * (1 + 1e-6)) angle = el;
     let more = 0;
     for (const g of power) if (g > more) more = g;

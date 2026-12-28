@@ -99,10 +99,10 @@ export function format(value: number, kind: Kind, system: UnitSystem = "metric")
   const a = Math.abs(value);
   switch (kind) {
     case "length":
-      if (system === "feet") return a < 0.0127 && a > 0 ? `${trim(value / INCH, Math.max(3, digitsOf(a / INCH, 2)))}"` : feetInches(value);
+      if (system === "feet") return a < 0.0127 && a > 0 ? `${trim(value / INCH, Math.max(3, digitsOf(a / INCH, 2)))}"` : feetInches(value, a < 0.1 ? 2 : 1);
       if (a === 0) return "0 m";
       if (a < 0.02) return `${trim(value * 1000, a < 1e-3 ? Math.max(3, digitsOf(a * 1000, 2)) : 2)} mm`;
-      if (a < 0.5) return `${trim(value * 100, 1)} cm`;
+      if (a < 0.5) return `${trim(value * 100, a < 0.1 ? 2 : 1)} cm`; // three digits, or a horn or a dipole for 3 cm would be off by some percent
       return `${value.toFixed(2)} m`;
     case "angle": return `${trim((value * 180) / Math.PI, 1)}°`;
     case "resistance": return a >= 1000 ? `${trim(value / 1000, 2)} kΩ` : `${trim(value, 1)} Ω`;

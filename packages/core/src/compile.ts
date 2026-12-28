@@ -9,7 +9,7 @@ import { addCounterpoiseFix, addRadialsFix, bondFix, connectFix, type Fix, inclu
 import { evaluate, FormulaError, type Quantity } from "./formula.ts";
 import { gaps } from "./gaps.ts";
 import { INSULATION } from "./materials.ts";
-import { addBlock, removeBlock, removeLine, turnAround, updateBlock } from "./edits.ts";
+import { addBlock, connect, removeBlock, removeLine, turnAround, updateBlock } from "./edits.ts";
 import type { Block, Mount, Project } from "./project.ts";
 import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isDriven, isFolded, isLoop, isMatched, isPost, isUpright, plugOf, propSpec, onMetalBoom, propText, setByOf, shareOf, SPECS, type Terminal, terminalsOf, usualPlace, wireInputs, usualFocal } from "./specs.ts";
 import { DIMS, FEET, format, type Kind, LIGHT, toInput, type UnitSystem } from "./units.ts";
@@ -358,9 +358,11 @@ class Compiler {
     }) as unknown as Vec3;
   }
 
-  /** A button for each support that carries nothing yet, for something that has none. Without any support, a button for a mast. */
+  /** A button for each support that carries nothing yet, for something that has none. Without any support, a button for a mast. A horn goes to a dish first. */
   private homes(b: Block, prop: string): Fix[] {
     if (!["element", "boom", "wire", "dish", "horn"].includes(b.type) || (prop !== "mount" && prop !== "from")) return [];
+    const bare = b.type === "horn" ? this.p.blocks.find((s) => s.type === "dish" && !this.p.blocks.some((x) => x.mount?.on === s.id)) : undefined;
+    if (bare) return [setPropsFix(`Mount it on ${this.name(bare.id)}`, b.id, { [prop]: { on: bare.id, at: "focus" } })];
     if (!this.p.blocks.some((s) => s !== b && SPECS[s.type].family === "support")) return [{ label: "Add a mast", apply: (p) => onNewMast(p, b.id, prop, this.o) }];
     const used = new Set(this.p.blocks.flatMap((x) => [x.mount, x.from, x.to, ...(x.via ?? [])].flatMap((m) => m?.on ?? [])));
     return this.p.blocks.filter((s) => s !== b && SPECS[s.type].family === "support" && SPECS[b.type].mountsOn.includes(s.type) && s.mount?.on && !used.has(s.id) && !(b.type === "wire" && s.mount.on === b.to?.on)).slice(0, 2)
@@ -519,7 +521,10 @@ class Compiler {
     for (const d of this.p.blocks) if (d.type === "dish" && this.rails[d.id] && !horns.some((h) => h.mount?.on === d.id)) {
       const loose = this.p.blocks.find((h) => h.type === "horn" && !h.mount?.on);
       this.issue("warn", "no-feedhorn", `${this.name(d.id)} has no feedhorn, so it does nothing.`, { block: d.id, fixes: [loose ? setPropsFix(`Put ${this.name(loose.id)} at its focus`, loose.id, { mount: { on: d.id, at: "focus" } })
-        : { label: "Add a feedhorn", apply: (p) => addBlock(p, { type: "horn", mount: { on: d.id, at: "focus" } }).project }] });
+        : { label: "Add a feedhorn", apply: (p) => {
+          const { project, id } = addBlock(p, { type: "horn", mount: { on: d.id, at: "focus" } }), line = p.blocks.find((x) => x.type === "feedline" && ["pin", "shield"].every((t) => !this.hasLine(`${x.id}.antenna.${t}`)));
+          return line ? connect(project, `${line.id}.antenna`, `${id}.feedpoint`) : project; // the coax that the one before left behind
+        } }] });
     }
     if (!b) return undefined;
     if (fed[1]) this.issue("error", "two-antennas", `The radio is connected to ${this.name(b.id)} and to ${this.name(fed[1].id)}. Only one feedhorn can be calculated at a time.`, { block: fed[1].id });
