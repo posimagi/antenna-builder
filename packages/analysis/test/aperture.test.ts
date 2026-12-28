@@ -49,6 +49,19 @@ describe("a dish and its feed", () => {
   });
 });
 
+describe("large dishes", () => {
+  it("are computed at every size, and quickly enough", () => {
+    const wave = 0.03, can: HornShape = { kind: "round", diameter: 0.75 * wave, flare: 0 }; // some sizes failed because of rounding
+    for (const n of [23, 41, 95, 163, 186, 300, 330, 358, 375, 392, 605]) { const b = dishBeam({ diameter: n * wave, focal: 0.4, offset: false, error: 0 } as DishShape, can, wave); expect(b.efficiency, `${n} wavelengths`).toBeGreaterThan(0.58); expect(b.efficiency).toBeLessThan(0.66); expect(b.width * n).toBeCloseTo(1.19, 1); }
+  });
+  it("say so when they are too large", () => {
+    const p = design(DESIGNS.find((d) => d.id === "dish")!, ["3cm"]), said = (q: Project) => hornIssues(compile(q, { ground: groundOf(q), designMHz: designMHz(q) }), "3cm").filter((i) => i.level === "error").map((i) => i.message);
+    expect(said(p)).toEqual([]); expect(said(updateBlock(p, "dish", { diameter: "29 m" }))).toEqual([]);
+    expect(said(updateBlock(p, "dish", { diameter: "300 m" }))).toEqual(["Dish is 10,007 wavelengths wide on 3 cm. The app can only handle up to 1,000."]);
+    expect(said(updateBlock(p, "horn", { diameter: "4 m", flare: "20 m" }))).toEqual(["Feedhorn is 133 wavelengths wide on 3 cm. The app can only handle up to 100.", "Feedhorn is 667 wavelengths long on 3 cm. The app can only handle up to 500."]);
+  });
+});
+
 describe("the sky around a dish or a horn", () => {
   const feeds: [string, Partial<Aperture>][] = [["dish", {}], ["offset dish", { reflector: dish({ offset: true, focal: 0.65 }) }], ["open pipe", { reflector: undefined }], ["horn", { reflector: undefined, feed: { kind: "rect", width: 3, height: 2.2, flare: 4 } }]];
   it("gets all of the power, in any direction and polarization", () => {

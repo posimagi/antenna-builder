@@ -70,7 +70,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
     const failure = late || errors ? null : s.failure;
     const why = lost ? `Nothing can be calculated, because no engine is connected. ${s.engine?.problem ?? ""}`
       : s.project.blocks.length === 0 ? "Add an antenna and a radio to see results." : errors ? "Fix the problems below the block diagram to see results."
-        : s.compiled.issues.some((i) => i.code === "empty") ? "Add an antenna to see results." : s.engine === undefined ? "Connecting to the engine…" : failure ? failure.message : !late && s.unfit[s.band]?.word === "too small" ? s.unfit[s.band].why : !late && s.engineIssues.some((i) => i.level === "error" && i.code.startsWith("engine-")) ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is below the block diagram.` : "Calculating…";
+        : s.compiled.issues.some((i) => i.code === "empty") ? "Add an antenna to see results." : s.engine === undefined ? "Connecting to the engine…" : failure ? failure.message : !late && s.compiled.aperture && s.unfit[s.band] ? s.unfit[s.band].why : !late && s.engineIssues.some((i) => i.level === "error" && i.code.startsWith("engine-")) ? s.unfit[s.band]?.why ?? `${s.engine?.name ?? "The engine"} can't calculate this antenna. The reason is below the block diagram.` : "Calculating…";
     return (
       <section className="results" role={role} aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
         <div className="empty"><p>{why}</p>

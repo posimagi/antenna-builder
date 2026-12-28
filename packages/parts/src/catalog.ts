@@ -58,6 +58,8 @@ export function hornIssues(c: Compiled, band: string, units?: UnitSystem): Issue
     fixes: [setPropFix("Make it wider", a.horn, feed.kind === "round" ? "diameter" : "width", { value: wave * (feed.kind === "round" ? 0.76 : 0.75), kind: "length" }, units)] });
   else if (feed.kind !== "known" && !feed.flare && size > (feed.kind === "round" ? 1.22 : 1.5) * wave) out.push({ level: "warn", code: "horn-modes", message: `${c.names[a.horn]} is wide enough for other waveguide modes on ${label}. Results are less exact.`, block: a.horn, prop: feed.kind === "round" ? "diameter" : "width", fixes: [] });
   if (reflector && reflector.diameter < 5 * wave) out.push({ level: reflector.diameter < 2 * wave ? "error" : "warn", code: "small-dish", message: `${c.names[a.dish!]} is only ${+(reflector.diameter / wave).toPrecision(2)} wavelengths wide on ${label}. ${reflector.diameter < 2 * wave ? "It needs at least 2." : "Results are less exact below 5."}`, block: a.dish, prop: "diameter", fixes: [] });
+  for (const [id, prop, size, most, is] of [[a.dish, "diameter", reflector?.diameter ?? 0, 1000, "wide"], [a.horn, feed.kind === "rect" ? "width" : "diameter", feed.kind === "round" ? feed.diameter : feed.kind === "rect" ? Math.max(feed.width, feed.height) : 0, 100, "wide"], [a.horn, "flare", feed.kind === "known" ? 0 : feed.flare, 500, "long"]] as const)
+    if (id && size > most * wave) out.push({ level: "error", code: "big-aperture", message: `${c.names[id]} is ${Math.round(size / wave).toLocaleString("en-US")} wavelengths ${is} on ${label}. The app can only handle up to ${most.toLocaleString("en-US")}.`, block: id, prop, fixes: [] });
   return out;
 }
 

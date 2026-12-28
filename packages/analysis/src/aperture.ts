@@ -131,7 +131,8 @@ function lightOn(dish: DishShape, feed: HornShape, wave: number, M: number) {
   // The pattern of the feed, by angle from its own axis, with a gain of 1 on average.
   const own = Array.from({ length: M + 1 }, (_, i) => field((i * Math.PI) / M)), u = 1 / Math.sqrt(whole((i) => (abs2(own[i].e) + abs2(own[i].h)) / 2, M));
   const feedAt = (a: number): [Cx, Cx] => {
-    const t = (a / Math.PI) * M, i = Math.min(M - 1, Math.floor(t)), s = t - i, mix = (p: Cx, q: Cx) => cx((p.re + (q.re - p.re) * s) * u, (p.im + (q.im - p.im) * s) * u);
+    const t = Math.min(M, Math.max(0, (a / Math.PI) * M)), i = Math.min(M - 1, Math.floor(t)), s = t - i, // rounding can put an angle just past either end
+      mix = (p: Cx, q: Cx) => cx((p.re + (q.re - p.re) * s) * u, (p.im + (q.im - p.im) * s) * u);
     return [mix(own[i].e, own[i + 1].e), mix(own[i].h, own[i + 1].h)];
   };
   // Rings of the dish. The same share of the power per solid angle arrives on a smaller or a larger area, and has gone further at the edge.
@@ -174,6 +175,7 @@ export function dishBeam(dish: DishShape, feed: HornShape, wave: number): Beam &
   const steps = Math.max(720, Math.ceil((Math.PI * 12 * dish.diameter) / (1.2 * wave) / 180) * 180), step = Math.PI / steps;
   const e = new Float64Array(steps + 1), h = new Float64Array(steps + 1), loose = new Float64Array(steps + 1);
   for (let i = 0; i * step < Math.PI / 2; i++) {
+    if (i > 1500 && i % 8) { e[i] = e[i - 1]; h[i] = h[i - 1]; continue; } // past more than a hundred side lobes, one step in eight gives the same average
     const a = i * step, s = k * Math.sin(a), lean = (1 + Math.cos(a)) / 2; let sr = 0, si = 0, dr = 0, di = 0;
     for (const q of placed) { const [j0, j2] = bessel(s * q.r); sr += q.sr * j0; si += q.si * j0; dr += q.dr * j2; di += q.di * j2; }
     e[i] = Math.sqrt(big * ((sr - dr) ** 2 + (si - di) ** 2)) * lean; h[i] = Math.sqrt(big * ((sr + dr) ** 2 + (si + di) ** 2)) * lean;
