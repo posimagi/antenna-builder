@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import type { Answer } from "@app/analysis";
 import { type Project, SOIL_LIMITS, UNTITLED } from "@app/core";
 import { bandMenu, bandOf, groundOf, mhz, SOILS } from "@app/parts";
@@ -15,10 +15,10 @@ import { MenuBar } from "./MenuBar.tsx";
 const soilNumbers = (p: Project) => { const g = groundOf(p); return g.kind === "real" ? { er: g.er, sigma: g.sigma } : { er: 13, sigma: 0.005 }; };
 
 export function NumberInput({ label, value, min, max, put }: { label: string; value: number; min: number; max: number; put: (n: number) => void }) {
-  const [draft, setDraft] = useState<string | null>(null), n = Number((draft ?? "").replace(",", ".")), fits = draft === null || (draft.trim() !== "" && n >= min && n <= max);
+  const [draft, setDraft] = useState<string | null>(null), range = useId(), n = Number((draft ?? "").replace(",", ".")), fits = draft === null || (draft.trim() !== "" && n >= min && n <= max);
   const done = () => { if (draft !== null && fits && n !== value) put(n); if (fits) setDraft(null); };
-  return <label>{label} <input className="soil" inputMode="decimal" value={draft ?? String(value)} aria-invalid={!fits} title={`From ${min} to ${max}`} onChange={(e) => setDraft(e.target.value)} onBlur={done}
-    onKeyDown={(e) => { if (e.key === "Enter") done(); if (e.key === "Escape") { setDraft(null); e.stopPropagation(); } }} /></label>;
+  return <label>{label} <input className="soil" inputMode="decimal" value={draft ?? String(value)} aria-invalid={!fits} aria-describedby={fits ? undefined : range} title={`From ${min} to ${max}`} onChange={(e) => setDraft(e.target.value)} onBlur={done}
+    onKeyDown={(e) => { if (e.key === "Enter") done(); if (e.key === "Escape") { setDraft(null); e.stopPropagation(); } }} />{!fits && <small id={range} role="alert" className="wrong"> From {min} to {max}</small>}</label>;
 }
 
 

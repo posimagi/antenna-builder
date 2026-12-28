@@ -257,8 +257,8 @@ test("custom soil takes numbers and refuses nonsense", async ({ page }) => {
   const sigma = page.getByLabel("Conductivity (S/m)");
   await expect(sigma).toHaveValue("0.005"); // starts from what it was
   await sigma.fill("-2"); await sigma.press("Enter");
-  await expect(sigma).toHaveAttribute("aria-invalid", "true");
-  await sigma.fill("5"); await sigma.press("Enter");
+  await expect(sigma).toHaveAttribute("aria-invalid", "true"); await expect(page.locator("header").getByRole("alert")).toHaveText("From 0.00001 to 10"); await shot(page, "custom-soil-wrong");
+  await sigma.fill("5"); await expect(page.locator("header").getByRole("alert")).toHaveCount(0); await sigma.press("Enter");
   await page.getByLabel("Dielectric constant").fill("81"); await page.getByLabel("Dielectric constant").press("Enter");
   await settled(page);
   expect(await number(page, "Radiated")).toBeGreaterThan(average + 20); // as good as salt water
