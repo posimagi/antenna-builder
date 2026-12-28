@@ -360,7 +360,8 @@ export function duplicatePart(p: Project, id: string, units?: UnitSystem): { pro
     try { turn = evaluate(String(rest.mount.turn ?? "0"), "angle"); } catch { /* a formula: start from zero */ }
     // The second conductors of two folded dipoles would meet under the mast, so the copy hangs lower.
     const step = Math.max(0.5, 5 * (c.values[`${id}.foldSpacing`] ?? 0)), lower = rest.folded === true ? [1, 2, 3, 4, 5].map((k) => ({ at: size(Math.max(0.1, (c.along[id] ?? 0) - k * step), units) })) : [{}];
-    return addClear(p, lower.map((way) => ({ ...copy, mount: { ...rest.mount!, ...way, turn: toInput(turn + (there * Math.PI) / 6, "angle") } })));
+    const turns = [0, 1, 2, 3, 4, 5].map((k) => toInput((turn + ((there + k) * Math.PI) / 6) % (2 * Math.PI), "angle"));
+    return addClear(p, lower.flatMap((way) => turns.map((t) => ({ ...copy, mount: { ...rest.mount!, ...way, turn: t } }))));
   }
   let at: number;
   if (on.type === "boom") at = freeSpot(p, on, length, c.along);

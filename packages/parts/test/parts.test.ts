@@ -285,6 +285,13 @@ describe("adding", () => {
     for (const band of ["160m", "20m", "2m", "70cm"]) for (const [id, part] of [["efhw", "wire"], ["efhw", "counterpoise"], ["remote-tuner", "wire"], ["inverted-l", "top"], ["folded", "driven"], ["delta", "loop"]]) {
       let p = made(id, band); for (let n = 1; n < 4; n++) { p = duplicatePart(p, part).project; expect(poor(p), `${n} copies of ${part}, ${id}, ${band}`).toEqual([]); }
     }
+    // A copied dipole turns past a wire that runs where it would go.
+    for (const band of ["80m", "20m", "2m"]) {
+      const p = made("dipole", band), first = duplicatePart(p, "driven"), turned = compile(first.project, { ground: groundOf(p), designMHz: designMHz(p) }).rails[first.id].points, [x, y, z] = turned.at(-1)!, m = (v: number) => `${v.toFixed(4)} m`;
+      const blocked: Project = { ...p, blocks: [...p.blocks, { id: "post", type: "anchor", mount: { on: "ground", offset: [m(x * 0.6 - y * 0.2), m(y * 0.6 + x * 0.2), "0 m"] }, height: m(z) }, { id: "other", type: "anchor", mount: { on: "ground", offset: [m(x * 0.6 + y * 0.2), m(y * 0.6 - x * 0.2), "0 m"] }, height: m(z) },
+        { id: "across", type: "wire", from: { on: "post", at: "top" }, to: { on: "other", at: "top" }, setBy: "supports", diameter: "#14", material: "copper" }] as Project["blocks"] };
+      expect(poor(blocked), band).toEqual([]); expect(poor(duplicatePart(blocked, "driven").project), band).toEqual([]);
+    }
     // A second band on the same tower, and rods that keep their distance on the highest bands.
     for (const band of ["160m", "20m", "2m", "23cm", "3cm"]) for (const id of ["shunt-tower", "dipole", "inverted-v", "vertical", "hairpin-yagi"]) expect(poor(addPart(made(id, band), "gamma").project), `${id}, ${band}`).toEqual([]);
     for (const band of ["2200m", "630m", "80m", "2m"]) for (const id of ["efhw", "remote-tuner"]) { let p = made(id, band); for (let n = 0; n < 3; n++) { p = addPart(p, "counterpoise").project; expect(poor(p), `${id}, ${band}, ${n + 1} more`).toEqual([]); } }
