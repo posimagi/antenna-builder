@@ -57,7 +57,7 @@ const nameOf = (p: Project, ref: string) => {
 
 function fail(message: string): never { throw new ProjectFileError(message); }
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const asText = (v: unknown, where: string): string => (typeof v === "string" || typeof v === "number" ? String(v) : fail(`“${where}” should be a value such as 10.2 m.`));
+const asText = (v: unknown, where: string): string => (typeof v === "string" || typeof v === "number" ? String(v) : fail(`“${where}” should be a single value.`));
 const value = (v: unknown) => (typeof v === "number" ? String(v) : typeof v === "string" ? v.replace(/^(\d+)\s*AWG$/i, "#$1") : v);
 
 /** `boom at 3.3 m`, or `mast at top, bonded`, with room for more as `{on: mast, up: 1 m}`. */
@@ -82,7 +82,7 @@ type Say = (note: string) => void;
 function readPart(id: string, v: unknown, say: Say): Block {
   const where = `parts.${id}`, given = isRecord(v) ? v : fail(`“${where}” should list the settings of a part, starting with its type.`);
   const o = Object.fromEntries(Object.entries(given).map(([k, x]) => [["type", "name", "from", "to", "via", "fed", ...PLACING].find((w) => w === k.trim().toLowerCase()) ?? k, x]));
-  const wanted = String(o.type ?? "").replace(/^\s*tie point\s*$/i, "anchor point"), known = FILE_TYPES.find(([name]) => plainWord(name) === plainWord(wanted)) ?? fail(`“${where}” has ${wanted ? `the type “${wanted}”, which isn't known here` : "no type"}. Types are ${FILE_TYPES.map(([n]) => n).join(", ")}.`);
+  const wanted = (typeof o.type === "string" || typeof o.type === "number" ? String(o.type) : "").replace(/^\s*tie point\s*$/i, "anchor point"), known = FILE_TYPES.find(([name]) => plainWord(name) === plainWord(wanted)) ?? fail(`“${where}” has ${wanted ? `the type “${wanted}”, which isn't known here` : "no type"}. Types are ${FILE_TYPES.map(([n]) => n).join(", ")}.`);
   const [, type, kind] = known, b: Record<string, unknown> = { id, type, ...(kind !== undefined && kind !== kindDefault(type) ? { kind } : {}) };
   if (type !== "wire" && o.on !== undefined) b.mount = readMount({ ...Object.fromEntries(PLACING.filter((k) => k in o).map((k) => [k, o[k]])), ...(isRecord(o.on) ? o.on : {}) }, where);
   for (const [key, x] of Object.entries(o)) {
@@ -90,12 +90,13 @@ function readPart(id: string, v: unknown, say: Say): Block {
     if (x === null && /^\d/.test(key)) fail(`“${where}” has “${key}” without a name. Between braces, a comma separates settings, so decimals need a point there.`);
     if (x === null) fail(`“${where}.${key}” is empty. Give it a value, or leave the line out. A # starts a comment here, so wire gauges are written like 14 AWG.`);
     if (key === "type" || (type !== "wire" && PLACING.includes(key))) continue;
-    if (type === "wire" && (k === "from" || k === "to")) b[k] = readMount(x, `${where}.${k}`);
+    if (key === "name") b.name = typeof x === "boolean" ? String(x) : asText(x, `${where}.name`);
+    else if (type === "wire" && (k === "from" || k === "to")) b[k] = readMount(x, `${where}.${k}`);
     else if (type === "wire" && k === "via") b.via = (Array.isArray(x) ? x : [x]).map((m, i) => readMount(m, `${where}.via ${i + 1}`));
     else if (k === "fed" && propSpec(b as Block, "fed")) { const fed = yes(x); Object.assign(b, typeof fed === "boolean" ? { fed } : { fed: true, feed: placeFrom(asText(x, `${where}.fed`)) }); }
     else if (k !== "id") {
       const s = propSpec(b as Block, k), typed = value(x), set = typeof typed === "string" ? typed : "";
-      if (!s && k !== "name" && !REMARKS.includes(k)) say(`This file sets “${key.trim()}” of ${id}, which isn't known here. It has no effect.`);
+      if (!s && !REMARKS.includes(k)) say(`This file sets “${key.trim()}” of ${id}, which isn't known here. It has no effect.`);
       b[k] = s?.kind === "flag" ? (typeof yes(x) === "boolean" ? yes(x) : x) : s?.kind === "place" && set ? placeFrom(set) : (s?.choices && set && meantBy(set, s.choices)) || typed;
     }
   }
@@ -127,6 +128,16 @@ function readLines(p: Project, v: unknown, say: Say): [string, string][] {
   return out;
 }
 
+/** What the schema finds, in words. Its own sentences end with a period, and those of the library don't. */
+function inWords({ code, message }: { code: string; message: string }, where: string): string {
+  if (message.endsWith(".")) return `This file has a problem at “${where}”: ${message}`;
+  if (where === "bands") return "“bands” should name at least one band, such as 20m.";
+  if (where === "detail.segments") return "“detail.segments” should be a whole number from 10 to 200.";
+  if (where.startsWith("detail.")) return `“${where}” should be true or false.`;
+  if (where.startsWith("layout.")) return `“${where.split(".", 2).join(".")}” should be two numbers.`;
+  return code === "too_big" ? `“${where}” is too long.` : `This file has a problem at “${where}”.`;
+}
+
 /** What a file has at the top. */
 const TOP = ["format", "name", "bands", "ground", "parts", "connections", "detail", "layout"];
 
@@ -135,12 +146,14 @@ export function parseProject(text: string, say: Say = () => {}): Project {
   const doc = parseDocument(text, { prettyErrors: true });
   const [wrong] = doc.errors, line = wrong?.linePos?.[0].line;
   if (wrong?.code === "TAB_AS_INDENT") fail(`Line ${line} is indented with a tab. Use spaces.`); // nobody can see that by looking at it
+  if (wrong?.code === "DUPLICATE_KEY") fail(`Line ${line} repeats “${/^[^:\n]*/.exec(text.slice(wrong.pos[0]))![0].trim()}”.`);
   if (wrong) fail(`This isn't an antenna file, or it is damaged.${line ? ` Line ${line} can't be read.` : ""}`);
   const all: unknown = doc.toJS(), v = isRecord(all) ? Object.fromEntries(Object.entries(all).map(([k, x]) => [TOP.find((t) => t === k.trim().toLowerCase()) ?? k, x])) : all;
   if (!isRecord(v) || (!("parts" in v) && !("blocks" in v))) return fail("This isn't an antenna file: it has no list of parts.");
   if ("blocks" in v) return fail("This file was made by an early version of the app, before the file format was settled. It can't be opened anymore.");
   if (Number(v.format) > FILE_FORMAT) return fail("This file was made by a newer version of the app.");
   if (v.parts !== null && !isRecord(v.parts)) return fail("“parts” should list parts by name.");
+  if (v.bands && (isRecord(v.bands) || v.bands === true)) return fail(inWords({ code: "", message: "" }, "bands"));
   for (const k of Object.keys(v)) if (!TOP.includes(k)) say(`This file has an entry called “${k}”, which isn't known here. It has no effect.`);
   // Also `20 m, 40 m` and `40`
   const names = (x: unknown) => (Array.isArray(x) ? x.map((y) => String(y).trim()) : typeof x === "string" ? x.replace(/(\d)\s+(?=(?:[cm]?m|met(?:er|re)s?)\b)/gi, "$1").split(/[,\s]+/).filter(Boolean) : typeof x === "number" ? [String(x)] : undefined);
@@ -150,8 +163,8 @@ export function parseProject(text: string, say: Say = () => {}): Project {
   };
   const r = ProjectSchema.safeParse(draft);
   if (!r.success) {
-    const { path, message } = r.error.issues[0], [a, b, ...rest] = path, id = a === "blocks" && typeof b === "number" ? draft.blocks[b]?.id : undefined;
-    return fail(`This file has a problem at “${(id ? ["parts", id, ...rest] : path).join(".") || "the top level"}”: ${message}`);
+    const { code, message, path } = r.error.issues[0], [a, b, ...rest] = path, id = a === "blocks" && typeof b === "number" ? draft.blocks[b]?.id : undefined;
+    return fail(inWords({ code, message }, (id ? ["parts", id, ...rest] : a === "canvas" ? ["layout", ...path.slice(1)] : path).join(".") || "the top level"));
   }
   const on = <M extends Mount | undefined>(m: M): M => (m ? { ...m, on: idIn(r.data.blocks, m.on) } : m);
   const p = { ...r.data, blocks: r.data.blocks.map((b): Block => ({ ...b, ...(b.mount ? { mount: on(b.mount) } : {}), ...(b.from ? { from: on(b.from) } : {}), ...(b.via ? { via: b.via.map(on) } : {}), ...(b.to ? { to: on(b.to) } : {}) })) };

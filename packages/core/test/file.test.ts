@@ -54,6 +54,7 @@ describe("antenna files", () => {
     expect(p.blocks[1]).toMatchObject({ from: { on: "a", at: "top", bonded: true }, via: [{ on: "a", at: "5 m", offset: ["2 m", "0 m", "0 m"] }], to: { on: "ground", offset: ["0 m", "-3 m", "1 m"] } });
     expect(parseProject(serializeProject(p))).toEqual(p);
     const blank = file('name: " "\nparts:\n  a: {type: mast, on: ground, height: 9 m, name: "  "}'); expect([blank.name, blockNames(blank).a]).toEqual([UNTITLED, "Mast"]);
+    expect(file("parts: {a: {type: mast, name: 14 AWG}, b: {type: mast, name: true}}").blocks.map((b) => b.name)).toEqual(["14 AWG", "true"]);
     const both = ["{type: mast, on: ground, north: 2 m}", "{type: mast, on: {on: ground, north: 2 m}}"].map((x) => file(`parts: {a: ${x}}`));
     expect(both[0]).toEqual(both[1]);
   });
@@ -61,7 +62,9 @@ describe("antenna files", () => {
     ["{", /damaged/], ["[]", /no list of parts/], ["just words", /no list of parts/], ["format: 2", /no list of parts/], ['{"format":1,"blocks":[]}', /early version/], ["format: 3\nparts: {}", /newer version/],
     ["parts: {a: {type: rocket}}", /parts\.a.*rocket/], ["parts: {a: {height: 3 m}}", /no type/], ["parts:\n  a:\n    type: wire\n    diameter: #14", /parts\.a\.diameter.*empty.*14 AWG/], ["parts: {ground: {type: mast}}", /parts\.ground\.id/], ["parts: {a b: {type: mast}}", /letters, digits/],
     ["parts: {constructor: {type: mast}}", /can't be used/], ["parts: {__proto__: {type: mast}}", /can't be used|no type|early|letters/], ["parts: [1]", /by name/], ["parts: {a: {type: mast}}\nconnections: [a - b]", /a - b/], ["parts: {a: {type: mast}}\nconnections: yes", /list/],
-    ["parts:\n  a: {type: mast}\n  a: {type: mast}", /damaged/], ["parts: {a: {type: mast, height: 10,5 m}}", /“parts\.a” has “5 m” without a name.*decimals need a point/], ["parts:\n  a:\n\t\ttype: mast", /^Line 3 is indented with a tab\. Use spaces\.$/], ["parts: {a: {type: mast}}\nground: {dielectric: wet, conductivity: 1}", /number/],
+    ["parts:\n  a: {type: mast}\n  a: {type: mast}", /^Line 3 repeats “a”\.$/], ["parts: {a: {type: mast}}\nbands: []", /^“bands” should name at least one band, such as 20m\.$/], ["parts: {a: {type: mast}}\nbands: {a: 1}", /^“bands” should name/],
+    ["parts: {a: {type: {}}}", /^“parts\.a” has no type\./], ["parts: {a: {type: mast, name: [b]}}", /^“parts\.a\.name” should be a single value\.$/], [`parts: {a: {type: mast, name: ${"x".repeat(81)}}}`, /^“parts\.a\.name” is too long\.$/], ["parts: {a: {type: mast}}\nground: [wet]", /^“ground” should be a single value\.$/],
+    ["parts: {a: {type: mast}}\ndetail: {segments: 5}", /^“detail\.segments” should be a whole number from 10 to 200\.$/], ["parts: {a: {type: mast}}\ndetail: {tips: maybe}", /^“detail\.tips” should be true or false\.$/], ["parts: {a: {type: mast}}\nlayout: {a: 5}", /^“layout\.a” should be two numbers\.$/], ["parts: {a: {type: mast, height: 10,5 m}}", /“parts\.a” has “5 m” without a name.*decimals need a point/], ["parts:\n  a:\n\t\ttype: mast", /^Line 3 is indented with a tab\. Use spaces\.$/], ["parts: {a: {type: mast}}\nground: {dielectric: wet, conductivity: 1}", /number/],
     ["parts: {a: {type: mast}}\nground: {dielectric: 1, conductivity: 0}", /“ground\.conductivity” should be a number from 0\.00001 to 10\./], ["parts: {a: {type: mast}}\nground: {dielectric: 13}", /ground\.conductivity/],
   ])("explain what is wrong: %s", (text, why) => {
     expect(() => parseProject(text)).toThrow(ProjectFileError);
