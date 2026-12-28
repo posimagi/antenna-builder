@@ -1343,7 +1343,7 @@ test.describe("on the first launch", () => {
 
     await open(page, "Vertical");
     await expect(page.locator(".checks")).toContainText("can't be calculated by NEC-2, because it can't handle wires in the soil");
-    await expect(page.locator(".results")).toContainText("NEC-2 can't calculate this antenna.");
+    await expect(page.locator(".results")).toContainText("Radials can't be calculated by NEC-2, because it can't handle wires in the soil."); await expect(page.locator(".band.on small")).toHaveText("no result");
     await shot(page, "nec2-buried");
     await page.locator(".checks").getByRole("button", { name: /^Raise them by/ }).click();
     await settled(page);

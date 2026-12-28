@@ -55,6 +55,9 @@ describe("asking the solver", async () => {
     edit((p) => updateBlock(p, "near", { height: "8 m" }));
     say({ t: "update", ch: "main", id: last("main").id, issues: [{ level: "error", code: "big-aperture", message: "Too wide." }], answer: null, done: true });
     expect(Object.values(unfit())).toEqual([{ word: "too large", why: "Too wide." }]);
+    edit((p) => updateBlock(p, "near", { height: "7 m" }));
+    say({ t: "update", ch: "main", id: last("main").id, issues: [{ level: "error", code: "engine-buried", message: "In the soil." }], answer: null, done: true });
+    expect(Object.values(unfit())).toEqual([{ word: "no result", why: "In the soil." }]);
   });
   it("passes on what there is to say about an antenna before the first result", () => {
     const m = last("main"), note = { level: "info", code: "engine-slow", message: "This is a big model." } as const;

@@ -23,7 +23,10 @@ export function showEngines() {
   setTimeout(() => document.getElementById("engines")?.showPopover());
 }
 
+/** An engine was picked, so the list closes once it is connected. One that connects by itself, as at the start, leaves the list alone. */
+let picked = false;
 function choose(path: string) {
+  picked = true;
   connect(path);
   void changeSettings({ engine: path });
 }
@@ -49,7 +52,7 @@ export function Engines() {
   const [found, setFound] = useState<EngineInfo | null>();
   const known = chosen(settings), own = engines.find((e) => e.included), alone = engines.every((e) => e.included), ready = engine !== undefined;
 
-  useEffect(() => { if (engine?.ok) menu.current?.hidePopover(); }, [engine]);
+  useEffect(() => { if (engine?.ok && picked) { picked = false; menu.current?.hidePopover(); } }, [engine]);
   // The same program may have been replaced by a newer one since the last time.
   useEffect(() => {
     if (!engine?.ok || !known || !same(engine.path, known.path) || (known.name === engine.name && known.version === engine.version)) return;

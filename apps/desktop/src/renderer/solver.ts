@@ -93,8 +93,8 @@ function hear(m: FromSolver) {
     if (m.ch === "main") set({ busy: false, ...(current ? { failure: { message: m.message, raw: m.raw }, answers: without(s.answers, a.band), fresh: false } : {}) });
   } else {
     a.done = m.done;
-    const bad = m.issues.find((i) => i.instead), size = m.issues.find((i) => i.level === "error" && SIZES[i.code]), unsolved = m.done && m.answer && !m.answer.focus && m.issues[0];
-    if (bad) none(bad.code === "engine-too-big" ? "too large" : "too thick", bad.message); else if (size) none(SIZES[size.code], size.message); else if (unsolved) none("unsolvable", unsolved.message);
+    const bad = m.issues.find((i) => i.instead), size = m.issues.find((i) => i.level === "error" && SIZES[i.code]), unsolved = m.done && m.answer && !m.answer.focus && m.issues[0], wrong = m.done && !m.answer && s.compiled.ok && m.issues.find((i) => i.level === "error");
+    if (bad) none(bad.code === "engine-too-big" ? "too large" : "too thick", bad.message); else if (size) none(SIZES[size.code], size.message); else if (unsolved) none("unsolvable", unsolved.message); else if (wrong) none("no result", wrong.message);
     if (m.ch === "back") { if (m.done && m.answer && current) set({ answers: { ...s.answers, [a.band]: m.answer } }); }
     else {
       const patch: Partial<State> = { busy: !m.done, failure: null, engineIssues: m.issues };
