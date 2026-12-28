@@ -110,6 +110,9 @@ function fit(points: Vec3[], center: Vec3, from: THREE.Vector3, eye: THREE.Persp
   return { far, target: new THREE.Vector3(...center).addScaledVector(right, (r - l) / 2).addScaledVector(up, (u - top * far + low * far - d) / 2) };
 }
 
+/** From where the view looks at first, so that this direction goes to the right. */
+const opening = (fx: number, fy: number) => new THREE.Vector3(0.34 * fx + 0.82 * fy, 0.34 * fy - 0.82 * fx, 0.42).normalize();
+
 /** `front` goes to the right at first, as in the drawing. `subject` is the middle of the conductors, and `small` the closest view of them. */
 function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] }: { center: Vec3; radius: number; subject: Vec3; small: number; outline: Vec3[]; opened: number; front: [number, number] }) {
   const { camera: view, gl, invalidate } = useThree(), eye = view as THREE.PerspectiveCamera, controls = useRef<OrbitControls | null>(null), fitted = useRef(0), last = useRef(-1), aimed = useRef(new THREE.Vector3()), [again, setAgain] = useState(0);
@@ -138,7 +141,7 @@ function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] 
       const by = { ArrowLeft: [-10, 0, 1], ArrowRight: [10, 0, 1], ArrowUp: [0, 8, 1], ArrowDown: [0, -8, 1], "+": [0, 0, 0.85], "=": [0, 0, 0.85], "-": [0, 0, 1 / 0.85] }[key];
       if (!by) return false;
       if (by[2] !== 1) aim();
-      const from = eye.position.clone().sub(c.target), far = Math.max(c.minDistance, from.length() * by[2]), turn = Math.atan2(from.y, from.x) + (by[0] * Math.PI) / 180, up = Math.max(-0.14, Math.min(1.55, Math.asin(from.z / from.length()) + (by[1] * Math.PI) / 180));
+      const from = eye.position.clone().sub(c.target), far = Math.min(c.maxDistance, Math.max(c.minDistance, from.length() * by[2])), turn = Math.atan2(from.y, from.x) + (by[0] * Math.PI) / 180, up = Math.max(-0.14, Math.min(1.55, Math.asin(from.z / from.length()) + (by[1] * Math.PI) / 180));
       if (by[2] < 1) c.target.lerp(new THREE.Vector3(...about.current), 0.3); // the antenna comes to the middle
       eye.position.copy(c.target).add(new THREE.Vector3(Math.cos(up) * Math.cos(turn), Math.cos(up) * Math.sin(turn), Math.sin(up)).multiplyScalar(far));
       c.update(); invalidate();
@@ -152,9 +155,10 @@ function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] 
     c.minDistance = small;
     // Refit only when the size really changed, so that the view stays put during small edits.
     if (last.current === opened && fitted.current && radius / fitted.current < 1.15 && radius / fitted.current > 0.6 && aimed.current.distanceTo(new THREE.Vector3(...center)) < radius * 0.3) return;
-    const from = last.current === opened && fitted.current ? eye.position.clone().sub(c.target).normalize() : new THREE.Vector3(0.34 * fx + 0.82 * fy, 0.34 * fy - 0.82 * fx, 0.42).normalize();
+    const from = last.current === opened && fitted.current ? eye.position.clone().sub(c.target).normalize() : opening(fx, fy);
     fitted.current = radius; last.current = opened; aimed.current.set(...center);
     const { far, target } = fit(outline, center, from, eye, 34 / Math.max(120, gl.domElement.clientHeight));
+    c.maxDistance = far * 5; // small, but still there
     c.target.copy(target);
     eye.position.copy(target).addScaledVector(from, far);
     eye.near = radius / 200; eye.far = radius * 60;
@@ -165,14 +169,14 @@ function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] 
   return null;
 }
 
-function North({ size, at: [x, y], color }: { size: number; at: [number, number]; color: THREE.Color }) {
+function North({ size, at, color }: { size: number; at: Vec3; color: THREE.Color }) {
   const map = useMemo(() => {
     const c = document.createElement("canvas"); c.width = c.height = 64;
     const x = c.getContext("2d")!; x.font = "600 44px 'Segoe UI', sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = `#${color.getHexString()}`; x.fillText("N", 32, 34);
     return new THREE.CanvasTexture(c);
   }, [color]);
   useEffect(() => () => map.dispose(), [map]);
-  return <sprite position={[x + size * 1.06, y, 0]} scale={size * 0.11}><spriteMaterial map={map} depthWrite={false} /></sprite>;
+  return <sprite position={at} scale={size} renderOrder={2}><spriteMaterial map={map} depthWrite={false} depthTest={false} /></sprite>; // easy to read behind the pattern, too
 }
 
 /** Size of the pattern, compared with the antenna. */
@@ -188,11 +192,11 @@ export function View3d({ hidden }: { hidden: boolean }) {
     return c.supports.flatMap((s) => standing(project, c, s, middle).map(([a, b]) => ({ block: s.block, a, b })));
   }, [pieces, project, c]);
 
-  const from = c.aperture?.at;
+  const from = c.aperture?.at, front = useMemo(() => facing(project, c), [project, c]), [fx, fy] = front;
   /** `base` is where the pattern starts: on the ground below the antenna, or in the middle of it in free space. That of a dish starts there. */
-  const { center, base, radius, subject, small, outline } = useMemo(() => {
+  const { center, base, radius, subject, small, mark, outline } = useMemo(() => {
     const metal = pieces.flatMap((p) => [p.a, p.b]), pts = [...metal, ...posts.flatMap((s) => [s.a, s.b])];
-    if (!pts.length) return { center: [0, 0, 2] as Vec3, base: [0, 0, 0] as Vec3, radius: 6, subject: [0, 0, 2] as Vec3, small: 0.1, outline: [[-6, -6, 0], [6, -6, 0], [-6, 6, 0], [6, 6, 0], [0, 0, 6]] as Vec3[] };
+    if (!pts.length) return { center: [0, 0, 2] as Vec3, base: [0, 0, 0] as Vec3, radius: 6, subject: [0, 0, 2] as Vec3, small: 0.1, mark: [7, 0, 0] as Vec3, outline: [[-6, -6, 0], [7, -6, 0], [-6, 6, 0], [7, 6, 0], [0, 0, 6]] as Vec3[] };
     const around = (all: Vec3[]) => { const ends = [Math.min, Math.max].map((f) => [0, 1, 2].map((i) => all.reduce((n, p) => f(n, p[i]), all[0][i]))); return { lo: ends[0], hi: ends[1] }; };
     const middle = (lo: number[], hi: number[]) => lo.map((l, i) => (l + hi[i]) / 2) as unknown as Vec3, half = (lo: number[], hi: number[]) => Math.hypot(...lo.map((l, i) => hi[i] - l)) / 2;
     const own = around(metal.length ? metal : pts), { lo, hi } = around(pts);
@@ -203,10 +207,10 @@ export function View3d({ hidden }: { hidden: boolean }) {
       const e = (up * Math.PI) / 180, a = (i * Math.PI) / 8;
       return [base[0] + size * Math.cos(e) * Math.cos(a), base[1] + size * Math.cos(e) * Math.sin(a), base[2] + size * Math.sin(e)];
     }));
-    return { center: mid, base, radius, subject: middle(own.lo, own.hi), small: Math.max(1e-6, half(own.lo, own.hi) / 50), outline: [...pts, ...room] };
-  }, [pieces, posts, free, from]);
-
-  const front = useMemo(() => facing(project, c), [project, c]);
+    // The N for north is always in sight at first: right past the pattern, or farther out where it would be behind it.
+    const mark: Vec3 = [base[0] + size * (opening(fx, fy).x < -0.6 ? 2.9 : 1.1), base[1], free ? base[2] : 0];
+    return { center: mid, base, radius, subject: middle(own.lo, own.hi), small: Math.max(1e-6, half(own.lo, own.hi) / 50), mark, outline: [...pts, ...room, mark] };
+  }, [pieces, posts, free, from, fx, fy]);
 
   const groups = useMemo(() => {
     const out = new Map<string, Group>(), shapes = new Set(c.outlines.map((o) => o.block)), current = fresh ? focus?.currents : null, most = current ? Math.max(...current.amps) || 1 : 1;
@@ -239,7 +243,7 @@ export function View3d({ hidden }: { hidden: boolean }) {
           onKeyDown={(e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && camera.current?.(e.key)) e.preventDefault(); }}>
           <ambientLight intensity={1.6} /><directionalLight position={[-3, -4, 6]} intensity={1.7} />
           <primitive object={lines} />
-          <North size={grid.size} at={[north, west]} color={colors.north} />
+          <North size={radius * 0.32} at={mark} color={colors.north} />
           {antenna && groups.map((g) => <Lines key={g.block} g={g} onPick={() => select(g.block)} />)}
           {surface && focus && <PatternSurface focus={focus} size={radius * PATTERN} at={base} color={colors.now} />}
           <Rig center={center} radius={radius} subject={subject} small={small} outline={outline} opened={opened} front={front} />

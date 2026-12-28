@@ -99,6 +99,15 @@ test("the 3D view starts with the antenna and its pattern, and the dimensions ar
   await expect(view.locator(".amps")).toHaveCount(0); // no wires, so no scale for their colors
   await button("Show antenna").click(); expect(await apart(await picture(), both)).toBeLessThan(10);
 
+  // Zooming out ends while the antenna can still be seen, with the wheel and with the button.
+  const zoom = view.getByRole("group", { name: "Zoom of the 3D view" }), c = await middle(view.locator("canvas")); await page.mouse.move(c.x, c.y);
+  for (let i = 0; i < 80; i++) await page.mouse.wheel(0, 240);
+  const small = await picture(); expect(await apart(small, both)).toBeGreaterThan(40);
+  await page.mouse.move(5, 5); await button("Hide antenna").click(); expect(await apart(await picture(), small)).toBeGreaterThan(40); await button("Show antenna").click();
+  for (let i = 0; i < 5; i++) await zoom.getByRole("button", { name: "Zoom out" }).click();
+  expect(await apart(await picture(), small)).toBeLessThan(10);
+  await zoom.getByRole("button", { name: "Fit" }).click(); await zoom.getByRole("button", { name: "Fit" }).blur(); expect(await apart(await picture(), both)).toBeLessThan(10);
+
   const tab = (name: string) => view.getByRole("tab", { name, exact: true });
   await expect(view.getByRole("tab")).toHaveText(["3D view", "Dimensions"]); await expect(tab("3D view")).toHaveAttribute("aria-selected", "true");
   await tab("Dimensions").click(); await expect(view.getByRole("tabpanel", { name: "Dimensions" })).toBeVisible(); await expect(view.getByRole("group", { name: "Zoom of the 3D view" })).toHaveCount(0);
