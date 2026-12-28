@@ -22,8 +22,9 @@ const OLDEST_GOOD = 13;
 /**
  * NEC-5 needs short segments at open ends. Beside a feedpoint they matter where the voltage is
  * high, as on an end-fed wire, and do no harm elsewhere. With both, 30 per half wave is better than 80 equal ones.
+ * 50 leaves half the error of 30, and takes 5 to 50 ms longer for most antennas.
  */
-export const NEC5_RULES: MeshRules = { density: 30, tips: 1 / 32, feeds: 1 / 8, ends: 1 / 8, loads: null, shortest: 1, reach: 1.5, joins: 1e-4 };
+export const NEC5_RULES: MeshRules = { density: 50, tips: 1 / 32, feeds: 1 / 8, ends: 1 / 8, loads: null, shortest: 1, reach: 1.5, joins: 1e-4 };
 
 export class Nec5Engine extends ProgramEngine {
   readonly id = "nec5";

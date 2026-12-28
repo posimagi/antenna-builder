@@ -110,7 +110,7 @@ export class Simulator {
     if (!c.ok || !c.ports.length) return { c, m: null, issues: c.issues, key: "" };
     const m = mesh(c, ground, bandOf(band).to, quality, withDetail(this.engine.rules, project.detail));
     const issues = [...c.issues, ...this.engine.review(c, m, ground, middleOf(bandOf(band)), units), ...[this.unfit(project, band, c, m, units) ?? []].flat()];
-    const key = JSON.stringify([m.ground, m.symmetry, m.ports, m.wires.map((w) => [w.segments, w.a, w.b, w.radius, w.conductivity, w.insulation])]);
+    const key = JSON.stringify([m.ground, m.symmetry, m.ports, m.wires.map((w) => ({ ...w, strand: 0, block: "" }))]); // everything but what a wire is called
     return { c, m: issues.some((i) => i.level === "error") ? null : m, issues, key };
   }
 

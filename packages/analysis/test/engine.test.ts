@@ -381,7 +381,7 @@ describe.skipIf(!path)("with NEC-5", () => {
 
   it("finds the ratio of a transformer", async () => {
     const p = structuredClone(STARTERS.find((s) => s.id === "folded")!.project), balun = p.blocks.find((b) => b.type === "transformer")!.id, m = (await sim.match(updateBlock(p, balun, { ratio: "1:1" }), balun, "40m", 7.15, never))!;
-    expect(["4:1", "6:1"]).toContain(m.changes[0].props.ratio); expect(m.swr).toBeLessThan(2); expect(m.before).toBeGreaterThan(4);
+    expect(["6:1", "9:1"]).toContain(m.changes[0].props.ratio); expect(m.swr).toBeLessThan(2); expect(m.before).toBeGreaterThan(4);
     expect((await sim.match(updateBlock(p, balun, m.changes[0].props), balun, "40m", 7.15, never))!.changes).toEqual([]);
   });
 
@@ -412,10 +412,16 @@ describe.skipIf(!path)("with NEC-5", () => {
       expect(ours.m.segments).toBeLessThan(best.m.segments / 4);
     }
   });
+  it("runs again when only the way an element crosses a metal boom changes", async () => {
+    const beam = STARTERS.find((s) => s.id === "gamma-yagi-2m")!.project, both = (values: Record<string, string>) => ["reflector", "director"].reduce((q, id) => updateBlock(q, id, values), beam);
+    const loose = { ...beam, blocks: beam.blocks.map((b) => (["reflector", "director"].includes(b.id) ? { ...b, mount: { ...b.mount!, bonded: false } } : b)) };
+    const swr = async (q: Project) => (await sim.answer({ project: q, band: "2m", quality: "fine" }, never))!.focus!.swr, seen = [await swr(beam), await swr(both({ crosses: "top" })), await swr(both({ crosses: "top", gap: "20 mm" })), await swr(loose), await swr(updateBlock(loose, "boom", { wall: "6 mm" }))];
+    expect(new Set(seen.map((x) => x.toFixed(3))).size, seen.join(" ")).toBe(5); expect(await swr(beam)).toBe(seen[0]);
+  });
   it("lets a project and a part decide on their segments", async () => {
     const p = STARTERS[0].project, count = async (q: Project) => (await sim.answer({ project: q, band: "20m", quality: "fine" }, never))!.segments;
-    const usual = await count(p), plain = await count({ ...p, detail: { tips: false } }), many = await count({ ...p, detail: { segments: 80, tips: false } });
-    expect(usual).toBeGreaterThan(plain); expect(many).toBeGreaterThan(plain + 35); // 40 more on the wire, and the same few at the feedpoint
+    const usual = await count(p), plain = await count({ ...p, detail: { tips: false } }), many = await count({ ...p, detail: { segments: 100, tips: false } });
+    expect(usual).toBeGreaterThan(plain); expect(many).toBeGreaterThan(plain + 40); // 50 more on the wire, and the same few at the feedpoint
     expect(await count(updateBlock(p, "driven", { segments: "30" }))).toBe(30);
   });
   it("doesn't call an answer stable because one segment can't be halved", async () => {
