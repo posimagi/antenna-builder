@@ -600,6 +600,7 @@ ${lines.map((l) => `  - ${l}`).join("\n")}
       ["trap dipole", put("dipole", ["40m"], arms("dipole", [20, 34]))], ["trap inverted V", put("inverted-v", ["80m"], arms("dipole", [20]))], ["trap vertical", put("vertical", ["40m"], [["vertical", "35%"], ["vertical", "60%"]])],
       ["tribander", put("yagi", ["20m"], beam.flatMap((id) => arms(id, [22, 34])))], ["tribander with a gamma match", put("gamma-yagi", ["20m"], beam.flatMap((id) => arms(id, [30])))],
       ["short Yagi", put("hairpin-yagi", ["20m"], beam.flatMap((id) => arms(id, [25])), "coil")], ["Moxon", put("moxon", ["20m"], arms("driven", [20]), "linear")],
+      ["loaded reflector", put("hairpin-yagi", ["20m"], [["reflector", "10%"]], "linear")], ["loaded reflector, far side", put("gamma-yagi", ["20m"], [["reflector", "90%"]], "linear")], ["loaded dipole", put("dipole", ["20m"], [["dipole", "10%"]], "linear")],
     ];
   };
   const wide = (text: string, each: number) => text.length * each;

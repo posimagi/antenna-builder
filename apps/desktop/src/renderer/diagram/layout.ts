@@ -144,6 +144,8 @@ const MARK = { across: 20, along: 10, apart: 14, reading: 96 };
 /** Where the text of a mark can go: how far beside it and up or down from there, or above and below it. The best places come first. */
 const NOTES = [0, 14, 30, 50, 74, 102].flatMap((out) => [0, 4, -4, 9, -9, 14, -14, 20, -20, 27, -27, 35, -35, 44, -44, 54, -54, 65, -65, 77, -77, 90, -90].map((down) => ({ out, down, cost: Math.abs(down) + out / 2 }))).sort((a, b) => a.cost - b.cost);
 const ROWS = [0, 13, 26, 39, 52, 65, 78].flatMap((more) => (["middle", "start", "end"] as const).flatMap((anchor) => [-1, 1].map((way) => ({ more, anchor, way, cost: more + (anchor === "middle" ? 0 : 4) + (way > 0 ? 6 : 0) })))).sort((a, b) => a.cost - b.cost);
+/** Where else it can go if all of those are taken: how far up or down, and which part of it is above or below the mark. */
+const NEARBY = Array.from({ length: 16 }, (_, i) => 14 + 6 * i).flatMap((off) => [-1, 1].flatMap((way) => [0.5, 0.25, 0.75, 0.05, 0.95].map((part) => ({ down: way * off, part }))));
 /** Where something that hangs below a box starts: beside the cable that goes down from its middle. */
 const besides = (w: number) => w / 2 + 27;
 /** Two terminals of one connector: how far apart, how far when what they lead to is farther apart, and the connector around them. */
@@ -1023,16 +1025,18 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
       const close = (x0: number, y0: number, x1: number, y1: number) => x1 > m.x - 280 && x0 < m.x + 280 && y1 > m.y - 120 && y0 < m.y + 120, near = texts.filter((z) => close(z.left, z.top, z.left + z.w, z.top + z.h)), points = dots.filter((q) => close(q.x, q.y, q.x, q.y)), others = points.filter((q) => q.on !== host);
       /** How much is in the way of a text and of its line. Something that the line crosses counts least. It stops at `least`, because then another place is better anyway. */
       const busy = (t: Room, lead?: [Pt, Pt]) => {
-        let n = t.left < 6 || t.left + t.w > width - 6 || t.top < 6 || t.top + t.h > ground + under ? 9 : 0;
-        for (const z of near) { if (n >= least) return n; if (meets(t, z)) n += 9; }
-        for (const q of points) { if (n >= least) return n; if (q.x > t.left - q.r && q.x < t.left + t.w + q.r && q.y > t.top - q.r && q.y < t.top + t.h + q.r) n += 9; }
+        let n = t.left < 6 || t.left + t.w > width - 6 || t.top < 6 || t.top + t.h > ground + under ? 999 : 0; // outside of the drawing, nobody can read it
+        const on = (q: Pt, r: number) => q.x > t.left - r && q.x < t.left + t.w + r && q.y > t.top - r && q.y < t.top + t.h + r;
+        for (const z of near) { if (n >= least) return n; if (meets(t, z)) n += Math.min(t.top + t.h - z.top, z.top + z.h - t.top, t.left + t.w - z.left, z.left + z.w - t.left) > 3 ? 9 : 2; } // a touch can still be read
+        for (const q of points) { if (n >= least) return n; if (on(q, q.r)) n += on(q, q.r - 3) ? 9 : 1; }
         if (!lead || n >= least) return n;
         const steps = Math.ceil(Math.hypot(lead[1].x - lead[0].x, lead[1].y - lead[0].y) / 4), path = Array.from({ length: steps + 1 }, (_, k) => ({ x: lead[0].x + ((lead[1].x - lead[0].x) * k) / steps, y: lead[0].y + ((lead[1].y - lead[0].y) * k) / steps })), crossed = new Set<string>();
         for (const z of near) if (path.some((q) => q.x > z.left && q.x < z.left + z.w && q.y > z.top && q.y < z.top + z.h)) n += 9;
         if (n < least) for (const q of others) if (!crossed.has(q.on) && path.some((z) => Math.abs(q.x - z.x) < q.r && Math.hypot(q.x - z.x, q.y - z.y) < q.r)) crossed.add(q.on);
         return n + crossed.size;
       };
-      for (const w of own ? [title + Math.max(MARK.reading, own.length * 5.7), title + own.length * 5.7] : [title + MARK.reading, title]) {
+      const widths = own ? [title + Math.max(MARK.reading, own.length * 5.7), title + own.length * 5.7] : [title + MARK.reading, title];
+      for (const w of widths) {
         const beside = () => { for (const { out, down } of NOTES) for (const s of [1, -1]) {
           const x = m.x + s * (b.w / 2 + 5 + out), y = m.y + 4 + down, lead: [Pt, Pt] | undefined = out || Math.abs(down) > 5 ? [{ x: m.x + s * (b.w / 2 + 1), y: m.y }, { x: x - s * 2, y: y - 4 }] : undefined, anchor = s > 0 ? "start" as const : "end" as const, t = written(x, y, w, anchor), n = busy(t, lead);
           if (n < least) { least = n; best = { t, note: { x, y, anchor, ...(lead ? { lead } : {}) } }; }
@@ -1044,6 +1048,11 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
           if (!least) return;
         } };
         for (const look of flat ? [over, beside] : [beside, over]) if (least) look();
+        if (!least) break;
+      }
+      for (const w of least < 3 ? [] : widths) for (const { down, part } of NEARBY) {
+        const x = clamp(m.x - w * part, 7, width - 7 - w), y = m.y + 4 + down, way = Math.sign(down), lead: [Pt, Pt] = [{ x: m.x, y: m.y + way * (b.h / 2 + 1) }, { x: clamp(m.x, x + 8, x + w - 8), y: y + (way < 0 ? 3 : -11) }], t = written(x, y, w, "start"), n = busy(t, lead);
+        if (n < least) { least = n; best = { t, note: { x, y, anchor: "start", lead } }; }
         if (!least) break;
       }
       const found = best as { t: Room; note: NonNullable<Box["note"]> } | null;
