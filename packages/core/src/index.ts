@@ -6,6 +6,7 @@ export * from "./file.ts";
 export * from "./areas.ts";
 export * from "./vec.ts";
 export * from "./compile.ts";
+export * from "./boom.ts";
 export * from "./wiring.ts";
 export * from "./edits.ts";
 export * from "./coax.ts";

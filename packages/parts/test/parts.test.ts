@@ -279,6 +279,7 @@ describe("adding", () => {
         expect(poor(p), `${band}, ${side}, ${JSON.stringify(mount)}`).toEqual([]);
       }
       expect(poor(addPart(yagi, "driven").project), band).toEqual([]);
+      const raised = ["reflector", "driven", "director"].reduce((q, id) => updateBlock(q, id, { crosses: "top", gap: "5 mm" }), yagi), another = addPart(raised, "parasitic"); expect(another.project.blocks.find((b) => b.id === another.id)).toMatchObject({ crosses: "top", gap: "5 mm" });
       const wooden = made("yagi", band); expect(addPart(updateBlock(wooden, "boom", { metal: false }), "parasitic").project.blocks.at(-1)!.mount!.bonded ?? false).toBe(false);
     }
     // Copies of copies, and several copies of one.

@@ -265,6 +265,18 @@ test("custom soil takes numbers and refuses nonsense", async ({ page }) => {
   await shot(page, "custom-soil");
 });
 
+test("a metal boom makes its elements act shorter, depending on how they cross it", async ({ page }) => {
+  await open(page, "Gamma-matched Yagi", ["2m"]); await settled(page);
+  const pane = page.locator(".inspector"), effect = pane.getByLabel("Boom effect"), much = async () => parseFloat(await effect.innerText()), go = async (id: string) => { await block(page, id).first().focus(); await page.keyboard.press("Enter"); };
+  await go("reflector"); await expect(effect).toHaveText(/^\d\.\d mm shorter$/);
+  const bonded = await much(), length = await pane.getByLabel("Length", { exact: true }).inputValue();
+  await pane.getByLabel("Electrically").selectOption({ label: "Insulated from it" }); await expect.poll(much).toBeLessThan(bonded); const through = await much();
+  await pane.getByLabel("Crosses it").selectOption({ label: "On top" }); await expect.poll(much).not.toBe(through); const touching = await much();
+  await pane.getByLabel("Gap to it").fill("20 mm"); await pane.getByLabel("Gap to it").press("Enter"); await expect.poll(much).toBeLessThan(touching); await shot(page, "boom-effect");
+  await expect(pane.getByLabel("Length", { exact: true })).toHaveValue(length); // the one to build
+  await go("boom"); await pane.getByLabel("Made of").selectOption({ label: "Wood or fiberglass" }); await go("reflector"); await expect(pane.getByLabel("Length", { exact: true })).toBeVisible(); await expect(effect).toHaveCount(0); await expect(pane.getByLabel("Crosses it")).toHaveCount(0);
+});
+
 test("sliding an element on its boom updates everything and undoes in one step", async ({ page }) => {
   await open(page, "Three-element Yagi");
   await settled(page);

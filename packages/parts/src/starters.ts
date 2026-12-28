@@ -86,10 +86,10 @@ bands: [20m]
 parts:
   mast: {type: mast, on: ground, height: 12 m}
   boom: {type: boom, on: mast at top, length: 5.4 m, heading: 0 deg, metal: true, diameter: 50 mm}
-  reflector: {type: element, on: "boom at 0 m, bonded", orientation: across, length: 10.52 m, diameter: 25 mm, material: aluminum}
-  driven: {type: element, on: "boom at 2.4 m, bonded", orientation: across, length: 9.9 m, diameter: 25 mm, material: aluminum}
-  director: {type: element, on: "boom at 5.4 m, bonded", orientation: across, length: 9.37 m, diameter: 25 mm, material: aluminum}
-  gamma: {type: gamma match, on: driven at center, length: 1.13 m, spacing: 100 mm, diameter: 10 mm, series: 77 pF, side: below}
+  reflector: {type: element, on: "boom at 0 m, bonded", orientation: across, length: 10.53 m, diameter: 25 mm, material: aluminum}
+  driven: {type: element, on: "boom at 2.4 m, bonded", orientation: across, length: 9.91 m, diameter: 25 mm, material: aluminum}
+  director: {type: element, on: "boom at 5.4 m, bonded", orientation: across, length: 9.38 m, diameter: 25 mm, material: aluminum}
+  gamma: {type: gamma match, on: driven at center, length: 1.16 m, spacing: 100 mm, diameter: 10 mm, series: 75 pF, side: below}
   coax: {type: feedline, cable: RG-213, length: 25 m}
   radio: {type: radio, power: 100 W}
 connections:
@@ -291,10 +291,10 @@ bands: [2m]
 parts:
   mast: {type: mast, on: ground, height: 6 m}
   boom: {type: boom, on: mast at top, length: 0.52 m, heading: 0 deg, metal: true, diameter: 20 mm}
-  reflector: {type: element, on: "boom at 0 m, bonded", orientation: across, length: 1.02 m, diameter: 6 mm, material: aluminum}
-  driven: {type: element, on: "boom at 0.23 m, bonded", orientation: across, length: 0.95 m, diameter: 6 mm, material: aluminum}
-  director: {type: element, on: "boom at 0.52 m, bonded", orientation: across, length: 0.894 m, diameter: 6 mm, material: aluminum}
-  gamma: {type: gamma match, on: driven at center, length: 112 mm, spacing: 20 mm, diameter: 4 mm, series: 8.6 pF, side: below}
+  reflector: {type: element, on: "boom at 0 m, bonded", orientation: across, length: 1.027 m, diameter: 6 mm, material: aluminum}
+  driven: {type: element, on: "boom at 0.23 m, bonded", orientation: across, length: 0.958 m, diameter: 6 mm, material: aluminum}
+  director: {type: element, on: "boom at 0.52 m, bonded", orientation: across, length: 0.901 m, diameter: 6 mm, material: aluminum}
+  gamma: {type: gamma match, on: driven at center, length: 122 mm, spacing: 20 mm, diameter: 4 mm, series: 8.2 pF, side: below}
   coax: {type: feedline, cable: LMR-400, length: 10 m}
   radio: {type: radio, power: 50 W}
 connections:
@@ -308,10 +308,10 @@ bands: [70cm]
 parts:
   mast: {type: mast, on: ground, height: 6 m}
   boom: {type: boom, on: mast at top, length: 0.17 m, heading: 0 deg, metal: true, diameter: 15 mm}
-  reflector: {type: element, on: "boom at 0 m, bonded", orientation: across, length: 0.345 m, diameter: 4 mm, material: aluminum}
-  driven: {type: element, on: "boom at 75 mm, bonded", orientation: across, length: 0.32 m, diameter: 4 mm, material: aluminum}
-  director: {type: element, on: "boom at 0.17 m, bonded", orientation: across, length: 0.29 m, diameter: 4 mm, material: aluminum}
-  gamma: {type: gamma match, on: driven at center, length: 31.8 mm, spacing: 15 mm, diameter: 3 mm, series: 3.9 pF, side: below}
+  reflector: {type: element, on: "boom at 0 m, bonded", orientation: across, length: 0.351 m, diameter: 4 mm, material: aluminum}
+  driven: {type: element, on: "boom at 75 mm, bonded", orientation: across, length: 0.327 m, diameter: 4 mm, material: aluminum}
+  director: {type: element, on: "boom at 0.17 m, bonded", orientation: across, length: 0.297 m, diameter: 4 mm, material: aluminum}
+  gamma: {type: gamma match, on: driven at center, length: 38.6 mm, spacing: 15 mm, diameter: 3 mm, series: 3.3 pF, side: below}
   coax: {type: feedline, cable: LMR-400, length: 10 m}
   radio: {type: radio, power: 50 W}
 connections:

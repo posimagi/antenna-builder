@@ -1,6 +1,6 @@
 // What NEC-2 and NEC-5 have in common when their input is written.
 
-import type { Mesh, MeshWire } from "@app/core";
+import { dist, type Mesh, type MeshWire } from "@app/core";
 import type { Grid } from "./types.ts";
 
 const MU0 = 4e-7 * Math.PI;
@@ -17,6 +17,9 @@ export function insulated(w: MeshWire): { radius: number; henriesPerMetre: numbe
   // The metal is as thin as before, so the thicker wire gets a lower conductivity, for the same resistance.
   return { radius: w.radius * ratio ** k, henriesPerMetre: (MU0 / (2 * Math.PI)) * k * Math.log(ratio), conductivity: w.conductivity && w.conductivity / ratio ** (2 * k) };
 }
+
+/** For each segment that a metal boom takes some inductance from: how much per meter of it. */
+export const boomLoads = (w: MeshWire) => (w.boom ?? []).map(({ segment, henries }) => ({ segment, henriesPerMetre: (-henries * w.segments) / dist(w.a, w.b) }));
 
 /** Resistance of a meter of round conductor, where the current keeps to its skin. Within half a percent of what the engines use. */
 export function ohmsPerMeter(radius: number, conductivity: number, f: number) {

@@ -1,7 +1,7 @@
 // Writes the input of NEC-2 and NEC-4. Like NEC-5's, it has only conductors and driven terminal pairs: everything else is solved in our code.
 
 import { dist, type Mesh, type MeshWire, type Vec3 } from "@app/core";
-import { gridFor, insulated, n, rounded } from "../cards.ts";
+import { boomLoads, gridFor, insulated, n, rounded } from "../cards.ts";
 
 /** `sign` turns the engine's voltage into ours, which runs from the junction into the conductor. */
 export interface Source { wire: number; segment: number; sign: 1 | -1 }
@@ -24,7 +24,9 @@ export function plan(m: Mesh): Plan {
     if (met.length === 1 && x.o.radius === w.radius && !ring(p.wire) && !ring(x.i)) {
       const half = Math.min(dist(w.a, w.b) / w.segments, dist(x.o.a, x.o.b) / x.o.segments) / 2, mine = from(w, p.end, half), theirs = from(x.o, x.e, half);
       if (Math.abs(dist(mine, theirs) - 2 * half) < 1e-6) {
-        wires.push({ ...w, segments: 1, a: theirs, b: mine });
+        // What a boom takes from the segments on both sides goes to the one across the gap.
+        const taken = [{ o: w, e: p.end }, x].flatMap(({ o, e }) => { const last = e ? o.segments : 1, own = o.boom?.filter((q) => q.segment === last) ?? []; if (own.length) o.boom = o.boom!.filter((q) => q.segment !== last); return own; });
+        wires.push({ ...w, segments: 1, a: theirs, b: mine, boom: taken.length ? [{ segment: 1, henries: taken.reduce((t, q) => t + q.henries, 0) }] : undefined });
         if (p.end) w.b = mine; else w.a = mine;
         if (x.e) x.o.b = theirs; else x.o.a = theirs;
         sources.push({ wire: wires.length - 1, segment: 1, sign: 1 });
@@ -70,6 +72,7 @@ export function writeNec2(m: Mesh, p: Plan, points: Nec2Point[], dialect = NEC2_
     const { conductivity, henriesPerMetre: l } = insulated(w);
     if (conductivity) out.push(`LD 5 ${i + 1} 0 0 ${conductivity.toExponential(3)}`);
     if (l) out.push(`LD 2 ${i + 1} 0 0 0 ${l.toExponential(5)} 0`);
+    for (const x of boomLoads(w)) out.push(`LD 2 ${i + 1} ${x.segment} ${x.segment} 0 ${x.henriesPerMetre.toExponential(5)} 0`);
   });
   for (const { f, pattern } of points) {
     const grid = gridFor(m, f, pattern === "rough");

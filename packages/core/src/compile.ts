@@ -1,6 +1,7 @@
 // From blocks to physics: evaluates formulas, walks the mounts, and produces conductors, terminal pairs, and a circuit.
 // Nothing here knows about any engine. Segment counts are decided later, in mesh.ts.
 
+import { shorterBy, takenBy } from "./boom.ts";
 import { highest } from "./coax.ts";
 import { coilInductance } from "./coil.ts";
 import { addCounterpoiseFix, addRadialsFix, bondFix, connectFix, type Fix, includeShieldFix, plugFix, setPropFix, setPropsFix } from "./fixes.ts";
@@ -9,7 +10,7 @@ import { gaps } from "./gaps.ts";
 import { INSULATION } from "./materials.ts";
 import { addBlock, removeBlock, removeLine, turnAround, updateBlock } from "./edits.ts";
 import type { Block, Mount, Project } from "./project.ts";
-import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isDriven, isFolded, isLoop, isMatched, isPost, isUpright, plugOf, propSpec, propText, setByOf, shareOf, SPECS, type Terminal, terminalsOf, usualPlace, wireInputs } from "./specs.ts";
+import { coilBySize, conducts, endIds, fedEnd, feedPlace, isBalanced, isDriven, isFolded, isLoop, isMatched, isPost, isUpright, plugOf, propSpec, onMetalBoom, propText, setByOf, shareOf, SPECS, type Terminal, terminalsOf, usualPlace, wireInputs } from "./specs.ts";
 import { DIMS, FEET, format, type Kind, LIGHT, toInput, type UnitSystem } from "./units.ts";
 import { add, approach, clean, cross, dist, dot, fromBearing, lerp, norm, reach, rotate, scale, sub, toBearing, UP, type Vec3 } from "./vec.ts";
 import { Groups, leadsTo, onlyRadials, outward, sharesReturn, sideOf, terminalsAt, TWO_SIDED } from "./wiring.ts";
@@ -48,6 +49,8 @@ export interface Strand {
   segments?: number;
   /** What the part has in it: a coil, a trap, or a capacitor, or only a resistor. */
   loaded?: "reactive" | "resistive";
+  /** Inductance that a metal boom takes from it, and where, as a distance from its start. */
+  boom?: { at: number; henries: number };
   /** A ring of identical copies about a vertical axis (radials). */
   copies?: { count: number; center: Vec3 };
 }
@@ -90,6 +93,8 @@ export interface Compiled {
   /** Everything held by something else, for the drawing. */
   ties: Tie[];
   rails: Record<string, Rail>;
+  /** How much shorter the elements on a metal boom act, in meters. */
+  shorter: Record<string, number>;
   names: Record<string, string>;
   /** Parts that are connected the other way around, with their antenna side toward the radio. */
   turned: string[];
@@ -159,6 +164,8 @@ class Compiler {
   /** Whether a formula found a part by the name that it gets from its place, such as "Reflector". */
   guessed = false;
   private strands: Strand[] = [];
+  private crossings = new Map<string, { at: number; henries: number }>();
+  private shorter: Record<string, number> = {};
   private supports: Compiled["supports"] = [];
   private busy = new Set<string>();
   private left = new Set<string>();
@@ -203,6 +210,7 @@ class Compiler {
     this.connectLines();
     for (const b of this.p.blocks) if (conducts(b) && this.rails[b.id]) this.cuts.set(b.id, this.cutsOn(b, this.rails[b.id]));
     this.makeJoints();
+    this.crossBooms();
     for (const b of this.p.blocks) if (b.type === "gamma") this.rod(b);
     for (const b of this.p.blocks) if (b.type === "load" && b.kind === "linear") this.folded(b);
     for (const b of this.p.blocks) {
@@ -231,7 +239,7 @@ class Compiler {
     this.issues.sort((a, b) => order[a.level] - order[b.level]);
     return {
       strands: this.strands, supports: this.supports, ports, parts, values: this.values, places: this.places, along: this.along, ties: [...this.ties.values()],
-      rails: this.rails, names: this.names, turned: [...this.turned], outward: this.order, same: this.same, touch: this.touch, issues: this.issues, ok: !this.issues.some((i) => i.level === "error"),
+      rails: this.rails, shorter: this.shorter, names: this.names, turned: [...this.turned], outward: this.order, same: this.same, touch: this.touch, issues: this.issues, ok: !this.issues.some((i) => i.level === "error"),
     };
   }
 
@@ -637,6 +645,19 @@ class Compiler {
     }
   }
 
+  /** A metal boom takes some inductance from every element that crosses it, connected or not. The second conductor of a folded dipole keeps clear of it. */
+  private crossBooms() {
+    for (const b of this.p.blocks) {
+      const t = this.ties.get(`${b.id}.mount`), mine = this.rails[b.id], rail = t && this.rails[t.on];
+      if (!t || !mine || !rail || !onMetalBoom(b, this.p) || isFolded(b, this.p) || t.d < 0 || t.d > rail.length) continue;
+      const boom = this.byId.get(t.on)!, wide = this.val(boom, "diameter"), wall = propText(boom, "wall") ? this.val(boom, "wall") : wide / 20, own = reach(mine.points, t.at);
+      const henries = takenBy({ boom: wide, wall, element: this.val(b, "diameter"), gap: propText(b, "crosses") === "top" ? this.val(b, "gap") : null, bonded: t.joined, ends: [t.d, rail.length - t.d] });
+      if (!(henries > 0)) continue;
+      this.crossings.set(b.id, { at: own, henries });
+      this.shorter[b.id] = shorterBy(henries, mine.length, this.val(b, "diameter"), LIGHT / this.o.designMHz);
+    }
+  }
+
   /**
    * How far a metal support is moved to the side, so that what it only holds doesn't touch it. One that is connected to everything on it stays
    * where it is. Radials connected to a mast go where it goes.
@@ -713,13 +734,22 @@ class Compiler {
   }
 
   private strand(b: Block, pieces: Piece[], ends: [string, string], material = propText(b, "material"), insulation = propText(b, "insulation")) {
-    if (pieces.length) this.strands.push({ block: b.id, pieces, ends, material, insulation });
+    if (!pieces.length) return;
+    const strand: Strand = { block: b.id, pieces, ends, material, insulation };
+    this.strands.push(strand);
+    return strand;
   }
 
   /** Turns a conductor into strands, from one cut to the next. */
   private divide(b: Block, pieces: Piece[], material?: string, insulation?: string) {
     const length = this.rails[b.id].length, [first, last] = this.endNodes(b), cuts = this.cuts.get(b.id)!.sort((x, y) => x.d - y.d), radius = this.val(b, "diameter") / 2;
-    const put = (from: number, to: number, ends: [string, string]) => this.strand(b, slice(pieces, from, to), ends, material, insulation);
+    const over = this.crossings.get(b.id);
+    const put = (from: number, to: number, ends: [string, string]) => {
+      const strand = this.strand(b, slice(pieces, from, to), ends, material, insulation);
+      if (!strand || !over || over.at < from - this.same || over.at > to + this.same) return;
+      const edge = over.at < from + this.same || over.at > to - this.same; // divided right there, so that each side gets half
+      strand.boom = { at: Math.min(Math.max(over.at - from, 0), to - from), henries: over.henries / (edge ? 2 : 1) };
+    };
     let start = first, from = 0, before: Cut | null = null;
     for (const c of cuts) {
       if (c.d < this.slot && c.left !== c.right) { this.join(start, c.left); start = c.right; continue; }

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { compile, connect, liftRadialsFix, mesh, removeLine, parseProject, type Project, updateBlock, withDetail } from "@app/core";
+import { type Block, compile, connect, liftRadialsFix, mesh, removeLine, parseProject, type Project, updateBlock, withDetail } from "@app/core";
 import { Cancelled, EngineError, type FrequencyResult, gridFor, isNec2, NEC2_FILES, NEC2_RULES, Nec2Engine, plan } from "@app/engines";
 import { addPart, bandOf, design, DESIGNS, designMHz, groundOf, middleOf, STARTERS } from "@app/parts";
 import { combine, figures, Simulator, solveFeed, type Update } from "../src/index.ts";
@@ -27,6 +27,14 @@ async function solve(p: Project, band = p.bands[0]) {
   const s = solveFeed(c.parts, c.ports, r!.y, f)!, d = r!.y[0] ** 2 + r!.y[1] ** 2;
   return { c, m, r: r!, issues: engine.review(c, m, ground, f), z: { re: r!.y[0] / d, im: -r!.y[1] / d }, figures: figures(combine(r!, s.ports, s.powerIn)!) };
 }
+
+/** A beam on 2 m whose elements cross a boom of wood or metal. `less` shortens them, in meters. */
+const beam = (boom: Partial<Block>, bonded: boolean, less: Record<string, number> = {}): Project => {
+  const rod = (id: string, at: string, length: number, more: Partial<Block> = {}): Block => ({ id, type: "element", length: `${length - (less[id] ?? 0)} m`, orientation: "across", diameter: "6 mm", material: "aluminum", mount: { on: "boom", at, ...(bonded && !more.fed ? { bonded } : {}) }, ...more });
+  return { name: "t", site: { soil: "average" }, bands: ["2m"], wires: [["radio.antenna.pin", "driven.arm1"], ["radio.antenna.shield", "driven.arm2"]], blocks: [
+    { id: "mast", type: "mast", height: "10 m", mount: { on: "ground" } }, { id: "boom", type: "boom", length: "1 m", mount: { on: "mast", at: "top" }, ...boom },
+    rod("reflector", "0.1 m", 1.01), rod("driven", "0.45 m", 0.96, { fed: true }), rod("director", "0.8 m", 0.9), { id: "radio", type: "radio" }] };
+};
 
 describe("NEC-2", () => {
   it("is recognized, and refuses files that were changed or are missing", async () => {
@@ -82,6 +90,13 @@ describe("NEC-2", () => {
     }
   });
 
+  it("makes elements on a metal boom act as if they were shorter", async () => {
+    const metal = beam({ metal: true, diameter: "25 mm" }, true), a = await solve(metal), b = await solve(beam({}, false, a.c.shorter)), wood = await solve(beam({}, false));
+    expect(Math.hypot(a.z.re - b.z.re, a.z.im - b.z.im)).toBeLessThan(2.5); expect(Math.abs(a.figures.frontToBack! - b.figures.frontToBack!)).toBeLessThan(1.2); expect(a.figures.frontToBack!).toBeLessThan(wood.figures.frontToBack! - 3);
+    // The segment across the feedpoint gets what the boom takes from both sides of it.
+    const all = plan(a.m).wires, sum = (list: typeof all) => list.flatMap((w) => w.boom ?? []).reduce((t, x) => t + x.henries, 0), own = all.filter((w) => w.block === "driven");
+    expect(own.filter((w) => w.boom?.length)).toEqual([own.at(-1)]); expect(own.at(-1)!.segments).toBe(1); expect(sum(all)).toBeCloseTo(sum(a.m.wires), 15);
+  });
   it("refuses buried radials, and the offered fix brings a result", async () => {
     const p = starter("vertical"), a = prepare(p, "40m");
     expect(engine.review(a.c, a.m, a.ground, 7.15)).toContainEqual(expect.objectContaining({ level: "error", code: "engine-buried", block: "radials" }));
@@ -201,8 +216,8 @@ describe("NEC-2", () => {
   });
 
   it("doesn't blame the feed system when NEC-2 has power coming out of the antenna", async () => {
-    // A rod that nearly touches a thick boom. The coax then gets power from both ends, and half the detail can't be solved at all.
-    const all: Update[] = [], sim = new Simulator(engine), yagi = design(DESIGNS.find((d) => d.id === "gamma-yagi")!, ["70cm"]), p = { ...yagi, blocks: yagi.blocks.map((b) => (b.type === "boom" ? { ...b, diameter: "45 mm" } : b)) };
+    // A rod that touches a thick boom. The coax then gets power from both ends.
+    const all: Update[] = [], sim = new Simulator(engine), yagi = design(DESIGNS.find((d) => d.id === "gamma-yagi")!, ["70cm"]), p = { ...yagi, blocks: yagi.blocks.map((b) => (b.type === "boom" ? { ...b, diameter: "40 mm" } : b.type === "gamma" ? { ...b, length: "31.8 mm", series: "3.9 pF" } : b)) };
     await sim.solve({ project: p, band: "70cm", quality: "fine" }, (u) => all.push(u), never);
     expect(all.at(-1)!.answer!.focus).not.toBeNull(); expect(all.at(-1)!.issues.map((i) => i.code)).toEqual(["engine-rod"]);
     expect(await sim.stability(p, "70cm", undefined, never)).toMatchObject({ stable: false, reason: expect.stringContaining("which is impossible") });

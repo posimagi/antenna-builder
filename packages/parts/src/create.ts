@@ -185,8 +185,9 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
         type: "element", length, fed: part === "driven", orientation: "across", diameter,
         material: boom ? "aluminum" : "copper", ...(part === "driven" ? { id: p.blocks.some((b) => b.id === "driven") ? undefined : "driven" } : {}),
       };
-      // On a metal boom, it is held like the others: those that aren't fed in the middle are all bonded, or none is.
+      // On a metal boom, it is held like the others, and crosses it like them: those that aren't fed in the middle are all bonded, or none is.
       const others = p.blocks.filter((b) => b.type === "element" && b.fed !== true && b.mount?.on === boom?.id), bonded = part === "parasitic" && boom?.metal === true && others.length > 0 && others.every((b) => b.mount!.bonded === true);
+      if (boom?.metal === true && others.length) for (const k of ["crosses", "gap"]) if (others[0][k] !== undefined && others.every((b) => b[k] === others[0][k])) it[k] = others[0][k];
       return wired(mount ? put({ ...it, mount: bonded ? { ...mount, bonded: true } : mount }) : addClear(p, [...onSupport(p).map((m) => ({ ...it, mount: m })), it]));
     }
     case "vertical": {

@@ -66,7 +66,8 @@ Can be on: a mast, a tree, a building, an anchor point.
 | `heading` | Points toward. Compass bearing: 0° is north, 90° is east. | angle | `0 deg` |
 | `attach` | Held at. The point of the boom that sits on the mast. | place | `center` |
 | `metal` | Made of. Only conductive materials contribute to the calculation. | `false`: wood or fiberglass<br>`true`: metal | `false` |
-| `diameter` | Diameter. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `50 mm` |
+| `diameter` | Diameter. For a square boom, enter 1.18 times its side. | length | `50 mm` |
+| `wall` | Wall. How thick the metal is. It matters for insulated elements that go through the boom. | length | 5% of the diameter |
 
 No terminals.
 
@@ -88,6 +89,8 @@ Can be on: a boom, a mast, `ground`, a tree, a building, an anchor point.
 | `fold spacing` | Spacing. Between the centers of the two conductors, in air. The plastic of ribbon line makes a difference that isn't included. | length | `50 mm` |
 | `fold diameter` | Second diameter. A thicker second conductor raises the impedance, a thinner one lowers it. | length | the same |
 | `diameter` | Diameter. A wire gauge such as 14 AWG, or a diameter such as 25 mm or 1/2 in. | length | `25 mm` |
+| `crosses` | Crosses it. A metal boom makes an element act shorter, most of all one that goes through and is connected. | `through`: through the middle<br>`top`: on top | `through` |
+| `gap` | Gap to it. From the metal of the boom to the element. 0 if they touch. | length | `0 mm` |
 | `material` | Material | `copper`<br>`aluminum`<br>`steel`: galvanized steel<br>`stainless`: stainless steel<br>`perfect`: lossless | `copper` |
 | `insulation` | Insulation. Adds a few percent of electrical length. Thin is 0.4 mm of plastic, and house wire has 0.8 mm. The effect is an estimate. | `none`: bare<br>`thin`<br>`pvc`: house wire | `none` |
 | `taper` | Tube sections. From the center outward: diameter x length, such as 25 mm x 1.8 m, 19 mm x 1.7 m, 12 mm. The last one runs to the tip. | text | one diameter |

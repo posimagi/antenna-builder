@@ -104,6 +104,9 @@ export const feedPlace = (b: Block): string => {
   return typeof f === "string" && f ? f : b.type === "element" && isUpright(b) ? "base" : "center";
 };
 const endFed = (b: Block) => /^(base|start|end|top|near|far|end1|end2|0+([.,]0*)?\s*(m|cm|mm|ft|in|'|"|%)?|100([.,]0*)? ?%)$/i.test(feedPlace(b).trim());
+/** An element that crosses a boom made of metal, which takes some inductance from it. */
+export const onMetalBoom = (b: Block, p: Project) => { const on = b.type === "element" ? parentOf(b, p) : undefined; return on?.type === "boom" && on.metal === true; };
+const crossesOnTop = (b: Block) => b.crosses === "top";
 /** Fed through a rod beside it. Such a conductor has no gap of its own, whatever its other settings say. */
 export const isMatched = (b: Block, p: Project) => p.blocks.some((x) => x.type === "gamma" && x.mount?.on === b.id);
 /** Connected to the feedline, at a feedpoint of its own or through a gamma match. */
@@ -199,7 +202,9 @@ export const SPECS: Record<BlockType, BlockSpec> = {
       { key: "length", label: "Length", kind: "length", default: "5.4 m", min: 1e-5, max: 1000 },
       { key: "heading", label: "Points toward", kind: "angle", default: "0 deg", help: "Compass bearing: 0° is north, 90° is east." },
       { key: "attach", label: "Held at", kind: "place", default: "center", help: "The point of the boom that sits on the mast." },
-      ...metalProps("50 mm"),
+      ...metalProps("50 mm").map((x) => (x.key === "diameter" ? { ...x, help: "For a square boom, enter 1.18 times its side." } : x)),
+      { key: "wall", label: "Wall", kind: "length", default: "", min: 1e-6, max: 1, empty: "5% of the diameter", help: "How thick the metal is. It matters for insulated elements that go through the boom.",
+        when: (b, p) => b.metal === true && p.blocks.some((x) => x.mount?.on === b.id && onMetalBoom(x, p) && !crossesOnTop(x) && x.mount.bonded !== true) },
     ],
     terminals: () => [],
   },
@@ -218,7 +223,10 @@ export const SPECS: Record<BlockType, BlockSpec> = {
       { key: "folded", label: "Conductors", kind: "flag", default: false, when: isSplit, choices: [["false", "One"], ["true", "Two (folded)"]], help: "Two make a folded dipole, with about four times the impedance." },
       { key: "foldSpacing", label: "Spacing", kind: "length", default: "50 mm", min: 1e-6, max: 10, when: (b, p) => isSplit(b, p) && b.folded === true, help: "Between the centers of the two conductors, in air. The plastic of ribbon line makes a difference that isn't included." },
       { key: "foldDiameter", label: "Second diameter", kind: "length", default: "", min: 1e-7, max: 2, empty: "the same", when: (b, p) => isSplit(b, p) && b.folded === true, help: "A thicker second conductor raises the impedance, a thinner one lowers it." },
-      wireSize("25 mm", "Diameter"), MATERIAL, INSULATION,
+      wireSize("25 mm", "Diameter"),
+      { key: "crosses", label: "Crosses it", kind: "choice", default: "through", when: onMetalBoom, choices: [["through", "Through the middle"], ["top", "On top"]], help: "A metal boom makes an element act shorter, most of all one that goes through and is connected." },
+      { key: "gap", label: "Gap to it", kind: "length", default: "0 mm", min: 0, max: 1, when: (b, p) => onMetalBoom(b, p) && crossesOnTop(b), help: "From the metal of the boom to the element. 0 if they touch." },
+      MATERIAL, INSULATION,
       { key: "taper", label: "Tube sections", kind: "text", default: "", when: (b) => !isUpright(b),
         empty: "one diameter", help: "From the center outward: diameter x length, such as 25 mm x 1.8 m, 19 mm x 1.7 m, 12 mm. The last one runs to the tip." },
       SEGMENTS,

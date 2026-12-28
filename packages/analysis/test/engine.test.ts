@@ -32,6 +32,13 @@ async function solve(p: Project, f: number, pattern = false, quality: "fine" | "
 const close = (z: { re: number; im: number }, re: number, im: number, tol: number) => {
   expect(Math.hypot(z.re - re, z.im - im), `${z.re.toFixed(2)} ${z.im.toFixed(2)}j against ${re} ${im}j`).toBeLessThan(tol);
 };
+/** A beam on 2 m whose elements cross a boom of wood or metal. `less` shortens them, in meters. */
+const beam = (boom: Partial<Block>, bonded: boolean, less: Record<string, number> = {}): Project => {
+  const rod = (id: string, at: string, length: number, more: Partial<Block> = {}): Block => ({ id, type: "element", length: `${length - (less[id] ?? 0)} m`, orientation: "across", diameter: "6 mm", material: "aluminum", mount: { on: "boom", at, ...(bonded && !more.fed ? { bonded } : {}) }, ...more });
+  return { name: "t", site: { soil: "average" }, bands: ["2m"], wires: [["radio.antenna.pin", "driven.arm1"], ["radio.antenna.shield", "driven.arm2"]], blocks: [
+    { id: "mast", type: "mast", height: "10 m", mount: { on: "ground" } }, { id: "boom", type: "boom", length: "1 m", mount: { on: "mast", at: "top" }, ...boom },
+    rod("reflector", "0.1 m", 1.01), rod("driven", "0.45 m", 0.96, { fed: true }), rod("director", "0.8 m", 0.9), { id: "radio", type: "radio" }] };
+};
 /** Whatever is wired to the feedpoint, straight to the radio. */
 const direct = (a: string, b: string): [string, string][] => [["radio.antenna.pin", a], ["radio.antenna.shield", b]];
 
@@ -209,6 +216,15 @@ describe.skipIf(!path)("with NEC-5", () => {
     expect(bare.deck).toMatch(/^GR 0 4/m); expect(pvc.deck).not.toMatch(/^GR/m); // nothing to lose, and something to lose
     expect(pvc.deck.match(/^GW/gm)!.length).toBe(bare.deck.match(/^GW/gm)!.length + 3 * bare.m.symmetry!.sector);
     expect(pvc.x - bare.x).toBeGreaterThan(60); // the insulation makes the wire longer electrically
+  });
+  it("makes elements on a metal boom act as if they were shorter, whether they are connected to it or not", async () => {
+    const on = (p: Project) => solve(p, 145, true, "fine", NEC5_RULES), wood = await on(beam({}, false));
+    for (const [bonded, diameter] of [[true, "25 mm"], [false, "25 mm"], [true, "40 mm"]] as const) {
+      const metal = await on(beam({ metal: true, diameter }, bonded)), short = await on(beam({}, false, metal.c.shorter));
+      expect(Object.keys(metal.c.shorter)).toHaveLength(3); close(metal.z, short.z.re, short.z.im, 2.5);
+      expect(metal.figures!.gain).toBeCloseTo(short.figures!.gain, 0); expect(Math.abs(metal.figures!.frontToBack! - short.figures!.frontToBack!)).toBeLessThan(1.2);
+      expect(metal.figures!.frontToBack!).toBeLessThan(wood.figures!.frontToBack! - 2); // so leaving it out would be wrong by more than that
+    }
   });
   it("handles a dipole made from parts on every band, from 136 kHz to 250 GHz", async () => {
     for (const b of BANDS) {

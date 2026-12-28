@@ -151,8 +151,11 @@ function putMount(p: Project, id: string, key: string, m: Mount | undefined, mor
   return updateBlock(p, id, { via: via.length ? via : undefined, ...more });
 }
 
+/** Settings about how a part is held, shown with the support instead of further up. */
+const MOUNTING = ["crosses", "gap"];
+
 function MountFields({ b, which, label }: { b: Block; which: string; label: string }) {
-  const project = useApp((s) => s.project), names = useApp((s) => s.compiled.names), along = useApp((s) => s.compiled.along[b.id]), place = useApp((s) => s.compiled.places[b.id]);
+  const project = useApp((s) => s.project), names = useApp((s) => s.compiled.names), along = useApp((s) => s.compiled.along[b.id]), place = useApp((s) => s.compiled.places[b.id]), shorter = useApp((s) => s.compiled.shorter[b.id]);
   const m = mountAt(b, which), spec = SPECS[b.type], hosts = project.blocks.filter((x) => x.id !== b.id && spec.mountsOn.includes(x.type));
   const host = project.blocks.find((x) => x.id === m?.on), ground = m?.on === "ground", loop = which === "to" && isLoop(b), wire = b.type === "wire";
   const pick = (on: string) => edit((p) => {
@@ -174,6 +177,8 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
       {!standing && <Choice label={label} value={m?.on ?? ""} onPick={pick} options={options} />}
       {host && !loop && <Field label={host.type === "feedline" ? "From antenna end" : "Position on it"} help={host.type === "feedline" ? "Distance along the coax from its antenna end." : "A place such as its center, a distance along it, or a percentage."} kind="place" value={m?.at ?? (host.type === "feedline" ? "" : usualPlace(host))} computed={which === "mount" ? along : undefined} places={placesOn(host)} put={(p, t) => change({ at: t || undefined })(p)} check={bad} />}
       {canBond && <Choice label="Electrically" value={String(m?.bonded === true)} options={[["true", "Connected to it"], ["false", "Insulated from it"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
+      {which === "mount" && spec.props.filter((s) => MOUNTING.includes(s.key) && s.when!(b, project)).map((s) => <Prop key={s.key} b={b} s={s} />)}
+      {which === "mount" && shorter !== undefined && <Computed label="Boom effect" value={`${format(+shorter.toPrecision(2), "length", units())} shorter`} from="How much shorter the element acts on this boom. Computed from both diameters and the mounting." />}
       {loop && <Choice label="At the start" value={String(m?.bonded === true)} options={[["false", "Open (feedpoint)"], ["true", "Joined"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
       {turns && <Field label={host!.type === "boom" ? "Rolled by" : "Broadside toward"} kind="angle" value={m?.turn ?? "0 deg"} put={(p, t) => change({ turn: t || undefined })(p)} check={bad} help={host!.type === "boom" ? "Turns it about the boom. 90° makes it vertical." : "Compass bearing: 0° is north, 90° is east."} />}
       {ground && (b.type === "element" ? ["North", "West", isUpright(b) ? "Height of base" : "Height"] : wire ? ["North", "West", "Height"] : ["North", "West"]).map((l, i) => (
@@ -359,7 +364,7 @@ export function Inspector() {
           onChange={(e) => { const t = e.target.value; beginGesture(false); edit((p) => updateBlock(p, b.id, { name: t.trim() ? t : undefined })); }}
           onKeyDown={(e) => { if (e.key === "Enter") endGesture(); if (e.key === "Escape" && useApp.getState().gesture) { endGesture(false); e.stopPropagation(); } }} />
         {what && what !== b.name && <p className="about">{what}</p>}
-        {spec.props.filter((s) => !s.when || s.when(b, project)).map((s) => <div key={s.key}><Prop b={b} s={s} />{s.key === "length" && <Trim b={b} />}</div>)}
+        {spec.props.filter((s) => !MOUNTING.includes(s.key) && (!s.when || s.when(b, project))).map((s) => <div key={s.key}><Prop b={b} s={s} />{s.key === "length" && <Trim b={b} />}</div>)}
         <MatchIt b={b} />
         {b.type === "wire" ? <><h3>Tied to</h3><MountFields b={b} which="from" label="Near end" /><Bends b={b} /><MountFields b={b} which="to" label="Far end" /></>
           : spec.mountsOn.length > 0 && b.type !== "transformer" && <><h3>Mounting</h3><MountFields b={b} which="mount" label="Mounted on" /></>}

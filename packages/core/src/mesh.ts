@@ -17,6 +17,8 @@ export interface MeshWire {
   conductivity: number | null;
   insulation: { thickness: number; er: number } | null;
   buried: boolean;
+  /** Inductance that a metal boom takes from some of its segments, counted from 1. */
+  boom?: { segment: number; henries: number }[];
 }
 
 /** A source position: a wire of the mesh, and the end of it that the gap is at. */
@@ -117,6 +119,15 @@ function keepApart(wires: MeshWire[], joins: number) {
   });
 }
 
+/** Takes the inductance from the segments beside the boom: from one length of a segment, with the boom in its middle. Too short for the current to change along it. */
+function takeAway(wires: MeshWire[], { at, henries }: NonNullable<Strand["boom"]>) {
+  let from = 0;
+  const all = wires.flatMap((w) => { const each = dist(w.a, w.b) / w.segments; return Array.from({ length: w.segments }, (_, i) => ({ w, segment: i + 1, from, to: (from += each) })); });
+  const here = all.find((s) => at <= s.to) ?? all[all.length - 1], half = (here.to - here.from) / 2;
+  const share = all.map((s) => ({ ...s, over: Math.min(s.to, at + half) - Math.max(s.from, at - half) })).filter((s) => s.over > half * 1e-6), whole = share.reduce((t, s) => t + s.over, 0);
+  for (const { w, segment, over } of share) (w.boom ??= []).push({ segment, henries: (henries * over) / whole });
+}
+
 export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quality, rules: MeshRules): Mesh {
   const less = quality === "coarse" ? 2 : 1, air = (LIGHT / topMHz / 2 / rules.density) * less;
   const wave = soilWavelength(ground, topMHz), soil = Math.min(air * 2, wave / 16);
@@ -203,6 +214,7 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
   });
 
   keepApart(wires, rules.joins);
+  c.strands.forEach((s, i) => { if (s.boom) { const [first, last] = edges.get(i)!; takeAway(wires.slice(first, last + 1), s.boom); } });
 
   const copies = useRing ? useRing.s.copies!.count : 1;
   return {

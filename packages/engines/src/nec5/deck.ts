@@ -1,7 +1,7 @@
 // Writes NEC-5 input. Only conductors and driven terminal pairs go in: lines, transformers, and loads are solved in our code.
 
 import { dist, type Ground, type Mesh, type MeshPort, type Vec3 } from "@app/core";
-import { gridFor, insulated, n, ohmsPerMeter } from "../cards.ts";
+import { boomLoads, gridFor, insulated, n, ohmsPerMeter } from "../cards.ts";
 
 /** Wires of different strands or sizes get their own tag. Copies made by symmetry share their original's tag. */
 const tagOf = (wire: number) => wire + 1;
@@ -23,11 +23,11 @@ export const RING = { most: 0.2 };
 
 /**
  * NEC-5 is several times faster when a ring of radials is written as one radial and a number of copies. But then it ignores the resistance and the
- * insulation of every wire outside the ring, without a word. So a ring is kept only if there is nothing to lose.
+ * insulation of every wire outside the ring, and what a metal boom does to it, without a word. So a ring is kept only if there is nothing to lose.
  */
 function keepsRing(m: Mesh, f: number): boolean {
   const others = m.wires.slice(m.symmetry!.sector);
-  return !others.some((w) => w.insulation) && others.reduce((t, w) => t + (w.conductivity ? ohmsPerMeter(w.radius, w.conductivity, f) * dist(w.a, w.b) : 0), 0) <= RING.most;
+  return !others.some((w) => w.insulation || w.boom) && others.reduce((t, w) => t + (w.conductivity ? ohmsPerMeter(w.radius, w.conductivity, f) * dist(w.a, w.b) : 0), 0) <= RING.most;
 }
 
 export function writeDeck(m: Mesh, points: DeckPoint[]): string {
@@ -46,6 +46,7 @@ export function writeDeck(m: Mesh, points: DeckPoint[]): string {
     const { conductivity, henriesPerMetre: l } = insulated(w);
     if (conductivity) out.push(`LD 5 ${tagOf(i)} 0 0 ${conductivity.toExponential(3)}`);
     if (l) out.push(`LD 2 ${tagOf(i)} 0 0 0 ${l.toExponential(5)} 0`);
+    for (const x of boomLoads(w)) out.push(`LD 2 ${tagOf(i)} ${x.segment} ${x.segment} 0 ${x.henriesPerMetre.toExponential(5)} 0`);
   });
   for (const p of points) {
     const grid = gridFor(m, p.f, p.pattern === "rough");
