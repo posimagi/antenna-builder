@@ -56,9 +56,9 @@ describe("large dishes", () => {
   });
   it("say so when they are too large", () => {
     const p = design(DESIGNS.find((d) => d.id === "dish")!, ["3cm"]), said = (q: Project) => hornIssues(compile(q, { ground: groundOf(q), designMHz: designMHz(q) }), "3cm").filter((i) => i.level === "error").map((i) => i.message);
-    expect(said(p)).toEqual([]); expect(said(updateBlock(p, "dish", { diameter: "29 m" }))).toEqual([]);
-    expect(said(updateBlock(p, "dish", { diameter: "300 m" }))).toEqual(["Dish is 10,007 wavelengths wide on 3 cm. The app can only handle up to 1,000."]);
-    expect(said(updateBlock(p, "horn", { diameter: "4 m", flare: "20 m" }))).toEqual(["Feedhorn is 133 wavelengths wide on 3 cm. The app can only handle up to 100.", "Feedhorn is 667 wavelengths long on 3 cm. The app can only handle up to 500."]);
+    expect(said(p)).toEqual([]); expect(said(updateBlock(p, "dish", { diameter: "28 m" }))).toEqual([]);
+    expect(said(updateBlock(p, "dish", { diameter: "300 m" }))).toEqual(["Dish is 10,507 wavelengths wide on 3 cm. The app can only handle up to 1,000."]);
+    expect(said(updateBlock(p, "horn", { diameter: "4 m", flare: "20 m" }))).toEqual(["Feedhorn is 140 wavelengths wide on 3 cm. The app can only handle up to 100.", "Feedhorn is 700 wavelengths long on 3 cm. The app can only handle up to 500."]);
   });
 });
 

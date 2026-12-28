@@ -44,22 +44,22 @@ export function cableIssues(c: Compiled, band: string): Issue[] {
   const { from, to, label } = bandOf(band), used = new Map<string, string>();
   for (const x of c.parts) if (x.kind === "line") used.set(x.block, x.cable); else if (x.kind === "load" && x.load.kind === "stub" && typeof x.load.line === "string") used.set(x.block, x.load.line);
   return [...used].flatMap(([block, id]) => {
-    const cable = cableOf(id); if (!cable.top || from <= cable.top * 1000) return [];
+    const cable = cableOf(id); if (!cable.top || to <= cable.top * 1000) return [];
     const better = CABLES.filter((x) => x.z0 === cable.z0 && x.top && x.top * 1000 >= to).sort((a, b) => cableLoss(a, 1, to) - cableLoss(b, 1, to))[0];
-    return [{ level: "warn", code: "cable-too-thick", message: `${c.names[block] ?? block} can't be used on ${label}. ${cable.id} works up to ${cable.top} GHz.`, block, prop: "cable", fixes: better ? [setPropFix(`Use ${better.id}`, block, "cable", better.id)] : [] }];
+    return [{ level: "warn", code: "cable-too-thick", message: `${c.names[block] ?? block} can't be used on ${from > cable.top * 1000 ? "" : "all of "}${label}. ${cable.id} works up to ${cable.top} GHz.`, block, prop: "cable", fixes: better ? [setPropFix(`Use ${better.id}`, block, "cable", better.id)] : [] }];
   });
 }
 
 /** A waveguide lets nothing through below a certain frequency, and more than one mode far above it. A dish of a few wavelengths is hardly a mirror. */
 export function hornIssues(c: Compiled, band: string, units?: UnitSystem): Issue[] {
   const a = c.aperture; if (!a) return [];
-  const { from, label } = bandOf(band), wave = LIGHT / from, { feed, reflector } = a, least = feed.kind === "known" ? 0 : wave * CUTOFF[feed.kind], size = feed.kind === "round" ? feed.diameter : feed.kind === "rect" ? feed.width : Infinity, out: Issue[] = [];
+  const { from, to, label } = bandOf(band), wave = LIGHT / from, short = LIGHT / to, { feed, reflector } = a, least = feed.kind === "known" ? 0 : wave * CUTOFF[feed.kind], size = feed.kind === "round" ? feed.diameter : feed.kind === "rect" ? feed.width : Infinity, out: Issue[] = [];
   if (size <= least * 1.01) out.push({ level: "error", code: "horn-cutoff", message: `${c.names[a.horn]} is too narrow for ${label}. A ${feed.kind === "round" ? "round" : "rectangular"} waveguide has to be wider than ${format(least, "length", units)}.`, block: a.horn, prop: feed.kind === "round" ? "diameter" : "width",
     fixes: [setPropFix("Make it wider", a.horn, feed.kind === "round" ? "diameter" : "width", { value: wave * (feed.kind === "round" ? 0.76 : 0.75), kind: "length" }, units)] });
-  else if (feed.kind !== "known" && !feed.flare && size > (feed.kind === "round" ? 1.22 : 1.5) * wave) out.push({ level: "warn", code: "horn-modes", message: `${c.names[a.horn]} is wide enough for other waveguide modes on ${label}. Results are less exact.`, block: a.horn, prop: feed.kind === "round" ? "diameter" : "width", fixes: [] });
+  else if (feed.kind !== "known" && !feed.flare && size > (feed.kind === "round" ? 1.22 : 1.5) * short) out.push({ level: "warn", code: "horn-modes", message: `${c.names[a.horn]} is wide enough for other waveguide modes on ${label}. Results are less exact.`, block: a.horn, prop: feed.kind === "round" ? "diameter" : "width", fixes: [] });
   if (reflector && reflector.diameter < 5 * wave) out.push({ level: reflector.diameter < 2 * wave ? "error" : "warn", code: "small-dish", message: `${c.names[a.dish!]} is only ${+(reflector.diameter / wave).toPrecision(2)} wavelengths wide on ${label}. ${reflector.diameter < 2 * wave ? "It needs at least 2." : "Results are less exact below 5."}`, block: a.dish, prop: "diameter", fixes: [] });
   for (const [id, prop, size, most, is] of [[a.dish, "diameter", reflector?.diameter ?? 0, 1000, "wide"], [a.horn, feed.kind === "rect" ? "width" : "diameter", feed.kind === "round" ? feed.diameter : feed.kind === "rect" ? Math.max(feed.width, feed.height) : 0, 100, "wide"], [a.horn, "flare", feed.kind === "known" ? 0 : feed.flare, 500, "long"]] as const)
-    if (id && size > most * wave) out.push({ level: "error", code: "big-aperture", message: `${c.names[id]} is ${Math.round(size / wave).toLocaleString("en-US")} wavelengths ${is} on ${label}. The app can only handle up to ${most.toLocaleString("en-US")}.`, block: id, prop, fixes: [] });
+    if (id && size > most * short) out.push({ level: "error", code: "big-aperture", message: `${c.names[id]} is ${Math.round(size / short).toLocaleString("en-US")} wavelengths ${is} on ${label}. The app can only handle up to ${most.toLocaleString("en-US")}.`, block: id, prop, fixes: [] });
   return out;
 }
 

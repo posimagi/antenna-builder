@@ -263,6 +263,11 @@ describe("NEC-2", () => {
       expect(f.radiated / low.figures.radiated, `${up} up`).toBeCloseTo(1, 1); expect(Math.abs(f.gain - high.figures.gain), `${up} up`).toBeLessThan(0.4); expect(f.elevation, `${up} up`).toBeLessThan(1);
     }
   });
+  it("doesn't fall in with the lobes of an antenna thousands of wavelengths up", () => {
+    const step = (waves: number) => gridFor({ ground: { kind: "real", er: 13, sigma: 0.005 }, wires: [{ a: [0, 0, waves * 0.002], b: [0.001, 0, waves * 0.002] }] } as never, 299.792458 / 0.002).dTheta;
+    expect([800, 2627, 4587, 8189].map(step)).toEqual([0.0125, 0.0125, 0.01, 0.0125]);
+    for (let w = 900; w < 9000; w += 7) { const lobes = (step(w) * Math.PI * 2 * w) / 180; expect(Math.abs(lobes - Math.round(lobes)), `${w} wavelengths`).toBeGreaterThan(0.05); }
+  });
   it("prints as many directions as the app expects", () => { for (const rough of [true, false]) { const g = gridFor({ ground: { kind: "free" }, wires: [] } as never, 14, rough); expect((g.thetas - 1) * g.dTheta).toBe(180); } });
 });
 

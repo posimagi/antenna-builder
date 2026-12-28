@@ -423,7 +423,8 @@ describe.skipIf(!path)("with NEC-5", () => {
     expect(found(p)).toBeUndefined(); const heliax = updateBlock(p, "coax", { cable: "LDF4-50A" }), i = found(heliax)!;
     expect(i).toMatchObject({ level: "warn", block: "coax", prop: "cable" }); expect(i.message).toBe("Coax can't be used on 3 cm. LDF4-50A works up to 8.8 GHz.");
     expect(i.fixes.map((x) => x.label)).toEqual(["Use LMR-400"]); expect(found(i.fixes[0].apply(heliax))).toBeUndefined();
-    expect(found({ ...heliax, bands: ["3cm", "6cm"] }, "6cm")).toBeUndefined(); // each band by itself
+    expect(found({ ...heliax, bands: ["3cm", "5cm"] }, "5cm")).toBeUndefined(); // each band by itself
+    expect(found(updateBlock(p, "coax", { cable: "LMR-600" }))?.message).toBe("Coax can't be used on all of 3 cm. LMR-600 works up to 10.3 GHz.");
     for (const band of BANDS) expect(found(design(STARTERS.find((s) => s.id === "dipole")!, [band.id]), band.id), band.id).toBeUndefined();
   });
   it("lets a project and a part decide on their segments", async () => {

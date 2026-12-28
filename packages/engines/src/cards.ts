@@ -27,18 +27,21 @@ export function ohmsPerMeter(radius: number, conductivity: number, f: number) {
   return 1 / (Math.PI * conductivity * (skin < radius ? skin * (2 * radius - skin) : radius * radius));
 }
 
+/** How far a step is from a whole number of lobes, 0 to 0.5. At 0, it hits each lobe at the same spot, and the average over them is wrong. */
+const spread = (step: number, tall: number) => { const lobes = (step * Math.PI * tall) / 180; return Math.abs(lobes - Math.round(lobes)); };
 /**
  * Directions of the pattern. An antenna that is many wavelengths up has many narrow lobes, above one another. Steps of 2° would then miss the lobes, or hit
  * only the gaps between them, and gain, best angle, and radiated power would all be wrong. So the steps get finer with the height in wavelengths, where the
  * reflection in the soil counts as well. Around the compass, 5° is enough up to a length of 8 wavelengths.
  *
  * Each lobe gets at least seven steps, down to 0.25°. From there on, there are so many lobes that two and a half steps for each still find the strongest.
+ * With more than 900 wavelengths, not every lobe gets a step. The averages are still right, as long as the steps don't fall in with the lobes.
  */
 export function gridFor(m: Mesh, f: number, rough = false): Grid {
   const free = m.ground.kind === "free", lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], wave = 299.792458 / f;
   for (const w of m.wires) for (const q of [w.a, w.b]) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], q[i]); hi[i] = Math.max(hi[i], q[i]); }
   const long = Math.hypot(hi[0] - lo[0], hi[1] - lo[1]) / wave, tall = (free ? hi[2] - lo[2] : 2 * hi[2]) / wave, most = free ? 3 : 2;
-  const up = [most, 1, 0.5, 0.25].find((x) => x * tall <= 8) ?? [0.25, 0.1, 0.05, 0.025].find((x) => x * tall <= 23) ?? 0.0125, round = [5, 3].find((x) => x * long <= 40) ?? 2;
+  const up = [most, 1, 0.5, 0.25].find((x) => x * tall <= 8) ?? [0.25, 0.1, 0.05, 0.025].find((x) => x * tall <= 23) ?? (spread(0.0125, tall) < spread(0.01, tall) ? 0.01 : 0.0125), round = [5, 3].find((x) => x * long <= 40) ?? 2;
   const dTheta = !rough ? up : up < most ? up * 2 : free ? 5 : 3, dPhi = !rough ? round : round < 5 ? round * 2 : 10;
   return { thetas: (free ? 180 : 90) / dTheta + 1, phis: 360 / dPhi + 1, dTheta, dPhi };
 }
