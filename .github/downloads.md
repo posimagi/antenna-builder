@@ -2,13 +2,11 @@
 
 | System | File |
 |---|---|
-| Windows 10 and later | The one that ends in `-setup.exe` |
-| Windows, without installing | The one that ends in `-portable.exe` |
-| macOS, Apple Silicon | The one that ends in `-arm64.dmg` |
-| macOS, Intel | The one that ends in `-x64.dmg` |
-| Linux | The one that ends in `.AppImage`, or in `.deb` for Debian and Ubuntu |
+| Windows 10 or newer (installer) | [antenna-builder-VERSION-win-x64-setup.exe](https://github.com/posimagi/antenna-builder/releases/download/vVERSION/antenna-builder-VERSION-win-x64-setup.exe) |
+| Windows 10 or newer (portable) | [antenna-builder-VERSION-win-x64-portable.exe](https://github.com/posimagi/antenna-builder/releases/download/vVERSION/antenna-builder-VERSION-win-x64-portable.exe) |
+| macOS Apple Silicon | [antenna-builder-VERSION-mac-arm64.dmg](https://github.com/posimagi/antenna-builder/releases/download/vVERSION/antenna-builder-VERSION-mac-arm64.dmg) |
+| macOS Intel | [antenna-builder-VERSION-mac-x64.dmg](https://github.com/posimagi/antenna-builder/releases/download/vVERSION/antenna-builder-VERSION-mac-x64.dmg) |
+| Debian, Ubuntu, Linux Mint | [antenna-builder-VERSION-linux-amd64.deb](https://github.com/posimagi/antenna-builder/releases/download/vVERSION/antenna-builder-VERSION-linux-amd64.deb) |
+| Other Linux | [antenna-builder-VERSION-linux-x86_64.AppImage](https://github.com/posimagi/antenna-builder/releases/download/vVERSION/antenna-builder-VERSION-linux-x86_64.AppImage) |
 
-The files aren't signed, so Windows and macOS show a warning the first time. [INSTALL.md](https://github.com/posimagi/antenna-builder/blob/main/INSTALL.md) says how to open the app
-on each system. The files that end in `.yml` and `.blockmap` are for updates from within the app.
-
-NEC-2 is included. NEC-4.2 and NEC-5 are licensed separately by Lawrence Livermore National Laboratory.
+Additional details and instructions on how to build from source can be found in [INSTALL.md](https://github.com/posimagi/antenna-builder/blob/main/INSTALL.md).
