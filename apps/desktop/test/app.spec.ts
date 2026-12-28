@@ -762,6 +762,10 @@ test("the keyboard goes from a part to its settings and back, and Esc takes back
   await list.selectOption("End"); await expect(place).toHaveValue("End"); await page.keyboard.press("Control+z"); await expect(place).toHaveValue(at); // taken back from the list itself
   await length.fill("9"); await length.press("Enter"); await expect(length).toHaveValue("9 m"); await length.press("Control+z"); await expect(length).toHaveValue(was); // and from a field, once it is applied
   await length.fill("8"); await length.press("Delete"); await expect(driven).toBeVisible(); // these keys belong to the field
+  // A shortcut in the middle of typing applies it, and typing goes on. After a part is deleted, the keyboard is in the drawing.
+  await app.evaluate(({ dialog }) => { dialog.showSaveDialog = (async () => ({ canceled: true, filePath: "" })) as never; });
+  await length.fill("9.5"); await page.keyboard.press("Control+s"); await expect(length).toHaveValue("9.5 m"); await expect(length).toBeFocused();
+  await driven.focus(); await page.keyboard.press("Delete"); await expect(driven).toHaveCount(0); await expect(page.locator("main")).toBeFocused();
 });
 
 test("a selected line says what it connects, and an open connector says so once", async ({ page }) => {

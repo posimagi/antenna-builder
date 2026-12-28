@@ -81,7 +81,9 @@ export function runKey(e: KeyboardEvent, field: "typing" | "idle" | null): boole
   const keys = pressed(e), c = all.find((x) => (x.keys === keys || x.also?.includes(keys)) && (x.always || !field || (field === "idle" && (e.ctrlKey || e.metaKey))));
   if (!c) return false;
   e.preventDefault();
-  if (field === "typing" && !c.aside) (e.target as HTMLElement).blur(); // applies what was typed
+  const el = e.target as HTMLElement, typing = field === "typing" && !c.aside;
+  if (typing) el.blur(); // applies what was typed
   if (!c.off?.(useApp.getState())) c.run();
+  if (typing) requestAnimationFrame(() => { if (el.isConnected && document.activeElement === document.body) el.focus({ preventScroll: true }); }); // and typing goes on, after saving for example
   return true;
 }

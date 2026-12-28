@@ -345,6 +345,7 @@ export function deleteSelection() {
   const { selected, line, project, settings } = useApp.getState();
   if (selected) edit((p) => removePart(p, selected, settings.units), { selected: null });
   else if (line !== null && project.wires[line]) { const both = cableAt(project, line); edit((p) => ({ ...p, wires: p.wires.filter((_, i) => !both.includes(i)) }), { line: null }); }
+  requestAnimationFrame(() => { if (document.activeElement === document.body) document.querySelector("main")?.focus({ preventScroll: true }); }); // what had the focus is gone
 }
 
 /** A copy beside the original, unmounted parts included. Lines aren't copied. */
