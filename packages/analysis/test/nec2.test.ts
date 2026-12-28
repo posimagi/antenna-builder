@@ -206,6 +206,11 @@ describe("NEC-2", () => {
     expect(await said(updateBlock(short, "coax", { length: "900 m" }), "20m")).toEqual([["Almost no power reaches the antenna. Coax absorbs it.", "coax"]]);
   });
 
+  it("lists a loss that is next to nothing if it is a share of the little that is left", async () => {
+    const losses = async (length: string) => { let last: Update | undefined; await new Simulator(engine).solve({ project: updateBlock(starter("dipole"), "coax", { length }), band: "20m", quality: "fine" }, (u) => { last = u; }, never); return last!.answer!.focus!.losses; };
+    for (const length of ["10 m", "800 m"]) expect((await losses(length)).map((l) => l.kind), length).toEqual(["part", "ground", "wire", "radiated"]);
+    expect((await losses("800 m")).find((l) => l.kind === "wire")!.watts).toBeLessThan(0.05);
+  });
   it("finds out without soil whether the power adds up, and how far off the gain is", async () => {
     // Over soil, what NEC-2 loses looks like ground loss. NEC-5 has 0.45 dB less gain for the first, 0.87 dB more for the second, and the same for the rest.
     const sim = new Simulator(engine), rate = async (p: Project, band: string) => (await sim.stability(p, band, undefined, never))!, made = (id: string, band: string) => design(DESIGNS.find((d) => d.id === id)!, [band]);

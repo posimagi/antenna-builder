@@ -331,6 +331,7 @@ function assemble(c: Compiled, m: Mesh, known: Known, wanted: number[], focus: n
 /**
  * Where the power goes. The parts of the feed system come first, from the radio outward, then the ground, and then the conductors. Everything but the
  * ground is computed one by one. Over real ground, what is left warms the soil. The rows always add up to the power from the radio.
+ * Next to nothing is left out, unless it is a share of what is left at the antenna: after a coax that takes 99 W, 0.05 W can be 0.2 dB.
  */
 function powerOf(c: Compiled, s: FeedSolution, f: PatternFigures, wire: number | null, soil: boolean): { figures: PatternFigures; losses: Loss[] } {
   const parts = Object.entries(s.parts).filter(([, r]) => r.lost > 0).map(([block, r]): Loss => ({ kind: "part", block, label: `${c.names[block] ?? block} loss`, watts: r.lost }));
@@ -342,7 +343,7 @@ function powerOf(c: Compiled, s: FeedSolution, f: PatternFigures, wire: number |
     { kind: "wire", block: null, label: "Resistive loss", watts: wire ?? 0 },
     { kind: "error", block: null, label: "Not accounted for", watts: soil ? 0 : rest },
   ];
-  return { figures: { ...f, radiated: sky / s.powerIn }, losses: [...losses.filter((l) => l.watts > s.powerIn * 5e-4), { kind: "radiated", block: null, label: "Radiated", watts: sky }] };
+  return { figures: { ...f, radiated: sky / s.powerIn }, losses: [...losses.filter((l) => l.watts > s.powerIn * 5e-4 || (l.kind !== "error" && l.watts > sky * 0.01)), { kind: "radiated", block: null, label: "Radiated", watts: sky }] };
 }
 
 /** Power that leaves the antenna, or is lost in its coils and in its wire, for each watt that reaches it. Infinite if it gives off power without getting any. */

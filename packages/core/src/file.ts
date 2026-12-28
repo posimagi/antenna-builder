@@ -164,6 +164,7 @@ export function parseProject(text: string, say: Say = () => {}): Project {
   if (v.parts !== null && !isRecord(v.parts)) return fail("“parts” should list parts by name.");
   if (isRecord(v.bands) || typeof v.bands === "boolean") return fail(inWords({ code: "", message: "" }, "bands"));
   if (isRecord(v.name) || Array.isArray(v.name)) return fail("“name” should be a single value.");
+  if (v.layout && !isRecord(v.layout)) say("“layout” isn't a list of places in the drawing. It has no effect.");
   for (const k of Object.keys(v)) if (!TOP.includes(k)) say(`This file has an entry called “${k}”, which isn't known here. It has no effect.`);
   // Also `20 m, 40 m` and `40`
   const names = (x: unknown) => (Array.isArray(x) ? x.map((y) => String(y).trim()) : typeof x === "string" ? x.replace(/(\d)\s+(?=(?:[cm]?m|met(?:er|re)s?)\b)/gi, "$1").split(/[,\s]+/).filter(Boolean) : typeof x === "number" ? [String(x)] : undefined);

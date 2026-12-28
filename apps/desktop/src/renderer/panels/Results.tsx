@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { azimuthCut, elevationCut, gainAt, REACH, reach } from "@app/analysis/pattern";
 import { format } from "@app/core";
 import { bandOf, mhz, middleOf } from "@app/parts";
-import { powerTable, rangeOf, summarize, swrAt } from "../charts/scale.ts";
+import { percent, powerTable, rangeOf, summarize, swrAt } from "../charts/scale.ts";
 import { brief } from "../diagram/layout.ts";
 import { PolarChart } from "../charts/PolarChart.tsx";
 import { Swr } from "../charts/SwrChart.tsx";
@@ -51,7 +51,7 @@ function AllBands() {
       <tbody>{bands.map((id) => {
         const a = answers[id], sum = a?.whole ? summarize(a.points) : null, g = a?.focus?.figures;
         return <tr key={id} className={id === now ? "on" : ""}><td><button className="link" onClick={() => setBand(id)}>{bandOf(id).label}</button></td>
-          {a && g ? <><td>{!sum ? <span className="muted">Calculating…</span> : <>{swrText(sum.best.swr)} at {mhz(sum.best.f)}<small>{sum.usable ? `under 2:1 from ${rangeOf(a.points, sum.best.f, sum.usable)}` : "never under 2:1"}</small></>}</td><td>{db(g.gain, " dBi")}<small title={ABOUT[reach(g)]}>{REACH[reach(g)].label} {db(g[reach(g)])}</small></td><td>{angle(g.elevation)}°</td><td>{Math.round(g.radiated * 100)}%</td></>
+          {a && g ? <><td>{!sum ? <span className="muted">Calculating…</span> : <>{swrText(sum.best.swr)} at {mhz(sum.best.f)}<small>{sum.usable ? `under 2:1 from ${rangeOf(a.points, sum.best.f, sum.usable)}` : "never under 2:1"}</small></>}</td><td>{db(g.gain, " dBi")}<small title={ABOUT[reach(g)]}>{REACH[reach(g)].label} {db(g[reach(g)])}</small></td><td>{angle(g.elevation)}°</td><td>{percent(g.radiated, "<1%")}</td></>
             : unfit[id] ? <td colSpan={4} className="muted" title={unfit[id].why}>{unfit[id].word[0].toUpperCase() + unfit[id].word.slice(1)}</td> : <td colSpan={4} className="muted">Calculating…</td>}</tr>;
       })}</tbody></table></>
   );
@@ -102,7 +102,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
         {focus.pattern.peak ? <Tile label="Beamwidth" value={width(f)} note={old ? `${word} ${width(old.figures)}` : undefined} about={ABOUT.width} />
           : <Tile label={REACH[far].label} value={db(f[far], " dBi")} note={old ? `${word} ${db(old.figures[far])}` : undefined} about={ABOUT[far]} />}
         {horn ? <Tile label="Front-to-back" value="–" about="Not computed for a feedhorn without a dish." /> : <Tile label="Front-to-back" value={high || f.frontToBack < 0.05 ? "none" : `${f.frontToBack.toFixed(1)} dB`} note={old ? `${word} ${old.figures.frontToBack < 0.05 ? "none" : old.figures.frontToBack.toFixed(1)}` : undefined} about={ABOUT.back} />}
-        <Tile label="Radiated" value={`${Math.round(f.radiated * 100)}%`} note={old ? `${word} ${Math.round(old.figures.radiated * 100)}%` : undefined} good={Math.round(f.radiated * 100) > GOOD.radiated} about={ABOUT.radiated} />
+        <Tile label="Radiated" value={percent(f.radiated, "<1%")} note={old ? `${word} ${percent(old.figures.radiated, "<1%")}` : undefined} good={Math.round(f.radiated * 100) > GOOD.radiated} about={ABOUT.radiated} />
       </div>
       {s.stability && !s.stability.stable && <p className="unstable" role="alert"><b>⚠ This calculation isn't stable.</b> {s.stability.reason}</p>}
       <Tabs label="Results" panel="tab-panel" now={tab} onPick={setTab} all={[["swr", "SWR"], ["pattern", "Pattern"], ["power", "Power"], ...(s.project.bands.length > 1 ? [["bands", "All bands"] as const] : [])]} />

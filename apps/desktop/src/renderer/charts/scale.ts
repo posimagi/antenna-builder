@@ -16,7 +16,7 @@ const TICKS: Record<number, number[]> = { 3: [1, 1.5, 2, 2.5, 3], 5: [1, 2, 3, 4
 export const swrTicks = (top: number) => TICKS[top];
 
 /** A share as people read it. A little isn't the same as nothing. */
-export const percent = (share: number) => (share > 0 && share < 0.005 ? "under 1%" : `${Math.round(Math.max(0, share) * 100)}%`);
+export const percent = (share: number, under = "under 1%") => (share > 0 && share < 0.005 ? under : `${Math.round(Math.max(0, share) * 100)}%`);
 
 const decimals = (power: number) => (power >= 1000 ? 0 : power >= 100 ? 1 : power >= 1 ? 2 : Math.min(6, 2 - Math.floor(Math.log10(power))));
 /** Watts, with the decimals that suit the power from the radio. */
