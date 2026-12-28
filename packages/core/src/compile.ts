@@ -370,19 +370,21 @@ class Compiler {
     }) as unknown as Vec3;
   }
 
-  /** A button for each support that carries nothing yet, for something that has none. Without any support, a button for a mast. A horn goes to a dish first. */
+  /** A button for each support that carries nothing yet, for something that has none. Without such a support, a button for a mast. A horn goes to a dish first. */
   private homes(b: Block, prop: string): Fix[] {
     if (!["element", "boom", "wire", "dish", "horn"].includes(b.type) || (prop !== "mount" && prop !== "from")) return [];
     const bare = b.type === "horn" ? this.p.blocks.find((s) => s.type === "dish" && !this.p.blocks.some((x) => x.mount?.on === s.id)) : undefined;
     if (bare) return [setPropsFix(`Mount it on ${this.name(bare.id)}`, b.id, { [prop]: { on: bare.id, at: "focus" } })];
-    if (!this.p.blocks.some((s) => s !== b && SPECS[s.type].family === "support")) return [{ label: "Add a mast", apply: (p) => onNewMast(p, b.id, prop, this.o) }];
+    const mast: Fix[] = b.via?.length ? [] : [{ label: "Add a mast", apply: (p) => onNewMast(p, b.id, prop, this.o) }]; // where a wire with corners would go is anyone's guess
+    if (!this.p.blocks.some((s) => s !== b && SPECS[s.type].family === "support")) return mast;
     const used = new Set(this.p.blocks.flatMap((x) => [x.mount, x.from, x.to, ...(x.via ?? [])].flatMap((m) => m?.on ?? [])));
-    return this.p.blocks.filter((s) => s !== b && SPECS[s.type].family === "support" && SPECS[b.type].mountsOn.includes(s.type) && s.mount?.on && !used.has(s.id) && !(b.type === "wire" && s.mount.on === b.to?.on)).slice(0, 2)
+    const free: Fix[] = this.p.blocks.filter((s) => s !== b && SPECS[s.type].family === "support" && SPECS[b.type].mountsOn.includes(s.type) && s.mount?.on && !used.has(s.id) && !(b.type === "wire" && s.mount.on === b.to?.on)).slice(0, 2)
       .map((s) => {
         const put = setPropsFix(`${b.type === "wire" ? "Tie" : "Mount"} it ${b.type === "wire" ? "to" : "on"} ${this.name(s.id)}`, b.id, { [prop]: { on: s.id, at: s.type === "boom" ? "center" : "top" } });
         // A wire that was meant for a higher support would run into the ground.
         return b.type !== "wire" ? put : { ...put, apply: (p) => { const q = put.apply(p), low = compile(q, this.o).issues.find((i) => i.code === "below-ground" && i.block === b.id); return low?.fixes[0]?.apply(q) ?? q; } };
       });
+    return free.length || b.type === "horn" ? free : mast;
   }
 
   /** Where a mount puts something. Past the end of its support is allowed, and flagged. */
@@ -1673,7 +1675,8 @@ export function compile(p: Project, o: CompileOptions): Compiled {
 function onNewMast(p: Project, id: string, prop: string, o: CompileOptions): Project {
   const poor = (q: Project) => compile(q, o).issues.filter((i) => ["touching", "overlap", "below-ground", "too-short"].includes(i.code)).length;
   const { places } = compile(p, o), north = p.blocks.flatMap((b) => (b.mount?.on === "ground" && places[b.id] ? [places[b.id][0]] : [])), half = LIGHT / o.designMHz / 2, before = poor(p);
-  const spots = north.length ? [Math.max(...north) + half, Math.min(...north) - half] : [0], heights = o.units === "feet" ? [33, 50, 65, 100, 130, 200, 20, 10, 6].map((h) => `${h} ft`) : [10, 15, 20, 30, 40, 60, 6, 3, 2].map((h) => `${h} m`);
+  const far = p.blocks.find((b) => b.id === p.blocks.find((x) => x.id === id)!.to?.on)?.height; // a wire is level if its new mast is as high as what holds its other end
+  const spots = north.length ? [Math.max(...north) + half, Math.min(...north) - half] : [0], usual = o.units === "feet" ? [33, 50, 65, 100, 130, 200, 20, 10, 6].map((h) => `${h} ft`) : [10, 15, 20, 30, 40, 60, 6, 3, 2].map((h) => `${h} m`), heights = far ? [String(far), ...usual] : usual;
   let best = p, least = Infinity;
   for (const x of spots) for (const height of heights) {
     const r = addBlock(p, { type: "mast", height, mount: { on: "ground", ...(x ? { offset: [toInput(x, "length", o.units), toInput(0, "length", o.units), toInput(0, "length", o.units)] } : {}) } });

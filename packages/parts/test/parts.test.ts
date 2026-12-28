@@ -259,6 +259,9 @@ describe("adding", () => {
     const bare = removeBlock(yagi, "mast"), mast = says(bare).find((i) => i.code === "unmounted")!.fixes; expect(mast.map((f) => f.label)).toEqual(["Add a mast"]); expect(says(mast[0].apply(bare)).filter((i) => i.level !== "info")).toEqual([]); // there is nothing to put it on
     const two = says(addPart(yagi, "radio").project).find((i) => i.code === "two-radios")!; expect(two.fixes.map((f) => f.label)).toEqual(["Remove Radio 2"]); expect(says(two.fixes[0].apply(addPart(yagi, "radio").project))).toEqual(says(yagi));
   });
+  it("leaves a second coax alone, whatever the antenna", () => {
+    for (const d of DESIGNS) { const p = design(d, [d.id === "dish" ? "3cm" : "20m"]), q = addPart(p, "feedline"); expect(q.project.wires, d.id).toEqual(p.wires); }
+  });
   it("takes a tower with a gamma match as an antenna, also without its radials", () => {
     const says = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues.map((i) => i.code), p = removePart(design(DESIGNS.find((d) => d.id === "shunt-tower")!, ["80m"]), "radials");
     expect(says(p)).toEqual([]);
@@ -272,6 +275,8 @@ describe("adding", () => {
     for (const band of ["160m", "80m", "20m", "2m", "70cm"]) {
       const made = (id: string) => design(DESIGNS.find((d) => d.id === id)!, [band]);
       for (const id of ["ground-plane", "vertical", "shunt-tower"]) { const p = addPart(made(id), "wire").project; if (says(p).some((i) => i.code === "unmounted")) expect(poor(fix(p, /mast/)), `a wire beside ${id}, ${band}`).toEqual([]); }
+      for (const id of ["efhw", "remote-tuner"]) { const p = removePart(made(id), "near"), q = fix(p, /^Add a mast$/); expect(poor(q), `${id} without its near support, ${band}`).toEqual([]); expect(says(q).some((i) => i.block === "wire"), `${id}, ${band}`).toBe(false); }
+      expect(says(removePart(made("delta"), "apex")).find((i) => i.code === "unmounted")!.fixes).toEqual([]);
       for (const id of ["dipole", "inverted-v", "fan"]) expect(poor(fix(removeBlock(made(id), "mast"), /mast/)), `${id}, ${band}`).toEqual([]);
       const p = addPart(addPart(made("vertical"), "wire").project, "building").project, tied = says(p).some((i) => i.code === "unmounted") ? fix(p, /Tie it/) : p; expect(poor(tied), `a wire on a building, ${band}`).toEqual([]);
     }
@@ -279,7 +284,7 @@ describe("adding", () => {
   it("doesn't offer a wire a boom on the support that holds its other end", () => {
     const p = addPart(removeBlock(design(DESIGNS.find((d) => d.id === "inverted-l")!, ["20m"]), "vertical"), "boom").project;
     expect(p.blocks.find((b) => b.type === "boom")!.mount!.on).toBe("far");
-    expect(compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues.find((i) => i.code === "unmounted" && i.block === "top")!.fixes).toEqual([]);
+    expect(compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues.find((i) => i.code === "unmounted" && i.block === "top")!.fixes.map((f) => f.label)).toEqual(["Add a mast"]);
   });
   it("adds elements to a gamma-matched Yagi, and counterpoises, without running into what is there", () => {
     const poor = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues.filter((i) => ["touching", "overlap", "below-ground"].includes(i.code)).map((i) => i.message);

@@ -456,7 +456,7 @@ export function autoConnect(p: Project, id: string): Project {
     if (gamma) return connect(q, `${id}.antenna`, `${gamma}.radio`);
     if (split) return connect(q, `${id}.antenna`, `${split}.feedpoint`);
     const unused = (x: Block) => !["near", "far", "base", "arm1"].some((t) => isWired(p, `${x.id}.${t}`)) && !isMatched(x, p);
-    const end = others.find((x) => x.type === "element" && x.fed === true && terminalsOf(x, p).some((t) => t.spec.id === "base" && t.spec.required) && unused(x)) ?? others.find((x) => x.type === "wire" && x.fed !== true && x.from && !x.from.bonded && unused(x));
+    const end = others.find((x) => x.type === "element" && x.fed === true && terminalsOf(x, p).some((t) => t.spec.id === "base" && t.spec.required) && unused(x)) ?? others.find((x) => x.type === "wire" && x.fed !== true && x.from && ![x.from, x.to, ...(x.via ?? [])].some((m) => m?.bonded) && unused(x)); // not one that belongs to another conductor, such as the top of a T
     const back = others.find((x) => (x.type === "radials" && (free(`${x.id}.hub`) || onlyRadials(p, `${x.id}.hub`)) && !x.mount?.bonded) || (x.type === "counterpoise" && free(`${x.id}.near`)));
     const out = end ? addLine(q, `${id}.antenna.pin`, `${end.id}.${end.type === "element" ? "base" : "near"}`) : q;
     return end && back ? ifClose(out, `${id}.antenna.shield`, `${back.id}.${back.type === "radials" ? "hub" : "near"}`) : out;
