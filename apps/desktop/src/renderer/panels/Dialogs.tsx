@@ -1,7 +1,7 @@
 import icon from "../../../icons/icon.svg";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Detail } from "@app/core";
-import { PARTS } from "@app/parts";
+import { findParts } from "@app/parts";
 import { mac, MENUS, shown } from "../commands.ts";
 import { focusSelected, insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
@@ -30,7 +30,7 @@ function Shell({ title, children, wide, close = () => openDialog(null) }: { titl
 
 function QuickAdd() {
   const [q, setQ] = useState(""), [i, setI] = useState(0);
-  const hits = PARTS.filter((p) => `${p.label} ${p.about} ${p.id}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => +!a.label.toLowerCase().startsWith(q.toLowerCase()) - +!b.label.toLowerCase().startsWith(q.toLowerCase()));
+  const hits = findParts(q);
   const n = Math.min(i, hits.length - 1), pick = (id: (typeof hits)[number]["id"]) => { insertPart(id); focusSelected(); };
   return <Shell title="Add a part">
     <input className="search" placeholder="Type a name, such as choke" aria-label="Part name" role="combobox" aria-expanded="true" aria-controls="part-hits" aria-activedescendant={hits[n] && `hit-${hits[n].id}`} value={q} onChange={(e) => { setQ(e.target.value); setI(0); }}

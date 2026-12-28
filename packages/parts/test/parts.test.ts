@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Block, cableAt, compile, conducts, dist, emptyProject, evaluate, followFeed, LIGHT, mesh, parseProject, ProjectSchema, type Project, removeBlock, removeLine, serializeProject, updateBlock, type Vec3 } from "@app/core";
-import { addPart, bandFor, bandOf, BANDS, choose, design, designMHz, DESIGNS, duplicatePart, freeEnd, frequencyIn, groundOf, inFeet, middleOf, PARTS, removePart, sectionsOf, settle, STARTERS } from "../src/index.ts";
+import { addPart, bandFor, bandOf, BANDS, choose, design, designMHz, DESIGNS, duplicatePart, findParts, freeEnd, frequencyIn, groundOf, inFeet, middleOf, PARTS, removePart, sectionsOf, settle, STARTERS } from "../src/index.ts";
 
 const starter = (id: string) => structuredClone(STARTERS.find((s) => s.id === id)!.project);
 const look = (p: Project) => compile(p, { ground: groundOf(p), designMHz: designMHz(p) });
@@ -154,6 +154,13 @@ describe("duplicating", () => {
   });
 });
 
+describe("searching for a part", () => {
+  it.each([["choke", "choke"], ["dipole", "driven"], ["Tower", "mast"], ["pole", "mast"], ["house", "building"], ["monopole", "vertical"], ["EFHW", "wire"], ["long wire", "wire"], ["longwire", "wire"], ["reflector", "parasitic"], ["ATU", "remote-tuner"], ["matchbox", "tuner"],
+    ["twin-lead", "feedline"], ["twinlead", "feedline"], ["rg8", "feedline"], ["LMR 400", "feedline"], ["inductor", "coil"], ["t match", "gamma"], ["beta match", "hairpin"], ["49:1", "transformer"], ["rig", "radio"], ["tuner", "tuner"]])("%s", (typed, id) => { expect(findParts(typed)[0]?.id).toBe(id); });
+  it("shows all of them before anything is typed, each under its own name first, and none for what there isn't", () => {
+    expect(findParts("")).toEqual(PARTS); expect(findParts(" ")).toEqual(PARTS); expect(findParts("rocket")).toEqual([]); for (const p of PARTS) expect(findParts(p.label)[0].id).toBe(p.id);
+  });
+});
 describe("adding", () => {
   const add = (ids: Parameters<typeof addPart>[1][]) => { let p = ProjectSchema.parse({ bands: ["20m"], blocks: [] }); for (const id of ids) p = addPart(p, id).project; return { p, issues: compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues }; };
   it.each([["driven", "parasitic", "parasitic"], ["parasitic", "driven", "parasitic"], ["parasitic", "parasitic", "driven"]] as const)("makes a Yagi from elements in any order: %s, %s, %s", (...order) => {

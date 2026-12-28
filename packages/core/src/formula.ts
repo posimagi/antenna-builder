@@ -1,6 +1,6 @@
 // Field values: numbers with units (`33' 6"`, `#14`, `1/2 in`) and formulas (`0.95 * Driven.length`).
 
-import { awg, bareUnit, DIMS, type Dim, FEET as FEET_LONG, findUnit, INCH, type Kind, sameDim, swg, type UnitSystem, wireOf } from "./units.ts";
+import { awg, bareUnit, DIMS, type Dim, FEET as FEET_LONG, findUnit, INCH, type Kind, longUnit, sameDim, swg, type UnitSystem, wireOf } from "./units.ts";
 
 export interface Quantity { value: number; dim: Dim }
 
@@ -241,7 +241,7 @@ const EXAMPLES: Partial<Record<Kind, string>> = { angle: "45°", number: "16", r
 /** Evaluate a field. A plain number takes the field's usual unit (metres for a length). */
 export function evaluate(text: string, kind: Kind, ctx: FormulaContext = {}): number {
   let q: Quantity;
-  try { q = evaluateNode(parseFormula(text), ctx); } catch (e) {
+  try { q = evaluateNode(parseFormula(longUnit(text, kind)), ctx); } catch (e) {
     const like = ctx.example ?? EXAMPLES[kind];
     if (!(e instanceof UndefinedError) || !like) throw e;
     throw new FormulaError(`“${e.word}” isn't defined. Enter a value, such as ${like}.`);
@@ -258,7 +258,7 @@ export function evaluate(text: string, kind: Kind, ctx: FormulaContext = {}): nu
  * 468 / 14.2, so that a file never depends on a setting.
  */
 export function withUnit(text: string, kind: Kind, system: UnitSystem): string {
-  let t = text.trim().replace(BOTH, single);
+  let t = longUnit(text, kind).trim().replace(BOTH, single);
   // 1,500 W and 1,000 ft are thousands. In meters and most other units, a comma stands for the decimal point.
   const thousands = kind === "power" || kind === "resistance" || (kind === "length" && system === "feet");
   if (thousands && !/[a-z]\s*\(/i.test(t)) t = t.replace(/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])/g, (x) => x.replaceAll(",", ""));

@@ -4,44 +4,56 @@ import {
   addBlock, addLine, type Block, type BlockType, compile, conducts, connect, dist, evaluate, facing, fedEnd, FEET, FormulaError, frontOf, INCH, isLoop, isPost, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, newHeight, onlyRadials, plugOf, pointAt,
   type Project, propText, removeBlock, setByOf, shareOf, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock, usualCoax, usualFocal, type Vec3,
 } from "@app/core";
-import { bandOf, designMHz, groundOf, middleOf } from "./catalog.ts";
+import { bandOf, CABLES, designMHz, groundOf, middleOf } from "./catalog.ts";
 
 export type PartId = "mast" | "tree" | "building" | "anchor" | "boom" | "driven" | "parasitic" | "vertical" | "wire" | "radials" | "counterpoise" | "dish" | "horn"
   | "coil" | "linear" | "trap" | "resistor" | "gamma" | "hairpin" | "feedline" | "transformer" | "choke" | "remote-tuner" | "network" | "stub" | "radio" | "tuner";
 
 export type PartGroup = "Supports" | "Antenna" | "On the antenna" | "Feedline" | "Shack";
-export interface Part { id: PartId; type: BlockType; label: string; group: PartGroup; about: string }
+/** `words` are other names for it, which only the search knows. */
+export interface Part { id: PartId; type: BlockType; label: string; group: PartGroup; about: string; words?: string }
 
 export const PARTS: Part[] = [
-  { id: "mast", type: "mast", label: "Mast", group: "Supports", about: "Sets the height of what it carries. Wood, or metal as part of the antenna" },
-  { id: "boom", type: "boom", label: "Boom", group: "Supports", about: "Carries elements and sets their spacing" },
-  { id: "tree", type: "tree", label: "Tree", group: "Supports", about: "Holds things at the end of a branch" },
-  { id: "building", type: "building", label: "Building", group: "Supports", about: "Holds things at the edge of its roof" },
-  { id: "anchor", type: "anchor", label: "Anchor point", group: "Supports", about: "A stake, or another fixed point" },
-  { id: "driven", type: "element", label: "Driven element", group: "Antenna", about: "Connected to the feedline" },
-  { id: "parasitic", type: "element", label: "Parasitic element", group: "Antenna", about: "A reflector or director" },
-  { id: "vertical", type: "element", label: "Vertical", group: "Antenna", about: "Stands on the ground or a mast" },
-  { id: "wire", type: "wire", label: "Wire", group: "Antenna", about: "Runs between two supports, or slopes down from one" },
-  { id: "radials", type: "radials", label: "Radials", group: "Antenna", about: "Buried, on the ground, or raised" },
-  { id: "counterpoise", type: "counterpoise", label: "Counterpoise", group: "Antenna", about: "A short return wire" },
-  { id: "dish", type: "dish", label: "Dish", group: "Antenna", about: "A parabolic reflector, with a feedhorn at its focus" },
-  { id: "horn", type: "horn", label: "Feedhorn", group: "Antenna", about: "An open waveguide or a horn, in front of a dish or by itself" },
-  { id: "coil", type: "load", label: "Coil", group: "On the antenna", about: "Adds electrical length" },
-  { id: "linear", type: "load", label: "Linear loading", group: "On the antenna", about: "Wire folded back along the conductor" },
+  { id: "mast", type: "mast", label: "Mast", group: "Supports", about: "Sets the height of what it carries. Wood, or metal as part of the antenna", words: "tower, pole, fiberglass pole, telescoping pole, telescopic mast, tripod, support" },
+  { id: "boom", type: "boom", label: "Boom", group: "Supports", about: "Carries elements and sets their spacing", words: "beam, Yagi, cross boom, crossarm, spreader" },
+  { id: "tree", type: "tree", label: "Tree", group: "Supports", about: "Holds things at the end of a branch", words: "branch, rope, support" },
+  { id: "building", type: "building", label: "Building", group: "Supports", about: "Holds things at the edge of its roof", words: "house, roof, chimney, balcony, support" },
+  { id: "anchor", type: "anchor", label: "Anchor point", group: "Supports", about: "A stake, or another fixed point", words: "fence, hook, tie point, support" },
+  { id: "driven", type: "element", label: "Driven element", group: "Antenna", about: "Connected to the feedline", words: "dipole, doublet, inverted V, radiator, beam, Yagi, folded dipole" },
+  { id: "parasitic", type: "element", label: "Parasitic element", group: "Antenna", about: "A reflector or director", words: "reflector, director, beam, Yagi" },
+  { id: "vertical", type: "element", label: "Vertical", group: "Antenna", about: "Stands on the ground or a mast", words: "monopole, whip, ground plane, radiator" },
+  { id: "wire", type: "wire", label: "Wire", group: "Antenna", about: "Runs between two supports, or slopes down from one", words: "long wire, random wire, end fed, EFHW, sloper, inverted L, delta loop, quad, Beverage, top hat, capacity hat, capacitance hat" },
+  { id: "radials", type: "radials", label: "Radials", group: "Antenna", about: "Buried, on the ground, or raised", words: "ground plane, elevated radials, raised radials, ground system" },
+  { id: "counterpoise", type: "counterpoise", label: "Counterpoise", group: "Antenna", about: "A short return wire", words: "tail" },
+  { id: "dish", type: "dish", label: "Dish", group: "Antenna", about: "A parabolic reflector, with a feedhorn at its focus", words: "parabolic" },
+  { id: "horn", type: "horn", label: "Feedhorn", group: "Antenna", about: "An open waveguide or a horn, in front of a dish or by itself", words: "waveguide, cantenna, horn" },
+  { id: "coil", type: "load", label: "Coil", group: "On the antenna", about: "Adds electrical length", words: "loading coil, inductor, inductance, series capacitor" },
+  { id: "linear", type: "load", label: "Linear loading", group: "On the antenna", about: "Wire folded back along the conductor", words: "loading" },
   { id: "trap", type: "load", label: "Trap", group: "On the antenna", about: "Isolates the outer part of the wire on one band" },
-  { id: "resistor", type: "load", label: "Resistor", group: "On the antenna", about: "A termination" },
-  { id: "gamma", type: "gamma", label: "Gamma match", group: "On the antenna", about: "A rod beside an element that isn't cut. Also omega and T, and shunt feed for a tower" },
-  { id: "hairpin", type: "stub", label: "Hairpin match", group: "On the antenna", about: "A loop of rod across the feedpoint, for a low impedance. Also a coil or a capacitor there" },
-  { id: "feedline", type: "feedline", label: "Coax or ladder line", group: "Feedline", about: "With loss. The outside of the shield is optional" },
-  { id: "transformer", type: "transformer", label: "Balun or unun", group: "Feedline", about: "A transformer with a ratio such as 1:1, 4:1, or 49:1" },
-  { id: "choke", type: "choke", label: "Choke", group: "Feedline", about: "Stops current on the outside of coax" },
-  { id: "remote-tuner", type: "tuner", label: "Remote tuner", group: "Feedline", about: "At the antenna, so that the coax runs at a low SWR" },
-  { id: "network", type: "network", label: "L network", group: "Feedline", about: "A fixed coil and capacitor that match one frequency" },
-  { id: "stub", type: "stub", label: "Cable stub", group: "Feedline", about: "A piece of cable across the line, shorted or open" },
-  { id: "radio", type: "radio", label: "Radio", group: "Shack", about: "The transmitter" },
-  { id: "tuner", type: "tuner", label: "Tuner", group: "Shack", about: "Between the radio and the feedline" },
+  { id: "resistor", type: "load", label: "Resistor", group: "On the antenna", about: "A termination", words: "load, terminating resistor" },
+  { id: "gamma", type: "gamma", label: "Gamma match", group: "On the antenna", about: "A rod beside an element that isn't cut. Also omega and T, and shunt feed for a tower", words: "T match, tee match, omega match, tower, matching" },
+  { id: "hairpin", type: "stub", label: "Hairpin match", group: "On the antenna", about: "A loop of rod across the feedpoint, for a low impedance. Also a coil or a capacitor there", words: "beta match, inductor, matching" },
+  { id: "feedline", type: "feedline", label: "Coax or ladder line", group: "Feedline", about: "With loss. The outside of the shield is optional", words: "cable, coaxial cable, feed line, transmission line, window line, open wire, twin lead, hardline, Heliax, 300 ohm, 450 ohm, 600 ohm" },
+  { id: "transformer", type: "transformer", label: "Balun or unun", group: "Feedline", about: "A transformer with a ratio such as 1:1, 4:1, or 49:1", words: "matching transformer" },
+  { id: "choke", type: "choke", label: "Choke", group: "Feedline", about: "Stops current on the outside of coax", words: "common mode choke, current balun, ugly balun, ferrites, line isolator" },
+  { id: "remote-tuner", type: "tuner", label: "Remote tuner", group: "Feedline", about: "At the antenna, so that the coax runs at a low SWR", words: "ATU, antenna tuner, autotuner, automatic tuner, matching" },
+  { id: "network", type: "network", label: "L network", group: "Feedline", about: "A fixed coil and capacitor that match one frequency", words: "L match, matching" },
+  { id: "stub", type: "stub", label: "Cable stub", group: "Feedline", about: "A piece of cable across the line, shorted or open", words: "shorted stub, open stub, quarter wave, matching" },
+  { id: "radio", type: "radio", label: "Radio", group: "Shack", about: "The transmitter", words: "transceiver, rig, receiver" },
+  { id: "tuner", type: "tuner", label: "Tuner", group: "Shack", about: "Between the radio and the feedline", words: "ATU, antenna tuner, autotuner, automatic tuner, transmatch, matchbox" },
 ];
 export const partOf = (id: PartId) => PARTS.find((p) => p.id === id)!;
+/** What someone looks for, without the difference between "twin lead", "twin-lead", and "twinlead". */
+const plain = (text: string) => ` ${text.toLowerCase().replace(/[-\s]+/g, " ").trim()}`, joined = (text: string) => plain(text).replaceAll(" ", "");
+/** Parts for a search, the best ones first: those with that name, those that hams also call so, and those whose description has the word. */
+export function findParts(search: string): Part[] {
+  const q = plain(search), one = joined(search);
+  const rank = (p: Part) => {
+    const names = [p.id, ...(p.words ?? "").split(", "), ...(p.id === "feedline" ? CABLES.map((c) => c.id) : [])];
+    return plain(p.label).startsWith(q) ? 0 : plain(p.label).includes(q) ? 1 : p.label.toLowerCase().includes(q.trim()) ? 2 : names.some((n) => `${plain(n)} `.includes(`${q} `)) ? 3 : names.some((n) => plain(n).includes(q) || joined(n).startsWith(one)) ? 4 : plain(p.about).includes(q) ? 5 : 9;
+  };
+  return PARTS.map((p) => ({ p, at: rank(p) })).filter((x) => x.at < 9).sort((a, b) => a.at - b.at).map((x) => x.p);
+}
 
 export interface AddOptions {
   /** Dropped on this rail, at this place. */

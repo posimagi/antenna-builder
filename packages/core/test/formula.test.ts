@@ -112,6 +112,15 @@ describe("field values", () => {
   });
 });
 
+describe("units as people shorten them", () => {
+  it("are understood in fields where they can only mean one thing", () => {
+    for (const [typed, kind, value] of [["100p", "capacitance", 1e-10], ["1 n", "capacitance", 1e-9], ["0.001 µF", "capacitance", 1e-9], ["10u", "inductance", 1e-5], ["2.2 μ", "inductance", 2.2e-6], ["1k", "resistance", 1000], ["50R", "resistance", 50], ["1.5k", "power", 1500], ["3 yds", "length", 2.7432]] as const) {
+      expect(evaluate(typed, kind) / value, typed).toBeCloseTo(1, 9); expect(evaluate(withUnit(plainUnits(typed), kind, "metric"), kind) / value, typed).toBeCloseTo(1, 9);
+    }
+    expect(withUnit("100p", "capacitance", "metric")).toBe("100 pF"); for (const [typed, kind] of [["10 k", "length"], ["10 m", "inductance"], ["10 q", "resistance"]] as const) expect(() => evaluate(typed, kind)).toThrow();
+  });
+});
+
 describe("one unit for a column of lengths", () => {
   const all = (values: number[], system: "metric" | "feet" = "metric") => { const s = lengthScale(values, system); return [s.unit, ...values.map(s.show)]; };
   it("follows the largest value", () => {

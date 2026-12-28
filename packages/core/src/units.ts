@@ -26,7 +26,7 @@ export const UNITS: Record<string, { value: number; dim: Dim }> = {
   cm: len(0.01), centimetre: len(0.01), centimetres: len(0.01), centimeter: len(0.01), centimeters: len(0.01), mm: len(0.001), millimetre: len(0.001), millimetres: len(0.001), millimeter: len(0.001), millimeters: len(0.001), km: len(1000),
   ft: len(FEET), foot: len(FEET), feet: len(FEET), "'": len(FEET), "′": len(FEET),
   in: len(INCH), inch: len(INCH), inches: len(INCH), '"': len(INCH), "″": len(INCH),
-  yd: len(0.9144), yard: len(0.9144), yards: len(0.9144),
+  yd: len(0.9144), yard: len(0.9144), yards: len(0.9144), yds: len(0.9144),
   deg: unit(Math.PI / 180, DIMS.angle), degree: unit(Math.PI / 180, DIMS.angle), degrees: unit(Math.PI / 180, DIMS.angle), "°": unit(Math.PI / 180, DIMS.angle), "\u00ba": unit(Math.PI / 180, DIMS.angle), rad: unit(1, DIMS.angle),
   Hz: unit(1e-6, DIMS.frequency), kHz: unit(1e-3, DIMS.frequency), MHz: unit(1, DIMS.frequency), GHz: unit(1e3, DIMS.frequency),
   ohm: unit(1, DIMS.resistance), ohms: unit(1, DIMS.resistance), "\u03a9": unit(1, DIMS.resistance), "\u2126": unit(1, DIMS.resistance),
@@ -35,7 +35,7 @@ export const UNITS: Record<string, { value: number; dim: Dim }> = {
   dB: unit(1, DIMS.loss),
   H: unit(1, DIMS.inductance), mH: unit(1e-3, DIMS.inductance), uH: unit(1e-6, DIMS.inductance), "\u00b5H": unit(1e-6, DIMS.inductance),
   "\u03bcH": unit(1e-6, DIMS.inductance), nH: unit(1e-9, DIMS.inductance),
-  F: unit(1, DIMS.capacitance), uF: unit(1e-6, DIMS.capacitance), nF: unit(1e-9, DIMS.capacitance), pF: unit(1e-12, DIMS.capacitance),
+  F: unit(1, DIMS.capacitance), uF: unit(1e-6, DIMS.capacitance), "\u00b5F": unit(1e-6, DIMS.capacitance), "\u03bcF": unit(1e-6, DIMS.capacitance), nF: unit(1e-9, DIMS.capacitance), pF: unit(1e-12, DIMS.capacitance),
 };
 
 const LOWER = new Map(Object.entries(UNITS).map(([k, v]) => [k.toLowerCase(), v]));
@@ -55,6 +55,12 @@ export const sameDim = (a: Dim, b: Dim) => {
   return true;
 };
 
+/** Units as people shorten them on parts and in diagrams: 100p, 10u, 1k, 50R. */
+const SHORT: Partial<Record<Kind, Record<string, string>>> = {
+  capacitance: { p: "pF", n: "nF", u: "uF" }, inductance: { n: "nH", u: "uH" }, resistance: { k: "kohm", r: "ohm" }, power: { k: "kW" },
+};
+export const longUnit = (text: string, kind: Kind) => text.replace(/^(\s*[-−]?[\d.,]*\d)\s*([a-z\u00b5\u03bc])\s*$/i, (all, n: string, u: string) => { const full = SHORT[kind]?.[/[\u00b5\u03bc]/.test(u) ? "u" : u.toLowerCase()]; return full ? `${n} ${full}` : all; });
+
 /** What a plain number means in a field of this kind, when no unit is typed. */
 export function bareUnit(kind: Kind, system: UnitSystem): { suffix: string; value: number } {
   switch (kind) {
@@ -73,7 +79,7 @@ export function bareUnit(kind: Kind, system: UnitSystem): { suffix: string; valu
 /** Units the way people write them: `45°`, `2.2 µH`, `5 kΩ`. Files keep to plain letters. */
 export const prettyUnits = (text: string) => text.replace(/(\d)\s*deg\b/g, "$1°").replace(/(\d)\s*uH\b/g, "$1 µH").replace(/(\d)\s*(k?)ohms?\b/g, "$1 $2\u03a9");
 /** The other way around, for what was typed. */
-export const plainUnits = (text: string) => text.replace(/\s*[°\u00ba]/g, " deg").replace(/[\u00b5\u03bc]H\b/g, "uH").replace(/\s*(k?)[\u03a9\u2126]/g, " $1ohm");
+export const plainUnits = (text: string) => text.replace(/\s*[°\u00ba]/g, " deg").replace(/[\u00b5\u03bc]([HF])\b/g, "u$1").replace(/\s*(k?)[\u03a9\u2126]/g, " $1ohm");
 
 const trim = (n: number, digits: number) => {
   const s = n.toFixed(digits);
