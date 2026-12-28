@@ -5,7 +5,7 @@
 | System | State |
 |---|---|
 | Windows 10 and later | Used and tested all the time on Windows 11 |
-| Linux | Opens and calculates with NEC-2 on Ubuntu 26.04 |
+| Linux | Opens and calculates with NEC-2 on Debian 13 and Ubuntu 26.04 |
 | macOS 13 and later | Opens and calculates with NEC-2 on a Mac with Apple Silicon. Not tried on one with an Intel processor |
 
 ## Download
@@ -16,8 +16,8 @@ The files are on the [page of the latest release](https://github.com/posimagi/an
 |---|---|---|
 | Windows | `…-win-x64-setup.exe` installs the app for you alone, without an administrator. `…-win-x64-portable.exe` runs without installing | If "Windows protected your PC" appears, choose "More info", and then "Run anyway" |
 | macOS | `…-mac-arm64.dmg` for Apple Silicon, `…-mac-x64.dmg` for Intel. Drag the app into the Applications folder | Open it once and close the warning. Then choose "Open Anyway" under System Settings, "Privacy & Security" ([Apple's guide](https://support.apple.com/en-us/102445)) |
-| Linux | `….AppImage` runs on most distributions | Make it executable: `chmod +x antenna-builder-*.AppImage` |
-| Debian and Ubuntu | `….deb` | `sudo apt install ./antenna-builder-*.deb` |
+| Debian, Ubuntu, Linux Mint | `….deb` | `sudo apt install ./antenna-builder-*.deb` |
+| Other Linux | `….AppImage` runs on most distributions without installing | Make it executable first: in the file manager under Properties, or with `chmod +x antenna-builder-*.AppImage`. Then open it, or right-click it and choose "Run as a Program" |
 
 **Updates:** Help > "Check for updates" asks GitHub for the latest release. If there is a newer one, the installed version on Windows and the AppImage offer to download it, and replace
 themselves with it when you close the app. The others link to the page with the downloads. "Check for updates automatically" asks at each start and shows a newer release at the top of the
@@ -85,6 +85,7 @@ Your settings and antennas stay when you install or build a newer version. Anten
 | "If Electron is missing" | Run `node node_modules/electron/install.js` |
 | Windows asks "Terminate batch job (Y/N)?" after Ctrl+C | That question comes from npm. `node tools/start.mjs` starts the app without it |
 | Linux: "The SUID sandbox helper binary was found, but is not configured correctly" | Ubuntu 24.04 and later block the sandbox of programs that they don't know. Run `sudo chown root node_modules/electron/dist/chrome-sandbox`, and then `sudo chmod 4755 node_modules/electron/dist/chrome-sandbox` |
+| Linux: "Authentication is required to set up a loop device" when opening the AppImage | The file isn't executable yet, so the desktop takes it for a disk image. Cancel, and make it executable as described under [Download](#download). If it still happens, right-click the file and choose "Run as a Program" |
 | Linux: "error while loading shared libraries" | Install the library that the message names |
 | macOS: "sandbox_extension_issue_file failed for …/Electron Helper.app/Contents/Resources: 1 (Operation not permitted)" in the terminal | Nothing has to be done as long as the app works. [Another app with the same Electron](https://github.com/johnny4young/puntovivo/pull/746) gets this message on macOS 27, and works as well |
 | "The 3D view requires WebGL" | Update the graphics driver. The rest of the app works without it |
