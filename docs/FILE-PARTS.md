@@ -323,21 +323,26 @@ Terminals: `antenna.pin`, `antenna.shield`
 
 ## Cables
 
-| Name | Kind | Impedance | Velocity factor |
-|---|---|---|---|
-| `RG-174` | coax | 50 Ω | 0.66 |
-| `RG-316` | coax | 50 Ω | 0.695 |
-| `RG-58` | coax | 50 Ω | 0.66 |
-| `RG-8X` | coax | 50 Ω | 0.8 |
-| `LMR-240` | coax | 50 Ω | 0.84 |
-| `RG-213` | coax | 50 Ω | 0.66 |
-| `LMR-400` | coax | 50 Ω | 0.85 |
-| `LMR-600` | coax | 50 Ω | 0.87 |
-| `RG-6` | coax | 75 Ω | 0.82 |
-| `Window line` | two equal wires | 400 Ω | 0.9 |
-| `TV ribbon line` | two equal wires | 300 Ω | 0.82 |
-| `Open-wire line` | two equal wires | 600 Ω | 0.95 |
-| `Lossless 50 ohm` | coax | 50 Ω | 1 |
+| Name | Kind | Impedance | Velocity factor | Up to | Loss in 100 m at 14 MHz | at 144 MHz |
+|---|---|---|---|---|---|---|
+| `RG-174` | coax | 50 Ω | 0.66 | 62 GHz | 11.77 dB | 33.20 dB |
+| `RG-316` | coax | 50 Ω | 0.7 | 65 GHz | 10.64 dB | 32.54 dB |
+| `RG-58` | coax | 50 Ω | 0.66 | 33 GHz | 4.11 dB | 14.75 dB |
+| `RG-8X` | coax | 50 Ω | 0.82 | 25 GHz | 3.61 dB | 12.30 dB |
+| `LMR-240` | coax | 50 Ω | 0.84 | 31 GHz | 2.99 dB | 9.69 dB |
+| `RG-213` | coax | 50 Ω | 0.66 | 13 GHz | 2.11 dB | 7.66 dB |
+| `Ecoflex 10` | coax | 50 Ω | 0.85 | 6 GHz | 1.44 dB | 4.84 dB |
+| `LMR-400` | coax | 50 Ω | 0.85 | 16.2 GHz | 1.51 dB | 4.94 dB |
+| `LMR-600` | coax | 50 Ω | 0.87 | 10.3 GHz | 0.94 dB | 3.10 dB |
+| `LDF4-50A` | coax | 50 Ω | 0.88 | 8.8 GHz | 0.80 dB | 2.61 dB |
+| `LDF5-50A` | coax | 50 Ω | 0.89 | 5 GHz | 0.43 dB | 1.44 dB |
+| `0.141 semi-rigid` | coax | 50 Ω | 0.7 | 36 GHz | 4.29 dB | 14.09 dB |
+| `0.086 semi-rigid` | coax | 50 Ω | 0.7 | 60 GHz | 7.25 dB | 23.53 dB |
+| `RG-6` | coax | 75 Ω | 0.83 | 28 GHz | 2.86 dB | 8.25 dB |
+| `Window line` | two equal wires | 400 Ω | 0.9 |  | 0.32 dB | 1.02 dB |
+| `TV ribbon line` | two equal wires | 300 Ω | 0.82 |  | 1.11 dB | 3.64 dB |
+| `Open-wire line` | two equal wires | 600 Ω | 0.95 |  | 0.12 dB | 0.39 dB |
+| `Lossless 50 ohm` | coax | 50 Ω | 1 |  | 0.00 dB | 0.00 dB |
 
 ## Grounds
 

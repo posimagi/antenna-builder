@@ -277,6 +277,13 @@ test("a metal boom makes its elements act shorter, depending on how they cross i
   await go("boom"); await pane.getByLabel("Made of").selectOption({ label: "Wood or fiberglass" }); await go("reflector"); await expect(pane.getByLabel("Length", { exact: true })).toBeVisible(); await expect(effect).toHaveCount(0); await expect(pane.getByLabel("Crosses it")).toHaveCount(0);
 });
 
+test("a cable that is too thick for a band says so, and offers one that works", async ({ page }) => {
+  await open(page, "Dipole", ["3cm"]); await settled(page); const checks = page.locator(".checks"), type = page.locator(".inspector").getByLabel("Type"); await expect(checks).toContainText("No issues found.");
+  await block(page, "coax").first().focus(); await page.keyboard.press("Enter"); await type.selectOption({ label: "LDF4-50A, Heliax" });
+  await expect(checks).toContainText("Coax can't be used on 3 cm. LDF4-50A works up to 8.8 GHz."); await settled(page); await shot(page, "cable-too-thick");
+  await checks.getByRole("button", { name: "Use LMR-400" }).click(); await expect(type).toHaveValue("LMR-400"); await expect(checks).toContainText("No issues found.");
+});
+
 test("sliding an element on its boom updates everything and undoes in one step", async ({ page }) => {
   await open(page, "Three-element Yagi");
   await settled(page);

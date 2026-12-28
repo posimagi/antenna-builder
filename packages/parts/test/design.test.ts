@@ -64,7 +64,7 @@ describe("a design for a band", () => {
       }
     }
     const coax = (d: string, bands: string[]) => { const b = design(of(d), bands).blocks.find((x) => x.id === "coax")!; return `${b.length} of ${b.cable}`; };
-    expect(coax("dipole", ["20m"])).toBe("20 m of RG-8X"); expect(coax("dipole", ["70cm"])).toBe("15 m of LMR-400"); expect(coax("dipole", ["23cm"])).toBe("15 m of LMR-600"); expect(coax("dipole", ["3cm"])).toBe("0.3 m of LMR-240");
+    expect(coax("dipole", ["20m"])).toBe("20 m of RG-8X"); expect(coax("dipole", ["70cm"])).toBe("15 m of LMR-400"); expect(coax("dipole", ["23cm"])).toBe("15 m of LMR-600"); expect(coax("dipole", ["3cm"])).toBe("0.3 m of LMR-240"); expect(coax("dipole", ["1.2cm"])).toBe("0.1 m of 0.141 semi-rigid");
     expect(coax("fan", ["20m", "2m"])).toContain("LMR-400"); // the band with the most loss decides
     expect(coax("dipole", ["20m", "3cm"])).toBe("15 m of LMR-600"); // it still has to reach the shack
   });

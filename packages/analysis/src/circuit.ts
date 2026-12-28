@@ -2,7 +2,7 @@
 // coax, transformers, coils, and chokes are added here. Changing any of them therefore needs no engine run.
 
 import { type CircuitPart, Groups, LIGHT, type LineConstants, type LoadSpec, type Port } from "@app/core";
-import { cableOf } from "@app/parts";
+import { cableLoss, cableOf } from "@app/parts";
 import { type LNetwork, tune } from "./lnet.ts";
 import { cabs, cadd, cdiv, cmul, cscale, csub, type Cx, cx, rdot, solveLinear } from "./complex.ts";
 
@@ -15,9 +15,6 @@ export const swrOf = (z: Cx, z0: number) => {
   const there = cabs(cadd(z, cx(z0))), back = cabs(csub(z, cx(z0))), off = Math.abs(there - back);
   return off > 1e-9 * (there + back) ? (there + back) / off : Infinity;
 };
-
-/** Matched loss in dB. */
-export const cableLoss = (c: LineConstants, metres: number, f: number) => ((c.k1 * Math.sqrt(f) + c.k2 * f) * metres) / 30.48;
 
 /** Sine and cosine of a lossy line's length. A lossless line of exactly half or a quarter wave makes one of them zero, which the smallest loss avoids. */
 function lineTerms(c: LineConstants, metres: number, f: number): { sinh: Cx; cosh: Cx } {

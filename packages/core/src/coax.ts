@@ -10,7 +10,8 @@ import { LIGHT, toInput, type UnitSystem } from "./units.ts";
  */
 const USUAL: { upTo: number; cable: string; beyond?: number; least?: number; short?: number }[] = [
   { upTo: 35, cable: "RG-213", beyond: 10, least: 20 }, { upTo: 800, cable: "LMR-400", beyond: 5, least: 10 }, { upTo: 2000, cable: "LMR-600", beyond: 5, least: 10 },
-  { upTo: 8000, cable: "LMR-400", short: 1 }, { upTo: 20000, cable: "LMR-240", short: 0.3 }, { upTo: Infinity, cable: "LMR-240", short: 0.1 },
+  { upTo: 8000, cable: "LMR-400", short: 1 }, { upTo: 20000, cable: "LMR-240", short: 0.3 }, { upTo: 30000, cable: "0.141 semi-rigid", short: 0.1 },
+  { upTo: 60000, cable: "0.086 semi-rigid", short: 0.1 }, { upTo: Infinity, cable: "Lossless 50 ohm", short: 0.1 }, // no coax works there
 ];
 /** The bands of a project in MHz. Their names are wavelengths. */
 const inMHz = (p: Project) => p.bands.flatMap((b) => { try { return [LIGHT / evaluate(b, "length")]; } catch { return []; } });

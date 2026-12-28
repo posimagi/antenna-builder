@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { type Block, type BlockType, compile, emptyProject, FILE_TYPES, isUpright, parseProject, type PropSpec, SPECS, spaced, terminalsOf, wireSetBy } from "@app/core";
-import { BANDS, CABLES, designMHz, groundOf, settle, SOILS } from "../src/index.ts";
+import { BANDS, cableLoss, CABLES, designMHz, groundOf, settle, SOILS } from "../src/index.ts";
 
 const block = (type: BlockType, props: object = {}): Block => ({ id: "x", type, ...props });
 const names = (b: Block) => terminalsOf(b, { ...emptyProject(), blocks: [b] }).map((t) => `\`${t.spec.name ?? t.spec.id}\``).join(", ");
@@ -60,7 +60,7 @@ function reference(): string {
     out.push(own.length ? `Terminals${own.length > 1 ? ":\n\n" : ": "}${own.join("\n")}` : "No terminals.", "");
   }
   out.push(
-    "## Cables", "", "| Name | Kind | Impedance | Velocity factor |", "|---|---|---|---|", ...CABLES.map((c) => `| \`${c.id}\` | ${c.coax ? "coax" : "two equal wires"} | ${c.z0} Ω | ${c.vf} |`), "",
+    "## Cables", "", "| Name | Kind | Impedance | Velocity factor | Up to | Loss in 100 m at 14 MHz | at 144 MHz |", "|---|---|---|---|---|---|---|", ...CABLES.map((c) => `| \`${c.id}\` | ${c.coax ? "coax" : "two equal wires"} | ${c.z0} Ω | ${c.vf} | ${c.top ? `${c.top} GHz` : ""} | ${[14, 144].map((f) => `${cableLoss(c, 100, f).toFixed(2)} dB`).join(" | ")} |`), "",
     "## Grounds", "", "| Name | Dielectric constant | Conductivity, S/m | |", "|---|---|---|---|", ...SOILS.map((s) => `| \`${s.id.replaceAll("-", " ")}\` | ${s.ground.kind === "real" ? `${s.ground.er} | ${s.ground.sigma}` : " | "} | ${s.about} |`), "",
     "## Bands", "", "With the widest edges that apply anywhere.", "", "| Name | MHz | Where |", "|---|---|---|", ...BANDS.map((b) => `| \`${b.id}\` | ${b.from} to ${b.to} | ${b.where ?? ""} |`), "",
   );

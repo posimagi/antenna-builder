@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CircuitPart, Port } from "@app/core";
-import { cableLoss, cx, judge, matchingL, solveFeed, swrOf, throughL, tune } from "../src/index.ts";
-import { cableOf } from "@app/parts";
+import { cx, judge, matchingL, solveFeed, swrOf, throughL, tune } from "../src/index.ts";
+import { cableLoss, cableOf } from "@app/parts";
 
 const port: Port[] = [{ strand: 0, end: 0, node: "a", ref: "b" }];
 const antenna = (re: number, im: number) => { const d = re * re + im * im; return Float64Array.of(re / d, -im / d); };
@@ -23,6 +23,12 @@ describe("feed circuit", () => {
     const f = 14, s = solveFeed([source, line(299.792458 / f / 2)], port, antenna(73, 42), f)!;
     expect(s.z.re).toBeCloseTo(73, 3);
     expect(s.z.im).toBeCloseTo(42, 3);
+  });
+  it("has cables that lose what their data sheets say", () => {
+    // Belden, SSB-Electronic, Andrew, and Fairview Microwave. MHz, and dB per 100 ft or per 100 m
+    const feet: Record<string, [number, number][]> = { "RG-174": [[10, 3.3], [100, 8.4], [1000, 34]], "RG-316": [[10, 2.7], [100, 8.3], [3000, 53.6]], "RG-58": [[10, 1.1], [100, 3.8], [1000, 14.5]], "RG-213": [[10, 0.55], [100, 1.9], [1000, 8], [4000, 21.5]], "RG-6": [[5, 0.58], [211, 3.05], [1000, 6.55]], "LMR-400": [[30, 0.7], [450, 2.7], [5800, 10.8]], "0.141 semi-rigid": [[1000, 12], [10000, 45], [20000, 70]], "0.086 semi-rigid": [[1000, 19.5], [18000, 94]] };
+    const metres: Record<string, [number, number][]> = { "RG-8X": [[10, 2.95], [100, 10.2], [1000, 36.7]], "Ecoflex 10": [[10, 1.2], [144, 4.9], [1296, 16.5], [5000, 37]], "LDF4-50A": [[10, 0.669], [1000, 7.28], [8800, 25.1]], "LDF5-50A": [[10, 0.366], [1000, 4.115], [5000, 10.589]] };
+    for (const [list, length] of [[feet, 30.48], [metres, 100]] as const) for (const [id, points] of Object.entries(list)) { expect(cableOf(id).id).toBe(id); for (const [f, db] of points) expect(Math.abs(cableLoss(cableOf(id), length, f) / db - 1), `${id} at ${f} MHz`).toBeLessThan(0.07); }
   });
   it("loses the data-sheet amount into a matched load", () => {
     const s = solveFeed([source, line(30.48, "RG-58")], port, antenna(50, 0), 14)!;

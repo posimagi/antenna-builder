@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Block, compile, emptyProject, mesh, type Project, swapSides, updateBlock } from "@app/core";
 import { Cancelled, EngineError, findNec5, type FrequencyResult, NEC5_RULES, Nec5Engine, writeDeck } from "@app/engines";
-import { addPart, bandOf, BANDS, groundOf, STARTERS } from "@app/parts";
+import { addPart, bandOf, BANDS, design, groundOf, STARTERS } from "@app/parts";
 import { combine, figures, reflection, Simulator, solveFeed, type Update } from "../src/index.ts";
 
 const path = await findNec5();
@@ -417,6 +417,14 @@ describe.skipIf(!path)("with NEC-5", () => {
     const loose = { ...beam, blocks: beam.blocks.map((b) => (["reflector", "director"].includes(b.id) ? { ...b, mount: { ...b.mount!, bonded: false } } : b)) };
     const swr = async (q: Project) => (await sim.answer({ project: q, band: "2m", quality: "fine" }, never))!.focus!.swr, seen = [await swr(beam), await swr(both({ crosses: "top" })), await swr(both({ crosses: "top", gap: "20 mm" })), await swr(loose), await swr(updateBlock(loose, "boom", { wall: "6 mm" }))];
     expect(new Set(seen.map((x) => x.toFixed(3))).size, seen.join(" ")).toBe(5); expect(await swr(beam)).toBe(seen[0]);
+  });
+  it("warns of a cable that is used above its highest frequency", () => {
+    const p = design(STARTERS.find((s) => s.id === "dipole")!, ["3cm"]), found = (q: Project, band = "3cm") => sim.prepare(q, band, "fine").issues.find((i) => i.code === "cable-too-thick");
+    expect(found(p)).toBeUndefined(); const heliax = updateBlock(p, "coax", { cable: "LDF4-50A" }), i = found(heliax)!;
+    expect(i).toMatchObject({ level: "warn", block: "coax", prop: "cable" }); expect(i.message).toBe("Coax can't be used on 3 cm. LDF4-50A works up to 8.8 GHz.");
+    expect(i.fixes.map((x) => x.label)).toEqual(["Use LMR-400"]); expect(found(i.fixes[0].apply(heliax))).toBeUndefined();
+    expect(found({ ...heliax, bands: ["3cm", "6cm"] }, "6cm")).toBeUndefined(); // each band by itself
+    for (const band of BANDS) expect(found(design(STARTERS.find((s) => s.id === "dipole")!, [band.id]), band.id), band.id).toBeUndefined();
   });
   it("lets a project and a part decide on their segments", async () => {
     const p = STARTERS[0].project, count = async (q: Project) => (await sim.answer({ project: q, band: "20m", quality: "fine" }, never))!.segments;

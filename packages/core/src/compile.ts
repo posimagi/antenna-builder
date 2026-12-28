@@ -59,7 +59,7 @@ export interface Strand {
 export interface Port { strand: number; end: 0 | 1; node: string; ref: string }
 
 /** Two parallel conductors as a line. Loss in dB per 100 ft is k1·√f + k2·f, with f in MHz. */
-export interface LineConstants { z0: number; vf: number; k1: number; k2: number }
+export interface LineConstants { z0: number; vf: number; k0?: number; k1: number; k2: number }
 /** Something with two ends. A stub is a line of its own, shorted or open at the far end: a named cable, or two bare conductors. */
 export type LoadSpec =
   | { kind: "coil"; l: number; q: number }

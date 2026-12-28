@@ -1,35 +1,54 @@
-// Data tables. Cable and soil figures are typical published values, rounded: good for planning, not for a lab. Cable makers publish losses
-// up to a few GHz, so on the highest bands the loss is extrapolated.
+// Data tables. The loss of a cable follows the data sheet of a maker, within 7% from 10 MHz up. Soils are typical published values, rounded.
 
-import { type Ground, meantBy, type Project, spaced, SPECS } from "@app/core";
+import { type Compiled, type Ground, type Issue, type LineConstants, meantBy, type Project, setPropFix, spaced, SPECS } from "@app/core";
 
 export interface Cable {
   id: string; label: string;
   z0: number;
   /** Velocity factor. */
   vf: number;
-  /** Matched loss in dB per 100 ft is k1·√f + k2·f, with f in MHz. */
-  k1: number; k2: number;
+  /** Matched loss in dB per 100 ft is k0 + k1·√f + k2·f, with f in MHz. Thin cables have a steel core with less copper on it than HF would use, which is k0. */
+  k0?: number; k1: number; k2: number;
+  /** The highest frequency in GHz: the maker's, or where a second wave fits into the cable. */
+  top?: number;
   /** A shield has an outside that can carry current. */
   coax: boolean;
 }
 
 export const CABLES: Cable[] = [
-  { id: "RG-174", label: "RG-174, thin", z0: 50, vf: 0.66, k1: 0.8, k2: 0.005, coax: true },
-  { id: "RG-316", label: "RG-316, thin, PTFE", z0: 50, vf: 0.695, k1: 0.8, k2: 0.003, coax: true },
-  { id: "RG-58", label: "RG-58", z0: 50, vf: 0.66, k1: 0.334, k2: 0.0043, coax: true },
-  { id: "RG-8X", label: "RG-8X", z0: 50, vf: 0.8, k1: 0.276, k2: 0.0027, coax: true },
-  { id: "LMR-240", label: "LMR-240", z0: 50, vf: 0.84, k1: 0.2421, k2: 0.00033, coax: true },
-  { id: "RG-213", label: "RG-213", z0: 50, vf: 0.66, k1: 0.183, k2: 0.0021, coax: true },
-  { id: "LMR-400", label: "LMR-400", z0: 50, vf: 0.85, k1: 0.1223, k2: 0.00026, coax: true },
-  { id: "LMR-600", label: "LMR-600", z0: 50, vf: 0.87, k1: 0.0756, k2: 0.00026, coax: true },
-  { id: "RG-6", label: "RG-6, 75 Ω", z0: 75, vf: 0.82, k1: 0.19, k2: 0.0008, coax: true },
+  { id: "RG-174", label: "RG-174, thin", z0: 50, vf: 0.66, k0: 1.3, k1: 0.555, k2: 0.015, top: 62, coax: true },
+  { id: "RG-316", label: "RG-316, thin, PTFE", z0: 50, vf: 0.7, k0: 0.44, k1: 0.731, k2: 0.0049, top: 65, coax: true },
+  { id: "RG-58", label: "RG-58", z0: 50, vf: 0.66, k1: 0.317, k2: 0.0048, top: 33, coax: true },
+  { id: "RG-8X", label: "RG-8X", z0: 50, vf: 0.82, k1: 0.286, k2: 0.0022, top: 25, coax: true },
+  { id: "LMR-240", label: "LMR-240", z0: 50, vf: 0.84, k1: 0.24208, k2: 0.00033, top: 31, coax: true },
+  { id: "RG-213", label: "RG-213", z0: 50, vf: 0.66, k1: 0.161, k2: 0.0028, top: 13, coax: true },
+  { id: "Ecoflex 10", label: "Ecoflex 10", z0: 50, vf: 0.85, k1: 0.115, k2: 0.00066, top: 6, coax: true },
+  { id: "LMR-400", label: "LMR-400", z0: 50, vf: 0.85, k1: 0.12229, k2: 0.00026, top: 16.2, coax: true },
+  { id: "LMR-600", label: "LMR-600", z0: 50, vf: 0.87, k1: 0.07555, k2: 0.00026, top: 10.3, coax: true },
+  { id: "LDF4-50A", label: "LDF4-50A, Heliax", z0: 50, vf: 0.88, k1: 0.0641, k2: 0.00019, top: 8.8, coax: true },
+  { id: "LDF5-50A", label: "LDF5-50A, Heliax", z0: 50, vf: 0.89, k1: 0.0348, k2: 0.00015, top: 5, coax: true },
+  { id: "0.141 semi-rigid", label: "0.141 semi-rigid", z0: 50, vf: 0.7, k1: 0.346, k2: 0.001, top: 36, coax: true },
+  { id: "0.086 semi-rigid", label: "0.086 semi-rigid", z0: 50, vf: 0.7, k1: 0.587, k2: 0.00088, top: 60, coax: true },
+  { id: "RG-6", label: "RG-6, 75 Ω", z0: 75, vf: 0.83, k0: 0.14, k1: 0.195, k2: 0.00024, top: 28, coax: true },
   { id: "Window line", label: "Window line, 450 Ω", z0: 400, vf: 0.9, k1: 0.026, k2: 0, coax: false },
   { id: "TV ribbon line", label: "TV ribbon, 300 Ω", z0: 300, vf: 0.82, k1: 0.09, k2: 0.0002, coax: false },
   { id: "Open-wire line", label: "Open wire, 600 Ω", z0: 600, vf: 0.95, k1: 0.01, k2: 0, coax: false },
   { id: "Lossless 50 ohm", label: "Lossless, 50 Ω", z0: 50, vf: 1, k1: 0, k2: 0, coax: true },
 ];
 export const cableOf = (id: string) => CABLES.find((c) => c.id === id) ?? CABLES.find((c) => c.id === "RG-213")!;
+/** Matched loss in dB. */
+export const cableLoss = (c: LineConstants, metres: number, f: number) => (((c.k0 ?? 0) + c.k1 * Math.sqrt(f) + c.k2 * f) * metres) / 30.48;
+
+/** Above a certain frequency, a second wave fits into a cable, and nobody can say what it loses. */
+export function cableIssues(c: Compiled, band: string): Issue[] {
+  const { from, to, label } = bandOf(band), used = new Map<string, string>();
+  for (const x of c.parts) if (x.kind === "line") used.set(x.block, x.cable); else if (x.kind === "load" && x.load.kind === "stub" && typeof x.load.line === "string") used.set(x.block, x.load.line);
+  return [...used].flatMap(([block, id]) => {
+    const cable = cableOf(id); if (!cable.top || from <= cable.top * 1000) return [];
+    const better = CABLES.filter((x) => x.z0 === cable.z0 && x.top && x.top * 1000 >= to).sort((a, b) => cableLoss(a, 1, to) - cableLoss(b, 1, to))[0];
+    return [{ level: "warn", code: "cable-too-thick", message: `${c.names[block] ?? block} can't be used on ${label}. ${cable.id} works up to ${cable.top} GHz.`, block, prop: "cable", fixes: better ? [setPropFix(`Use ${better.id}`, block, "cable", better.id)] : [] }];
+  });
+}
 
 export interface Soil { id: string; label: string; about: string; ground: Ground }
 

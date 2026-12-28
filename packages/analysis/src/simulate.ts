@@ -2,7 +2,7 @@
 
 import { compile, type Compiled, dist, format, type Instead, type Issue, mesh, type Mesh, type Project, type Quality, toInput, type UnitSystem, updateBlock, type Vec3, withDetail } from "@app/core";
 import { Cancelled, type Currents, type Engine, type FrequencyResult, ohmsPerMeter } from "@app/engines";
-import { bandOf, designMHz, groundOf, middleOf, sweepOf } from "@app/parts";
+import { bandOf, cableIssues, designMHz, groundOf, middleOf, sweepOf } from "@app/parts";
 import { type FeedSolution, type PartReading, reflection, solveFeed } from "./circuit.ts";
 import type { Cx } from "./complex.ts";
 import { type Look, type Match, match } from "./match.ts";
@@ -109,7 +109,7 @@ export class Simulator {
     const ground = groundOf(project), c = compile(project, { ground, designMHz: designMHz(project), units });
     if (!c.ok || !c.ports.length) return { c, m: null, issues: c.issues, key: "" };
     const m = mesh(c, ground, bandOf(band).to, quality, withDetail(this.engine.rules, project.detail));
-    const issues = [...c.issues, ...this.engine.review(c, m, ground, middleOf(bandOf(band)), units), ...[this.unfit(project, band, c, m, units) ?? []].flat()];
+    const issues = [...c.issues, ...this.engine.review(c, m, ground, middleOf(bandOf(band)), units), ...[this.unfit(project, band, c, m, units) ?? []].flat(), ...cableIssues(c, band)];
     const key = JSON.stringify([m.ground, m.symmetry, m.ports, m.wires.map((w) => ({ ...w, strand: 0, block: "" }))]); // everything but what a wire is called
     return { c, m: issues.some((i) => i.level === "error") ? null : m, issues, key };
   }
