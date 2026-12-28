@@ -1651,13 +1651,16 @@ export const facing = (...of: Parameters<typeof sideView>) => sideView(...of).ri
 /** Names people would use. Elements are named by where they sit: a reflector is behind the driven element, directors ahead. */
 export function blockNames(p: Project, along: Record<string, number> = {}, rails: Record<string, { length: number }> = {}): Record<string, string> {
   const names: Record<string, string> = {}, groups = new Map<string, Block[]>();
-  const put = (label: string, b: Block) => groups.set(label, [...(groups.get(label) ?? []), b]);
+  const put = (label: string, b: Block) => { const list = groups.get(label); if (list) list.push(b); else groups.set(label, [b]); };
+  /** The driven elements on each support, found once, because a file can hold many parts. */
+  const driven = new Map<string | undefined, Block[]>(), matched = new Set(p.blocks.flatMap((x) => (x.type === "gamma" && x.mount?.on ? [x.mount.on] : []))), booms = new Set(p.blocks.flatMap((x) => (x.type === "boom" ? [x.id] : [])));
+  for (const x of p.blocks) if (x.type === "element" && (x.fed === true || matched.has(x.id))) { const on = x.mount?.on, list = driven.get(on); if (list) list.push(x); else driven.set(on, [x]); }
+  const matesOf = (b: Block) => driven.get(b.mount?.on) ?? [];
   /** How far an element is ahead of the driven one. Number 1 is next to it, on both sides. */
-  const ahead = (b: Block, driven = p.blocks.find((x) => x.type === "element" && x.mount?.on === b.mount?.on && isDriven(x, p))) => ((along[b.id] ?? 0) - (along[driven?.id ?? ""] ?? 0)) * frontOf(p, b.mount?.on ?? "", along, rails);
+  const ahead = (b: Block, first = matesOf(b)[0]) => ((along[b.id] ?? 0) - (along[first?.id ?? ""] ?? 0)) * frontOf(p, b.mount?.on ?? "", along, rails);
   for (const b of p.blocks) {
     if (b.type === "element") {
-      const mates = p.blocks.filter((x) => x.type === "element" && x.mount?.on === b.mount?.on && isDriven(x, p));
-      const boom = p.blocks.find((x) => x.id === b.mount?.on)?.type === "boom";
+      const mates = matesOf(b), boom = booms.has(b.mount?.on ?? "");
       if (isDriven(b, p)) put(boom ? "Driven element" : isUpright(b) ? (fedEnd(b, p) || isMatched(b, p) ? "Vertical" : "Vertical dipole") : isFolded(b, p) ? "Folded dipole" : "Dipole", b);
       else if (boom && mates.length === 1 && b.id in along) put(ahead(b, mates[0]) < 0 ? "Reflector" : "Director", b);
       else put("Parasitic element", b);

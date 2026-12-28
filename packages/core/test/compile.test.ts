@@ -385,6 +385,12 @@ describe("things in each other's way", () => {
 });
 
 describe("odd sizes", () => {
+  it("copes with a thousand parts that aren't mounted on anything", () => {
+    const p = starter("dipole"), loose = Array.from({ length: 1000 }, (_, i): Block => ({ id: `x${i}`, type: "element", orientation: "across", length: "10 m", diameter: "2 mm", ...(i % 2 ? { fed: true } : {}) }));
+    const t = performance.now(), c = run({ ...p, blocks: [...p.blocks, ...loose] });
+    expect(performance.now() - t).toBeLessThan(3000); // it was 5 s when each part looked through all the others twice
+    expect(c.issues.filter((i) => i.code === "unmounted")).toHaveLength(1000); expect(c.ports).toHaveLength(1);
+  });
   it("takes a wire that hangs straight down", () => {
     const p = ProjectSchema.parse({ blocks: [
       { id: "mast", type: "mast", height: "12 m", mount: { on: "ground" } },
