@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import type { Pinned } from "../store.ts";
-import { logRadius, RINGS } from "./scale.ts";
+import { angle, logRadius, RINGS } from "./scale.ts";
 
 /** 0 to 90 is ahead, 90 to 180 is behind, and past those is below the horizon (free space only). */
-const skyward = (a: number) => { const e = a > 90 ? 180 - a : a; return `${Math.abs(e)}° ${e < 0 ? "below" : "up"}${a > 90 ? ", behind" : ""}`; };
+export const skyward = (a: number) => { const e = a > 90 ? 180 - a : a; return `${angle(Math.abs(e))}° ${e < 0 ? "below" : "up"}${a > 90 ? ", behind" : ""}`; };
 
 const dBi = (gain: number) => (gain <= -60 ? "nothing" : `${gain < 0 ? "−" : ""}${Math.abs(gain).toFixed(1)}`);
 export interface Ray { angle: number; gain: number }
@@ -41,7 +41,7 @@ export function PolarChart({ title, rays, pinned, outer, up, word }: { title: st
         <path className="series now wash" d={path(rays)} />
         {now && <circle className="dot now" cx={spot(now)[0]} cy={spot(now)[1]} r={5} />}
       </svg>
-      <p className="readout" aria-live="off">{now ? <><b>{dBi(now.gain)}{now.gain > -60 && " dBi"}</b> at {up ? skyward(now.angle) : `${now.angle % 360}°`}{then && `, ${word === "dipole" ? "dipole" : "pinned"} ${dBi(then.gain)}`}</> : <>Outer ring {dBi(outer)} dBi</>}</p>
+      <p className="readout" aria-live="off">{now ? <><b>{dBi(now.gain)}{now.gain > -60 && " dBi"}</b> at {up ? skyward(now.angle) : `${angle(now.angle % 360)}°`}{then && `, ${word === "dipole" ? "dipole" : "pinned"} ${dBi(then.gain)}`}</> : <>Outer ring {dBi(outer)} dBi</>}</p>
     </figure>
   );
 }

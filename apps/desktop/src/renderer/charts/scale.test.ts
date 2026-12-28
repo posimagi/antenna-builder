@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { BANDS, mhz, sweepOf } from "@app/parts";
+import { skyward } from "./PolarChart.tsx";
 import { bandTicks, logRadius, powerTable, rangeOf, someWatts, summarize, swrAt, swrTicks, swrTop, watts } from "./scale.ts";
 
 describe("watts in the drawing", () => {
   it("have the decimals of the table, so that a small loss of a small radio isn't 0 W", () => {
     expect([1500, 100, 5, 0.2].map((p) => watts(p * 0.0083, p))).toEqual(["12 W", "0.8 W", "0.04 W", "0.002 W"]); expect(watts(19, 100)).toBe("19.0 W");
     expect(someWatts(0.04, 5)).toBe("0.04 W"); expect(someWatts(0.05, 100)).toBeNull(); expect(someWatts(0.003, 1)).toBeNull(); expect(someWatts(0, 100)).toBeNull();
+  });
+});
+describe("angles", () => {
+  it("are short for every step that a pattern can have, up to 1/34 of a degree", () => {
+    for (const parts of [1, 2, 4, 18, 20, 22, 24, 26, 28, 30, 32, 34]) for (let k = 0; k <= 180 * parts; k++) expect(skyward(90 - k / parts)).toMatch(/^\d{1,2}(\.\d|\.0\d)?° (up|below)$/);
+    expect([90 - 22 / 20, 180 - 12.8, 0.05, 1 / 34, 0, -9, 171].map(skyward)).toEqual(["88.9° up", "12.8° up, behind", "0.05° up", "0.03° up", "0° up", "9° below", "9° up, behind"]);
   });
 });
 describe("the power table", () => {

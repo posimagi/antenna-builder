@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { azimuthCut, elevationCut, gainAt, REACH, reach } from "@app/analysis/pattern";
 import { format } from "@app/core";
 import { bandOf, mhz, middleOf } from "@app/parts";
-import { percent, powerTable, rangeOf, summarize, swrAt } from "../charts/scale.ts";
+import { angle, percent, powerTable, rangeOf, summarize, swrAt } from "../charts/scale.ts";
 import { brief } from "../diagram/layout.ts";
 import { PolarChart } from "../charts/PolarChart.tsx";
 import { Swr } from "../charts/SwrChart.tsx";
@@ -12,8 +12,6 @@ import { compareWithDipole } from "../solver.ts";
 import { openDialog, setBand, setFocus, useApp } from "../store.ts";
 import { Tabs } from "./Tabs.tsx";
 
-/** The steps of a pattern can be as fine as a quarter of a degree. */
-const angle = (n: number) => String(n > 0 && n < 0.1 ? +n.toPrecision(1) : +n.toFixed(1));
 /** A gain, or "none" where next to nothing goes. */
 const db = (n: number, unit = "") => (n <= -60 ? "none" : `${n < -0.05 ? "−" : ""}${Math.abs(n).toFixed(1)}${unit}`);
 type Tab = "swr" | "pattern" | "power" | "bands";

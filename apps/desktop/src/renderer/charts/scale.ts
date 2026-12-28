@@ -3,6 +3,8 @@
 import type { Loss } from "@app/analysis";
 import { mhz } from "@app/parts";
 
+/** An angle in degrees, to one decimal, and to the first digit that counts right above the horizon. */
+export const angle = (n: number) => String(n > 0 && n < 0.1 ? +n.toPrecision(1) : +n.toFixed(1));
 /** Radius for a gain on the scale antenna books use: about a third of the way in at 20 dB down, zero never quite reached. */
 export const logRadius = (gain: number, outer: number) => 0.89 ** ((outer - Math.max(gain, outer - 60)) / 2);
 export const RINGS = [0, -3, -10, -20, -30];
