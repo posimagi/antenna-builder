@@ -39,13 +39,13 @@ function ListButton({ id, name, about, choose, children, list: items }: { id: st
 }
 
 /** The lowest SWR of a band, once all of it is calculated. */
-function Lowest({ answer, solving }: { answer: Answer | undefined; solving: boolean }) {
-  const { whole, late } = useWhole(answer, solving), best = whole && summarize(whole.points);
+function Lowest({ answer, solving, current }: { answer: Answer | undefined; solving: boolean; current: boolean }) {
+  const { whole, late } = useWhole(answer, solving, current), best = whole && summarize(whole.points);
   return best ? <small>lowest SWR {swrText(best.best.swr)}</small> : late && <small>calculating…</small>;
 }
 
 function Bands() {
-  const bands = useApp((s) => s.project.bands), band = useApp((s) => s.band), answers = useApp((s) => s.answers), unfit = useApp((s) => s.unfit), region = useApp((s) => s.settings.region), solving = useApp((s) => !!s.engine?.ok && s.compiled.ok && !s.dragging);
+  const bands = useApp((s) => s.project.bands), band = useApp((s) => s.band), answers = useApp((s) => s.answers), unfit = useApp((s) => s.unfit), region = useApp((s) => s.settings.region), solving = useApp((s) => !!s.engine?.ok && s.compiled.ok && !s.dragging), fresh = useApp((s) => s.fresh);
   const drop = (id: string) => edit((p) => ({ ...p, bands: p.bands.filter((b) => b !== id) })), add = (id: string) => { edit((p) => ({ ...p, bands: [...p.bands, id] })); setBand(id); };
   return <>
     <ListButton id="band-list" about="Choose bands" choose="Choose bands" list={bandMenu(region, bands).map((b) => {
@@ -54,7 +54,7 @@ function Bands() {
     })}>Bands</ListButton>
     <div className="bands" role="group" aria-label="Bands">
       {bands.map((id) => {
-        return <span key={id} className={`band ${id === band ? "on" : ""}`}><button aria-pressed={id === band} title={unfit[id]?.why} onClick={() => setBand(id)}>{bandOf(id).label}{unfit[id] ? <small>{unfit[id].word}</small> : <Lowest answer={answers[id]} solving={solving} />}</button>
+        return <span key={id} className={`band ${id === band ? "on" : ""}`}><button aria-pressed={id === band} title={unfit[id]?.why} onClick={() => setBand(id)}>{bandOf(id).label}{unfit[id] ? <small>{unfit[id].word}</small> : <Lowest answer={answers[id]} solving={solving} current={id !== band || fresh} />}</button>
           {bands.length > 1 && <button className="x" aria-label={`Remove ${bandOf(id).label}`} title="Remove band" onClick={() => drop(id)}>×</button>}</span>;
       })}
     </div>

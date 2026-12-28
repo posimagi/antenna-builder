@@ -11,9 +11,9 @@ const port = { postMessage: (m: ToSolver) => { sent.push(m); }, onmessage: null 
 const say = (m: FromSolver) => port.onmessage!({ data: m });
 const solves = (ch: "main" | "back") => sent.filter((m): m is Solve => m.t === "solve" && m.ch === ch);
 const last = (ch: "main" | "back") => solves(ch)[solves(ch).length - 1];
-const answer = (band: string) => ({ band, quality: "fine", points: [], expected: 21, whole: true, z0: 50, focus: { f: 7.15, figures: { bearing: 0 } }, segments: 1, engineSeconds: 0 }) as never;
+const answer = (band: string, quality = "fine") => ({ band, quality, points: [], expected: 21, whole: true, z0: 50, focus: { f: 7.15, figures: { bearing: 0 } }, segments: 1, engineSeconds: 0 }) as never;
 const there = (path: string, ok = true): FromSolver => ({ t: "engine", path, info: { id: "nec5", name: "NEC-5", path, version: "x13", ok, rules, notes: [] } });
-const finish = (m: Solve) => say({ t: "update", ch: m.ch, id: m.id, issues: [], answer: answer(m.q.band), done: true });
+const finish = (m: Solve) => say({ t: "update", ch: m.ch, id: m.id, issues: [], answer: answer(m.q.band, m.q.quality), done: true });
 
 describe("asking the solver", async () => {
   let connect: ((e: unknown) => void) | undefined;
@@ -72,6 +72,14 @@ describe("asking the solver", async () => {
     expect(last("main").q).toMatchObject({ quality: "coarse", project: useApp.getState().project });
     endGesture(); finish(last("main"));
     expect(last("main").q.quality).toBe("fine");
+  });
+  it("takes a quick answer as out of date once the mouse is up, until the fine one is there", () => {
+    finish(last("main")); const now = () => useApp.getState();
+    beginGesture(true); edit((p) => updateBlock(p, "near", { height: "9 m" })); finish(last("main")); finish(last("main")); // the first is from before the edit
+    expect(now()).toMatchObject({ fresh: true, answers: { "40m": { quality: "coarse" } } });
+    endGesture(); expect(now()).toMatchObject({ fresh: false, busy: true });
+    finish(last("main")); expect(now()).toMatchObject({ fresh: true, answers: { "40m": { quality: "fine" } } });
+    say(there("x", false)); beginGesture(true); endGesture(); expect(now().fresh).toBe(true); // without an engine, nothing better would come
   });
   it("rates the answer once everything is done, and again if that was cut short", async () => {
     const rating = { stable: true, reason: "" }, checks = () => sent.filter((m) => m.t === "stability") as { id: number }[];

@@ -111,10 +111,11 @@ export function beginGesture(dragging: boolean) { if (!get().gesture) set({ gest
 export function endGesture(keep = true) {
   const s = get();
   if (!s.gesture) return;
-  const base = s.gesture;
-  if (!keep) show(base, { gesture: null, typed: null, dragging: false });
-  else if (base !== s.project) set({ gesture: null, typed: null, dragging: false, past: [...s.past.slice(-199), base], future: [] });
-  else set({ gesture: null, typed: null, dragging: false });
+  const base = s.gesture, preview = s.dragging && !!s.engine?.ok && s.answers[s.band]?.quality === "coarse"; // the exact numbers follow
+  const over = { gesture: null, typed: null, dragging: false, ...(preview ? { fresh: false } : {}) };
+  if (!keep) show(base, over);
+  else if (base !== s.project) set({ ...over, past: [...s.past.slice(-199), base], future: [] });
+  else set(over);
 }
 
 export function undo() {

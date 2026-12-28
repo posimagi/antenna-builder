@@ -39,7 +39,7 @@ export interface Answer {
   quality: Quality;
   points: SweepPoint[];
   expected: number;
-  /** Every frequency has been calculated. Until then, nobody knows the lowest SWR of the band, or where it is under 2:1. */
+  /** Every frequency that was asked for has been calculated. Until then, nobody knows the lowest SWR of the band, or where it is under 2:1. While a part is dragged, only every fourth one is asked for, so that these numbers move along, and letting go brings the exact ones. */
   whole: boolean;
   z0: number;
   focus: Focus | null;

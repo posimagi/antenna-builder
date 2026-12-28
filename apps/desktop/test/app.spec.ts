@@ -442,12 +442,16 @@ connections:
 });
 
 test("the chip of a band says when its results take a while", async ({ page }) => {
+  test.setTimeout(120_000);
   await open(page, "Shunt-fed tower", ["10 m", "70 cm"].map((label) => BANDS.find((b) => b.label === label)!.id)); await settled(page);
   const chip = page.locator(".bands .band", { hasText: "70 cm" }), others = page.locator(".bands .band", { hasText: "10 m" });
   await expect(others).toContainText("lowest SWR"); await expect(chip.locator("small")).toHaveText("calculating…");
   // With some of its frequencies, nothing can be said about the whole band yet.
   await chip.getByRole("button", { name: "70 cm", exact: false }).first().click(); await expect(page.locator(".results .busy")).toHaveText(/calculating [2-9] of 21/, { timeout: 60_000 });
   await expect(page.locator(".results figcaption")).not.toContainText("MHz"); await expect(chip.locator("small")).toHaveText("calculating…");
+  // The number from before a change doesn't stay either.
+  await expect(chip).toContainText("lowest SWR", { timeout: 60_000 }); await page.locator('.bar[data-block="tower"]').focus(); await page.keyboard.press("Enter");
+  const height = page.getByRole("region", { name: "Selected part" }).getByLabel("Height", { exact: true }); await height.fill("2.2 m"); await height.press("Enter"); await expect(chip.locator("small")).toHaveText("calculating…"); await expect(page.locator(".results")).toHaveClass(/stale/);
   await others.getByRole("button").first().click(); await expect(page.locator(".results figcaption")).toContainText("Lowest");
   await chip.getByRole("button", { name: "Remove 70 cm" }).click(); await expect(chip).toHaveCount(0); await expect(others).toContainText("lowest SWR");
 });
