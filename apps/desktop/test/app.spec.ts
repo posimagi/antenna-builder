@@ -633,6 +633,11 @@ test("parts are dropped onto supports and wired by dragging", async ({ page }) =
   const lines = await page.locator(".wire").count(), open = await page.locator(".pin.open").evaluateAll((all) => all.map((x) => (x as HTMLElement).dataset.pin!)), one = open[0], other = open.find((x) => x.split(".")[0] !== one.split(".")[0])!;
   await drag(page, await middle(spot(page, one)), await middle(spot(page, other)));
   await expect(page.locator(".wire")).toHaveCount(lines + 1);
+  // Radials would touch a level element, so they go to the ground.
+  const flat = (await page.locator(".bar.metal .edge").first().boundingBox())!;
+  await drag(page, await middle(page.locator(".palette").getByText("Radials")), { x: flat.x + flat.width * 0.15, y: flat.y + flat.height / 2 });
+  await expect(block(page, "radials").first()).toHaveAttribute("aria-label", /buried/);
+  await expect(page.locator(".check", { hasText: "touch" })).toHaveCount(0);
 });
 
 test("settings are checked as they are typed, take formulas, and change with the units", async ({ page }) => {

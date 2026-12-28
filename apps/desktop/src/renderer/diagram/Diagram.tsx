@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Loss, Side as SideReading } from "@app/analysis";
-import { areasOf, cableAt, canConnect, connect, endIds, format, isPost, isWired, mateOf, type Project, references, SPECS, terminalsAt, toInput, updateBlock } from "@app/core";
+import { areasOf, type BlockType, cableAt, canConnect, connect, endIds, format, isPost, isUpright, isWired, mateOf, type Project, references, SPECS, terminalsAt, toInput, updateBlock } from "@app/core";
 import { addPart, type Between, duplicatePart, mountOn, type PartId, partOf, removePart } from "@app/parts";
 import { someWatts } from "../charts/scale.ts";
 import { beginGesture, edit, endGesture, mostZoom, select, selectLine, units, useApp } from "../store.ts";
@@ -124,10 +124,12 @@ export function Diagram() {
   useEffect(() => { if (selected && !drag.current) show.current(svg.current!.querySelector(`[data-block="${CSS.escape(selected)}"]`)); }, [selected]);
 
   /** The rail under a point that takes this kind of part. */
-  const railAt = (p: Pt, accepts: readonly string[], not?: string): PartDrop | null => {
+  const railAt = (p: Pt, type: string, not?: string): PartDrop | null => {
+    const accepts: readonly string[] = SPECS[type as BlockType]?.mountsOn ?? [];
     let best: { on: string; at: string; away: number; share: number } | null = null;
     for (const b of scene.bars) {
       if (b.block === not || !accepts.includes(typeOf(project, b.block))) continue;
+      if (type === "radials" && typeOf(project, b.block) === "element" && !isUpright(project.blocks.find((x) => x.id === b.block)!)) continue; // they would touch it
       const hit = nearest(b, p);
       if (typeOf(project, b.block) === "dish") hit.away = Math.max(0, Math.min(hit.away, nearest({ ...b, pts: b.drawn! }, p).away) - 20); // anywhere on it, also where the mast is behind it
       if (hit.away < 30 && (!best || hit.away < best.away)) best = { on: b.block, at: snap(hit.metres, b.length), away: hit.away, share: hit.metres / (b.length || 1) };
@@ -149,8 +151,7 @@ export function Diagram() {
     dropZone.find = (x, y, part) => {
       const r = svg.current?.getBoundingClientRect();
       if (!r || x < r.left || x > r.right || y < r.top || y > r.bottom) { setGlow(null); return null; }
-      const accepts: readonly string[] = SPECS[partOf(part).type].mountsOn;
-      const p = at({ clientX: x, clientY: y }), target = railAt(p, accepts), left = scene.posts.filter((q) => q.x <= p.x).at(-1)?.block, right = scene.posts.find((q) => q.x > p.x)?.block;
+      const p = at({ clientX: x, clientY: y }), target = railAt(p, partOf(part).type), left = scene.posts.filter((q) => q.x <= p.x).at(-1)?.block, right = scene.posts.find((q) => q.x > p.x)?.block;
       setGlow(target && target.on);
       return { target, between: { ...(left ? { left } : {}), ...(right ? { right } : {}) } };
     };
@@ -203,7 +204,7 @@ export function Diagram() {
     } else if (d.loose) {
       drag.current = { ...d, from: p };
       setLive(drag.current);
-      setGlow(railAt(p, accepted(project, d.id), d.id)?.on ?? null);
+      setGlow(railAt(p, typeOf(project, d.id), d.id)?.on ?? null);
     } else edit((q) => ({ ...q, canvas: { ...q.canvas, [d.id]: [Math.max(0, Math.round((p.x - d.grab.x) / 8) * 8), Math.max(0, Math.round((p.y - d.grab.y - d.top) / 8) * 8)] } }));
   };
   const finish = (e: React.PointerEvent) => {
@@ -215,7 +216,7 @@ export function Diagram() {
     const p = at(e);
     if (d.t === "link") { const to = landing(p); if (to) edit((q) => connect(q, d.from.ref, to)); return; }
     if (d.t === "box" && d.loose && d.moved) {
-      const target = railAt(p, accepted(project, d.id), d.id);
+      const target = railAt(p, typeOf(project, d.id), d.id);
       if (target) edit((q) => mountOn(q, d.id, target.on, target.at));
       return;
     }
@@ -359,7 +360,6 @@ function short(s: string, room: number, strong = false): string {
   return out;
 }
 const typeOf = (p: Project, id: string): string => p.blocks.find((x) => x.id === id)?.type ?? "";
-const accepted = (p: Project, id: string): readonly string[] => { const b = p.blocks.find((x) => x.id === id); return b ? SPECS[b.type].mountsOn : []; };
 /** A position given by a formula is left for the settings panel, so that dragging never throws a formula away. */
 const canSlide = (p: Project, id: string) => { const m = p.blocks.find((x) => x.id === id)?.mount; return !!m && typeOf(p, m.on) !== "dish" && !references(m.at ?? "").length; };
 const setAt = (p: Project, id: string, at: string) => { const b = p.blocks.find((x) => x.id === id); return b?.mount && b.mount.at !== at ? updateBlock(p, id, { mount: { ...b.mount, at } }) : p; };

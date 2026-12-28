@@ -90,6 +90,9 @@ function sloping(p: Project, c: ReturnType<typeof compile>, from: Mount | undefi
   const most = groundOf(p).kind === "free" ? 30 : (Math.asin(Math.max(0, Math.min(0.5, (high - Math.min(2, high / 2)) / length))) * 180) / Math.PI, slope = `${most < 5 ? Math.floor(most * 10) / 10 : Math.floor(most + 1e-6)} deg`;
   return [0, 180, 45, 225, 135, 315, 90, 270].map((h) => ({ setBy: "length+slope", slope, ...(h ? { heading: `${h} deg` } : {}) }));
 }
+/** Whether there is nothing wrong with a part, or not this. */
+const fits = (p: Project, id: string, code?: string) => !compile(p, { ground: groundOf(p), designMHz: designMHz(p) }).issues.some((i) => i.level === "error" && i.block === id && (!code || i.code === code));
+
 /** Adds a part at the first of these places where it doesn't run into anything, or where it runs into the least. */
 function addClear(p: Project, choices: NewBlock[]): { project: Project; id: string } {
   const hits = (q: Project) => compile(q, { ground: groundOf(q), designMHz: designMHz(q) }).issues.filter((i) => ["touching", "overlap", "two-hubs"].includes(i.code)).length;
@@ -179,6 +182,13 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
   const put = (b: NewBlock) => addBlock(p, b);
   const wired = (r: { project: Project; id: string }) => ({ project: autoConnect(r.project, r.id), id: r.id });
   const small = lam < 6; // VHF and up: thinner tubes, shorter everything
+  /** How far along its support a place is. */
+  const alongOf = (m: Mount) => { const r = c.rails[m.on]; return r ? r.named[m.at ?? ""] ?? parseAt(m.at, r.length) : 0; };
+  /** The place where something was dropped, and the closest ones beside it on the same support, in case that one is taken. */
+  const beside = (m: Mount): Mount[] => {
+    const whole = c.rails[m.on]?.length ?? 0, x = alongOf(m);
+    return [m, ...[0.05, 0.1, 0.025].flatMap((k) => [x - lam * k, x + lam * k]).filter((y) => y > 0 && y < whole).map((y) => ({ ...m, at: size(y, o.units, whole) }))];
+  };
 
   switch (part) {
     case "mast": case "tree": case "building": case "anchor": {
@@ -191,33 +201,31 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
     }
     case "driven": case "parasitic": {
       const boom = targetBlock ? (targetBlock.type === "boom" ? targetBlock : undefined) : p.blocks.find((b) => b.type === "boom" && c.rails[b.id]);
-      let mount = target, spot = 0;
+      let mount = target;
       if (!mount && boom) {
-        spot = freeSpot(p, boom, c.values[`${boom.id}.length`], c.along, part === "driven");
-        const length = c.values[`${boom.id}.length`];
+        const length = c.values[`${boom.id}.length`], spot = freeSpot(p, boom, length, c.along, part === "driven");
         mount = { on: boom.id, at: spot >= length ? "end" : spot <= 0 ? "start" : size(spot, o.units, length) };
       }
-      else if (mount && boom) spot = c.rails[boom.id] ? parseAt(mount.at, c.values[`${boom.id}.length`]) : 0;
       const driven = p.blocks.find((b) => b.type === "element" && b.fed === true && b.mount?.on === mount?.on);
       const lead = driven && c.values[`${driven.id}.length`];
       const diameter = thick(boom ? (small ? "6 mm" : "25 mm") : "#14");
       // Without a driven element, a parasitic one goes by its place on the boom, and by the band.
       const front = boom ? frontOf(p, boom.id, c.along, c.rails) : 1, from = driven ? (c.along[driven.id] ?? 0) : (c.values[`${boom?.id}.length`] ?? 0) * 0.45;
-      const share = part === "driven" || !(driven ? lead : boom) ? 1 : (spot - from) * front < 0 ? 1.05 : 0.94, own = resonantLength(lam, evaluate(diameter, "length"));
-      const length = size((part === "parasitic" && lead ? lead : own) * share, o.units);
+      const share = (m?: Mount) => (part === "driven" || !(driven ? lead : boom) || !m ? 1 : (alongOf(m) - from) * front < 0 ? 1.05 : 0.94), own = resonantLength(lam, evaluate(diameter, "length"));
+      const length = (m?: Mount) => size((part === "parasitic" && lead ? lead : own) * share(m), o.units);
       const it: NewBlock = {
-        type: "element", length, fed: part === "driven", orientation: "across", diameter,
+        type: "element", length: length(), fed: part === "driven", orientation: "across", diameter,
         material: boom ? "aluminum" : "copper", ...(part === "driven" ? { id: p.blocks.some((b) => b.id === "driven") ? undefined : "driven" } : {}),
       };
       // On a metal boom, it is held like the others, and crosses it like them: those that aren't fed in the middle are all bonded, or none is.
       const others = p.blocks.filter((b) => b.type === "element" && b.fed !== true && b.mount?.on === boom?.id), bonded = part === "parasitic" && boom?.metal === true && others.length > 0 && others.every((b) => b.mount!.bonded === true);
       if (boom?.metal === true && others.length) for (const k of ["crosses", "gap"]) if (others[0][k] !== undefined && others.every((b) => b[k] === others[0][k])) it[k] = others[0][k];
-      return wired(mount ? put({ ...it, mount: bonded ? { ...mount, bonded: true } : mount }) : addClear(p, [...onSupport(p).map((m) => ({ ...it, mount: m })), it]));
+      return wired(mount ? addClear(p, (target ? beside(mount) : [mount]).map((m) => ({ ...it, length: length(m), mount: bonded ? { ...m, bonded: true } : m }))) : addClear(p, [...onSupport(p).map((m) => ({ ...it, mount: m })), it]));
     }
     case "vertical": {
       // Radials that are there already are meant for it.
       const ring = p.blocks.find((b) => b.type === "radials" && !isWired(p, `${b.id}.hub`) && !b.mount?.bonded && (b.mount?.on === "ground" || supports(p).some((s) => s.id === b.mount?.on)));
-      const places = target && targetBlock?.type !== "wire" ? [target] : [...(ring?.mount ? [ring.mount] : []), ...onSupport(p, true), ...onGround(p, c, lam, o)];
+      const places = target && targetBlock?.type !== "wire" ? beside(target) : [...(ring?.mount ? [ring.mount] : []), ...onSupport(p, true), ...onGround(p, c, lam, o)];
       const r = addClear(p, places.map((mount) => ({
         type: "element", ...(targetBlock?.type === "boom" ? { length: L(0.47), feed: "center" } : { length: L(0.24), feed: "base" }), fed: true, orientation: "upright", diameter: thick(small ? "3 mm" : "25 mm"), material: "aluminum", mount,
       })));
@@ -226,9 +234,10 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
     case "wire": {
       const posts = supports(p).filter((s) => c.rails[s.id]), apart = (x: string, y: string) => x !== y && !p.blocks.some((q) => [x, y].every((s) => tiedTo(q).includes(s))); // no wire between them yet
       const a = posts.find((x) => posts.some((y) => apart(x.id, y.id))) ?? posts[0], from = target ?? (a && { on: a.id, at: "top" });
-      const other = posts.find((s) => from && apart(from.on, s.id));
+      const place = (m: Mount) => { const r = c.rails[m.on]; return r && pointAt(r, alongOf(m)); }, start = from && place(from);
+      const other = posts.find((s) => { const end = place({ on: s.id, at: "top" }); return from && apart(from.on, s.id) && !(start && end && dist(start, end) < lam / 20); }); // a mast that holds the boom where the wire starts is no other end
       const it: NewBlock = { type: "wire", ...(from ? { from } : {}), length: L(0.475), diameter: thick("#14") }, down = (m = from) => sloping(p, c, m, lam * 0.475).map((s) => ({ ...it, ...(m ? { from: m } : {}), ...s }));
-      return wired(addClear(p, [...(other ? [{ ...it, to: { on: other.id, at: "top" }, setBy: "supports" }] : []), ...down(), ...(from && !target ? down({ on: from.on, at: "75%" }) : [])]));
+      return wired(addClear(p, [...(other ? [{ ...it, to: { on: other.id, at: "top" }, setBy: "supports" }] : []), ...down(), ...(target ? beside(target).slice(1).flatMap((m) => down(m)) : from ? down({ on: from.on, at: "75%" }) : [])]));
     }
     case "radials": {
       const uprights = p.blocks.filter((b) => b.type === "element" && isUpright(b)), ring = (b?: Block) => p.blocks.find((r) => r.type === "radials" && r.mount?.on === b?.id);
@@ -270,10 +279,13 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
         ...(part === "trap" ? { inductance: toInput(l, "inductance"), capacitance: toInput(1 / ((2 * Math.PI * f * 1e6) ** 2 * l), "capacitance") } : {}),
       });
       if (part !== "linear" || !host) return r;
-      // As long as there is room for, and on a side where nothing is in the way.
-      const fits = (q: Project) => !compile(q, { ground: groundOf(q), designMHz: designMHz(q) }).issues.some((i) => i.level === "error" && i.block === r.id);
+      // As long as there is room for, and on a side where nothing is in the way. If it doesn't fit at all, such as right beside the feedpoint, it goes to the closest place where it does.
       const sides = [{}, ...(isUpright(host) ? [90, 180, 270].map((h) => ({ heading: `${h} deg` })) : ["below", "front", "behind"].map((side) => ({ side })))];
-      for (const k of [1, 0.7, 0.5, 0.35, 0.25]) for (const side of sides) { const q = updateBlock(r.project, r.id, { length: L(0.03 * k), ...side }); if (fits(q)) return { project: q, id: r.id }; }
+      const place = length ? (compile(r.project, { ground: groundOf(p), designMHz: f }).along[r.id] ?? 0) / length : 0, near = [0.06, 0.1, 0.15, 0.2, 0.25].flatMap((by) => (place > 0.5 ? [place + by, place - by] : [place - by, place + by])).filter((x) => x > 0.02 && x < 0.98);
+      for (const mounted of [mount, ...near.map((x) => ({ ...mount, on: host.id, at: `${+(x * 100).toFixed(1)}%` }))]) for (const k of [1, 0.7, 0.5, 0.35, 0.25]) for (const side of sides) {
+        const q = updateBlock(r.project, r.id, { mount: mounted, length: L(0.03 * k), ...side });
+        if (fits(q, r.id)) return { project: q, id: r.id };
+      }
       return r;
     }
     case "gamma": {
@@ -286,7 +298,9 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const it: NewBlock = { type: "gamma", length: L(upright ? 0.12 : 0.05), spacing: size(apart, o.units), diameter: rod, series: toInput(+c0.toPrecision(2), "capacitance"), ...(host ? { mount: { on: host.id, at } } : {}) };
       if (!host) return put(it);
       // Below is usual, where the boom is out of the way. Something else there means above. On a tower, a second one goes to another side.
-      const r = addClear(p, upright ? [it, ...["90 deg", "180 deg", "270 deg"].map((heading) => ({ ...it, heading }))] : [{ ...it, side: "below" }, it]);
+      const ways = upright ? [it, ...["90 deg", "180 deg", "270 deg"].map((heading) => ({ ...it, heading }))] : [{ ...it, side: "below" }, it];
+      let r = addClear(p, ways);
+      if (!upright && !fits(r.project, r.id, "long-rod")) r = addClear(p, ways.map((x) => ({ ...x, mount: { on: host.id, at: "center" } }))); // it was dropped too close to an end
       return { project: takeOver(r.project, r.id, host), id: r.id };
     }
     case "hairpin": return wired(put({ type: "stub", length: L(0.03), spacing: lam < 1 ? L(0.02) : thick("50 mm"), diameter: thick("6 mm") }));

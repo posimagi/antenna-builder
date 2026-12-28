@@ -396,6 +396,33 @@ describe("adding", () => {
     const p = starter("yagi"), mast = p.blocks.find((b) => b.type === "mast")!, r = addPart(p, "driven", { target: { on: mast.id, at: "5 m" } });
     expect(r.project.blocks.find((b) => b.id === r.id)).toMatchObject({ diameter: "#14", material: "copper" });
   });
+  it("gives linear loading and gamma matches a place where they fit, wherever they are dropped", () => {
+    for (const id of ["dipole", "inverted-v", "yagi", "efhw", "delta", "off-center"]) for (const band of ["20m", "2m"]) {
+      const p = design(DESIGNS.find((d) => d.id === id)!, [band]), host = p.blocks.find((b) => ["element", "wire"].includes(b.type))!;
+      for (const part of ["linear", "gamma"] as const) for (const at of ["0%", "8%", "30%", "49.7%", "50%", "50.4%", "92%", "100%"]) {
+        const r = addPart(p, part, { target: { on: host.id, at } }), said = compile(r.project, { ground: groundOf(p), designMHz: designMHz(p) }).issues.filter((i) => i.block === r.id && i.code === "long-rod").map((i) => i.message);
+        expect(said, `${part} on the ${id} for ${band}, at ${at}`).toEqual([]);
+        if (at === "30%") expect(r.project.blocks.find((b) => b.id === r.id)!.mount!.at, `${part} on the ${id} for ${band}`).toBe(at); // where there is room, it stays there
+      }
+    }
+  });
+  it("doesn't put what is dropped on a support on top of something, or both ends of a wire at one place", () => {
+    const wrong: string[] = [];
+    for (const d of DESIGNS) for (const band of d.id === "dish" ? ["3cm"] : ["20m", "2m"]) {
+      const p = design(d, [band]), look = (q: Project) => compile(q, { ground: groundOf(q), designMHz: designMHz(q) }), before = new Set(look(p).issues.map((i) => i.message));
+      // There is no room between the bent ends of a Moxon, and a level element crosses the arms of an inverted V and the wires of a T.
+      const parts = (["driven", "parasitic", "wire"] as const).filter((part) => part === "wire" || !["moxon", "inverted-v", "tee-top"].includes(d.id));
+      for (const host of p.blocks.filter((b) => ["mast", "boom"].includes(b.type))) for (const part of parts) for (const at of ["0%", "20%", "45%", "50%", "61%", "100%"]) {
+        const r = addPart(p, part, { target: { on: host.id, at } }), bad = look(r.project).issues.filter((i) => !before.has(i.message) && ["overlap", "touching", "no-length"].includes(i.code));
+        if (bad.length) wrong.push(`${d.id} ${band}: ${part} on ${host.id} at ${at}: ${bad.map((i) => `${i.code} ${i.message}`).join(" ")}`);
+      }
+    }
+    expect(wrong.join("\n")).toBe("");
+    const p = design(DESIGNS.find((d) => d.id === "dipole")!, ["20m"]), at = (place: string) => { const r = addPart(p, "driven", { target: { on: "mast", at: place } }); return r.project.blocks.find((b) => b.id === r.id)!.mount!.at; };
+    const upright = addPart(p, "vertical", { target: { on: "mast", at: "5 m" } }).project;
+    expect(compile(upright, { ground: groundOf(p), designMHz: designMHz(p) }).issues.filter((i) => i.code === "touching")).toEqual([]); // 5.1 m long, below a dipole at 10 m
+    expect(at("5 m")).toBe("5 m"); expect(at("top")).toBe("8.95 m"); // 5% of a wavelength below the one that is there
+  });
   it("can still be drawn when a setting can't be used", () => {
     const wrong: string[] = [];
     for (const d of DESIGNS) {
