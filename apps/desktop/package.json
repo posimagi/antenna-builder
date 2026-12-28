@@ -1,6 +1,6 @@
 {
   "name": "@app/desktop",
-  "version": "0.1.43",
+  "version": "0.1.44",
   "private": true,
   "description": "Antenna modeling with building blocks",
   "author": "Elliot Daniel, K9EO",
