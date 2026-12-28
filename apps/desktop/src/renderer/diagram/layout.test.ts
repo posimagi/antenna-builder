@@ -344,6 +344,7 @@ describe("block diagram", () => {
       ["a long boom", updateBlock(made2("hairpin-yagi", "70cm"), "boom", { length: "1.7 m" })],
       ["a loop with a high corner", updateBlock(made2("delta", "2m"), "south", { height: "20 m" })],
       ["a high far support", updateBlock(made2("efhw", "40m"), "far", { height: "40 m" })],
+      ["a gamma match on a beam that points the other way", updateBlock(made2("gamma-yagi", "10m"), "reflector", { length: "0.5 m" })],
       ["a dish in a loop", addPart(made2("delta", "20m"), "dish", { units: "metric" }).project],
     ];
     for (const [what, p] of cases) {

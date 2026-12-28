@@ -954,6 +954,14 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const crosses = (t: Room, q: Pt[], x: number, y: number) => q.some((z) => z.x > t.left - x && z.x < t.left + t.w + x && z.y > t.top - y && z.y < t.top + t.h + y), covered = (t: Room) => routes.some((q) => crosses(t, q, 8, 4));
   const meets = (a: Room, b: Room) => a.left < b.left + b.w && b.left < a.left + a.w && a.top < b.top + b.h && b.top < a.top + a.h;
   const frame = (q: { x: number; y: number; w: number; h: number }): Room => ({ left: q.x, top: q.y, w: q.w, h: q.h }), written = (x: number, y: number, w: number, anchor: Bar["anchor"]): Room => ({ left: anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2, top: y - 9, w, h: 12 });
+  // The names of two terminals on a beam step down where the next element would be in their way.
+  for (const { block, tag } of pins) if (tag?.text.includes(", ")) {
+    const w = tag.text.length * 5.6, hit = (b: Bar) => b.block !== block && b.pts.slice(1).some((z, i) => Array.from({ length: 25 }, (_, k) => k / 24).some((t) => {
+      const a = b.pts[i], x = a.x + (z.x - a.x) * t, y = a.y + (z.y - a.y) * t, off = b.width / 2 + 2;
+      return x > tag.x - off && x < tag.x + w + off && y > tag.y - 9 - off && y < tag.y + 3 + off;
+    }));
+    for (let i = 0; i < 4 && bars.some(hit); i++) tag.y += 11;
+  }
   const firm = [...boxes.map(frame), ...plugs.map((q) => ({ left: q.left, top: q.top, w: q.w, h: q.h })), ...pins.flatMap(({ tag }) => (tag ? [written(tag.x, tag.y, tag.text.length * 5.6, tag.anchor)] : []))];
   /** Whether a line runs through it, or closer to it than `off`. */
   const passes = (t: Room, q: Pt[], off = 0) => q.slice(1).some((z, i) => Array.from({ length: 41 }, (_, k) => k / 40).some((f) => { const x = q[i].x + (z.x - q[i].x) * f, py = q[i].y + (z.y - q[i].y) * f; return x > t.left - off && x < t.left + t.w + off && py > t.top - off && py < t.top + t.h + off; }));
@@ -975,8 +983,8 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
   const solid = [...firm, ...fans.map((f) => nameOf(f))];
   const hits = (b: Bar, at = b.label, anchor = b.anchor) => {
     const { left, top, w, h } = textOf(b, at, anchor), t = { left: left + 3, top: top + 3, w: w - 6, h: h - 6 };
-    return (left < 4 || left + w > width - 4 || top < 4 ? 3 : 0) + (t.top < ground - 1 && t.top + t.h > ground + 1 ? 1 : 0) + ((b.drawn ?? b.pts).length > 2 && passes(t, b.drawn ?? b.pts) ? 1 : 0) + solid.filter((z) => meets(t, z)).length + routes.filter((q) => crosses(t, q, 0, 0)).length
-      + bars.filter((z) => z !== b && ((z.title && meets(t, textOf(z))) || [z.drawn ?? z.pts, ...(z.limbs ?? [])].some((q) => passes(t, q)))).length;
+    return (left < 4 || left + w > width - 4 || top < 4 ? 9 : 0) + (t.top < ground - 1 && t.top + t.h > ground + 1 ? 1 : 0) + ((b.drawn ?? b.pts).length > 2 && passes(t, b.drawn ?? b.pts) ? 1 : 0) + 2 * solid.filter((z) => meets(t, z)).length + routes.filter((q) => crosses(t, q, 0, 0)).length
+      + bars.reduce((n, z) => n + (z === b ? 0 : (z.title && meets(t, textOf(z)) ? 2 : 0) + ([z.drawn ?? z.pts, ...(z.limbs ?? [])].some((q) => passes(t, q)) ? 1 : 0)), 0); // a line through a text is easier to read than another text
   };
   const elsewhere = (b: Bar): Pick<Bar, "label" | "anchor">[] => {
     const q = byId.get(b.block)!, [a, z] = [b.pts[0], b.pts[b.pts.length - 1]], put = (x: number, y: number, anchor: Bar["anchor"] = "middle") => ({ label: { x, y }, anchor });
@@ -992,6 +1000,7 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     }
     if (q.type === "boom") { const [l, r] = [Math.min(a.x, z.x), Math.max(a.x, z.x)], m = (l + r) / 2; return [put(l - 14, b.label.y, "end"), put(r + 14, b.label.y, "start"), ...[0, -0.3, 0.3].flatMap((f) => [put(m + (r - l) * f, a.y + 22), put(m + (r - l) * f, a.y - 26)])]; }
     if (q.type === "counterpoise") { const s = Math.sign(z.x - a.x) || 1, way = s < 0 ? "end" as const : "start" as const; return [put(a.x + 10 * s, a.y - 22, way), put(z.x + 9 * s, z.y - 2, way), put(b.label.x, b.label.y + 24, way)]; }
+    if (q.type === "gamma") { const xs = b.pts.map((s) => s.x), ys = b.pts.map((s) => s.y), [l, r, t, u] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]; return [0, 0.5, 1].flatMap((f) => { const y = t + (u - t) * f; return [put(r + 14, y, "start"), put(l - 14, y, "end")]; }).concat([put(r + 14, u + 24, "start"), put(l - 14, u + 24, "end"), put(r + 14, t - 24, "start"), put(l - 14, t - 24, "end")]); }
     if (q.type !== "element" || b.near || !b.at) return [];
     const { x, y } = b.at, arm = (s: number, f: number) => { const tip = s > 0 === a.x < z.x ? z : a; return { x: x + (tip.x - x) * f, y: y + (tip.y - y) * f }; };
     return [put(x - 16, b.label.y, "end"), put(x + 16, b.label.y, "start"), ...[0.6, 0.85].flatMap((f) => [-1, 1].flatMap((s) => { const m = arm(s, f); return [put(m.x, m.y - 26), put(m.x, m.y + 24)]; })), ...(Math.abs(a.y - z.y) < 4 ? [put(Math.max(a.x, z.x) + 14, y - 4, "start"), put(Math.min(a.x, z.x) - 14, y - 4, "end")] : [])];
@@ -1058,14 +1067,6 @@ function arrange(p: Project, c: Compiled, o: LayoutOptions, shift: number): { sc
     return { x: roomy ?? farRight(16, start + LOSS.least, (x) => !blocked(x - LOSS.least, x, line)), y: line + down };
   };
   const soil = spare(ground, 18, 14), feed = spare(zones[1].top, 20, 84); // the name of the area is on the left
-  // The names of two terminals on a beam step down where the next element would be in their way.
-  for (const { block, tag } of pins) if (tag?.text.includes(", ")) {
-    const w = tag.text.length * 5.6, hit = (b: Bar) => b.block !== block && b.pts.slice(1).some((z, i) => Array.from({ length: 25 }, (_, k) => k / 24).some((t) => {
-      const a = b.pts[i], x = a.x + (z.x - a.x) * t, y = a.y + (z.y - a.y) * t, off = b.width / 2 + 2;
-      return x > tag.x - off && x < tag.x + w + off && y > tag.y - 9 - off && y < tag.y + 3 + off;
-    }));
-    for (let i = 0; i < 4 && bars.some(hit); i++) tag.y += 11;
-  }
   // The direction to the right goes just above the soil: to the edge, or to the first free place from there.
   const words = `${compass(faces)} →`, broad = 6.7 * words.length, line = ground - 8;
   const inUse = (x: number) => {
