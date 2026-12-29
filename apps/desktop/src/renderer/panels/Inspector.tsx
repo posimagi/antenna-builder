@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { dishBeam, fitHorn, hornBeam, waveOf } from "@app/analysis/aperture";
 import {
-  type Block, blockNames, cableAt, canConnect, canMatch, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, feedPlace, format, INCH, isDriven, isLoop, isPost, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
+  type Block, blockNames, cableAt, canConnect, canMatch, chokeFor, chokeImpedance, chokeSpec, coilBySize, coilFor, compile, conducts, connect, endIds, evaluate, feedPlace, format, INCH, isDriven, isLoop, isPost, isUpright, type Kind, type Mount, placeFrom, placeName, plainUnits, plugOf, prettyUnits, type Project, propSpec, type PropSpec,
   propText, setByOf, shownTerminals, SPECS, swapSides, type Terminal, terminalsOf, tiesOf, toInput, turnsFor, updateBlock, usualPlace, wireInputs, wireSetBy, withUnit,
 } from "@app/core";
 import { bandFor, bandOf, CABLES, cableOf, choose, designMHz, freeEnd, frequencyIn, groundOf, hornIssues, mhz, middleOf, sectionsOf } from "@app/parts";
@@ -101,10 +101,20 @@ const placesOn = (host: Block): string[] => (isPost(host.type) ? ["top", "base"]
 /** The usual ones for a setting of a part itself. A third of the way is where an off-center-fed dipole has its feedpoint. */
 const placesFor = (b: Block): string[] => (b.type === "boom" ? ["start", "center", "end"] : b.type === "wire" ? ["center", "33%"] : isUpright(b) ? ["base", "center", "33%"] : ["center", "33%", "end1", "end2"]);
 
+/** What the turns of a choke amount to, at the frequency that is shown. */
+function Choking({ b, label }: { b: Block; label: string }) {
+  const values = useApp((s) => s.compiled.values), band = useApp((s) => s.band), f = useApp((s) => s.focus) ?? middleOf(bandOf(band));
+  const spec = chokeSpec(b, (key) => values[`${b.id}.${key}`] ?? NaN), z = spec && chokeImpedance(spec, f), size = z ? Math.hypot(z.re, z.im) : NaN, ohms = (v: number) => format(+v.toPrecision(2), "resistance");
+  return <Computed label={label} value={z && Number.isFinite(size) ? `${ohms(size)} at ${format(f, "frequency")}` : "–"}
+    from={`Computed from ${spec?.kind === "winding" ? "the turns and the size of the coil" : "the core, the ferrite, and the turns"}. ${z && Number.isFinite(size) ? `${ohms(z.re)} of it is resistance. ` : ""}Measured chokes are mostly within a third of this.`} />;
+}
+
 function Prop({ b, s }: { b: Block; s: PropSpec }) {
   const values = useApp((st) => st.compiled.values), set = (v: unknown) => edit((p) => updateBlock(p, b.id, { [s.key]: v }));
   if (s.kind === "flag") return <Choice label={s.label} value={propText(b, s.key)} options={s.choices!} onPick={(v) => edit((p) => choose(p, b.id, s.key, v === "true", units()))} help={s.help} />;
   if (s.kind === "choice") {
+    if (s.key === "setBy" && b.type === "choke") return <Choice label={s.label} value={propText(b, s.key)} options={s.choices!} help={s.help}
+      onPick={(v) => edit((p) => { const c = chokeFor(p.bands.map((id) => middleOf(bandOf(id)))); return updateBlock(p, b.id, { setBy: v, ...(v === "core" && b.turns === undefined ? { core: c.core, ferrite: c.ferrite, turns: String(c.turns), cores: String(c.cores) } : {}) }); })} />;
     if (s.key === "setBy" && b.type !== "wire") return <Choice label={s.label} value={propText(b, s.key)} options={s.choices!} onPick={(v) => edit((p) => rewind(p, b, v, values[`${b.id}.inductance`]))} help={s.help} />;
     if (s.key === "setBy") return <Choice label={s.label} value={setByOf(b)} options={wireSetBy(b)} onPick={(v) => edit((p) => freeze(p, b, v, values))} help={s.help} />;
     if (s.key === "cable") return <Choice label={s.label} value={propText(b, s.key)} options={CABLES.map((c) => [c.id, c.label])} onPick={(v) => edit((p) => updateBlock(p, b.id, { cable: v, ...(cableOf(v).coax || b.type !== "feedline" ? {} : { outside: "ignore" }) }))} />;
@@ -117,6 +127,7 @@ function Prop({ b, s }: { b: Block; s: PropSpec }) {
     if (b.via?.length && s.key !== "length") return null; // it doesn't run straight, so the others say little
     return <Computed label={s.label} value={format(v ?? NaN, s.kind as Kind, units())} from="Computed from the other values" />;
   }
+  if (s.key === "impedance" && b.type === "choke" && propText(b, "setBy") !== "impedance") return <Choking b={b} label={s.label} />;
   if (s.key === "inductance" && coilBySize(b)) return <Computed label={s.label} value={v === undefined ? "–" : format(v, "inductance")} from="Computed from the turns and the size, for one layer." />;
   // What it is unless someone changes it, in the units of the person who reads it.
   const usual = b[s.key] === undefined && s.kind === "length" && v !== undefined && units() === "feet" && /^[\d.]+ (mm|cm|m)$/.test(propText(b, s.key)) ? toInput(v, "length", "feet") : propText(b, s.key);
@@ -176,7 +187,7 @@ function MountFields({ b, which, label }: { b: Block; which: string; label: stri
   return (
     <>
       {!standing && <Choice label={label} value={m?.on ?? ""} onPick={pick} options={options} />}
-      {host && !loop && host.type !== "dish" && <Field label={host.type === "feedline" ? "From antenna end" : "Position on it"} help={host.type === "feedline" ? "Distance along the coax from its antenna end." : "A place such as its center, a distance along it, or a percentage."} kind="place" value={m?.at ?? (host.type === "feedline" ? "" : usualPlace(host))} computed={which === "mount" ? along : undefined} places={placesOn(host)} put={(p, t) => change({ at: t || undefined })(p)} check={bad} />}
+      {host && !loop && host.type !== "dish" && <Field label={host.type === "feedline" ? "Distance" : "Position on it"} help={host.type === "feedline" ? "Along the coax, from its antenna end." : "A place such as its center, a distance along it, or a percentage."} kind="place" value={m?.at ?? (host.type === "feedline" ? "" : usualPlace(host))} computed={which === "mount" ? along : undefined} places={placesOn(host)} put={(p, t) => change({ at: t || undefined })(p)} check={bad} />}
       {canBond && <Choice label="Electrically" value={String(m?.bonded === true)} options={[["true", "Connected to it"], ["false", "Insulated from it"]]} onPick={(v) => edit(change({ bonded: v === "true" ? true : undefined }))} />}
       {which === "mount" && spec.props.filter((s) => MOUNTING.includes(s.key) && s.when!(b, project)).map((s) => <Prop key={s.key} b={b} s={s} />)}
       {which === "mount" && shorter !== undefined && <Computed label="Boom effect" value={`${format(+shorter.toPrecision(2), "length", units())} shorter`} from="How much shorter the element acts on this boom. Computed from both diameters and the mounting." />}

@@ -366,6 +366,11 @@ describe("adding", () => {
     expect(len(cut)).toBeCloseTo(long * 0.95, 2); expect(look(freeEnd(shut, "loop")).issues.map((i) => i.code)).not.toContain("open-loop"); // with a gap
     const flat = removeBlock(loop, "south"); expect(look(flat).issues.map((i) => i.message)).toContain("Loop runs back along itself. A loop needs at least two bends.");
   });
+  it("includes the outside of the coax when a choke is added, unless the coax lies on the ground", () => {
+    const after = (id: string) => { const r = addPart(STARTERS.find((s) => s.id === id)!.project, "choke"); return { line: r.project.blocks.find((b) => b.type === "feedline")!.outside ?? "ignore", choke: r.project.blocks.find((b) => b.id === r.id)! }; };
+    expect(after("efhw").line).toBe("include"); expect(after("vertical").line).toBe("ignore");
+    expect(after("efhw").choke).toMatchObject({ setBy: "core", core: "FT240" });
+  });
   it("puts a second choke where the coax still hangs down", () => {
     const p = [0, 1].reduce((q) => addPart(q, "choke").project, STARTERS.find((s) => s.id === "yagi")!.project), all = { ...p, blocks: p.blocks.map((b): Block => (b.type === "feedline" ? { ...b, outside: "include" } : b)) };
     expect(compile(all, { ground: groundOf(all), designMHz: designMHz(all) }).issues.map((i) => i.code)).not.toContain("choke-past"); expect(p.blocks.filter((b) => b.type === "choke")).toHaveLength(2);

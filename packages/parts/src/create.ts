@@ -1,7 +1,7 @@
 // Adding a part the way a person would: it lands somewhere sensible, at a workable size, connected to the obvious thing.
 
 import {
-  addBlock, addLine, type Block, type BlockType, compile, conducts, connect, dist, evaluate, facing, fedEnd, FEET, FormulaError, frontOf, INCH, isLoop, isPost, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, newHeight, onlyRadials, plugOf, pointAt,
+  addBlock, addLine, type Block, type BlockType, chokeFor, compile, conducts, connect, dist, evaluate, facing, fedEnd, FEET, FormulaError, frontOf, INCH, isBalanced, isLoop, isPost, isDriven, isMatched, isUpright, isWired, LIGHT, type Mount, type NewBlock, newCoax, newHeight, onlyRadials, plugOf, pointAt,
   type Project, propText, removeBlock, setByOf, shareOf, terminalsOf, toBearing, toInput, type UnitSystem, updateBlock, usualCoax, usualFocal, type Vec3,
 } from "@app/core";
 import { bandOf, CABLES, designMHz, groundOf, middleOf } from "./catalog.ts";
@@ -316,7 +316,10 @@ export function addPart(p: Project, part: PartId, o: AddOptions = {}): { project
       const line = targetBlock?.type === "feedline" ? targetBlock : p.blocks.find((b) => b.type === "feedline");
       const high = line && c.places[line.id]?.[2], long = Math.min(line ? c.values[`${line.id}.length`] ?? 0 : 0, high && high > 0.6 ? high : Infinity), there = p.blocks.filter((b) => b.mount?.on === line?.id).map((b) => c.along[b.id] ?? 0);
       const at = there.some((x) => Math.abs(x - 0.3) < 0.1) ? largestGap(there, long) : feet ? FEET : 0.3;
-      return put({ type: "choke", impedance: "5 kohm", ...(line ? { mount: { on: line.id, at: target?.at ?? size(at, o.units) } } : {}) });
+      const { core, ferrite, turns, cores } = chokeFor(p.bands.map((id) => middleOf(bandOf(id)))), added = put({ type: "choke", setBy: "core", core, ferrite, turns: String(turns), ...(cores > 1 ? { cores: String(cores) } : {}), ...(line ? { mount: { on: line.id, at: target?.at ?? size(at, o.units) } } : {}) });
+      // Nothing flows through it while the outside of the coax is ignored. A coax on the ground has no outside that could be included.
+      const hangs = line && !isBalanced(line) && (groundOf(p).kind === "free" || (high ?? 0) > 0.1);
+      return hangs ? { ...added, project: updateBlock(added.project, line.id, { outside: "include" }) } : added;
     }
     case "radio": return wired(put({ type: "radio", power: "100 W", impedance: "50 ohm" }));
   }

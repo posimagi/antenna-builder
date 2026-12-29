@@ -317,6 +317,7 @@ Can be on: an element, a wire, a mast, a boom, a tree, a building, an anchor poi
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
 | `ratio` | Ratio | `1:1`<br>`2:1`<br>`4:1`<br>`6:1`<br>`9:1`<br>`49:1`<br>`64:1` | `1:1` |
+| `kind` | Type. An unun connects the coax shield to the antenna's return. A balun keeps them apart. From 9:1 up, it is an unun unless set otherwise. | `balun`<br>`unun` | `balun` |
 | `loss` | Loss. Into a matched load. | dB | `0 dB` |
 
 Terminals: `antenna.hot`, `antenna.return`, `radio.pin`, `radio.shield`
@@ -344,7 +345,14 @@ Can be on: a feedline.
 
 | Setting | What it is | Values | Usual value |
 |---|---|---|---|
-| `impedance` | Choking impedance | resistance | `5 kohm` |
+| `set by` | Defined by | `impedance`<br>`core`: ferrite core<br>`air`: air core | `impedance` |
+| `impedance` | Impedance. For current on the outside of the coax. | resistance | `5 kohm` |
+| `core` | Core | `FT240`: FT240, 61 mm<br>`FT140`: FT140, 36 mm<br>`bead`: bead, 26 × 29 mm | `FT240` |
+| `ferrite` | Ferrite | `31`: type 31<br>`43`: type 43<br>`52`: type 52<br>`61`: type 61 | `31` |
+| `cores` | Number of cores. Side by side, with every turn through all of them. | number | `1` |
+| `turns` | Turns. On a core, how many times the coax goes through the hole. | number | `12` |
+| `coil diameter` | Coil diameter. From the center of the coax on one side to that on the other. | length | `120 mm` |
+| `coil length` | Coil length. The number of turns times the distance between the centers of two neighboring turns. | length | `108 mm` |
 
 No terminals.
 

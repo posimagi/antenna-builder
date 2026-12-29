@@ -11,7 +11,7 @@ const names = (b: Block) => terminalsOf(b, { ...emptyProject(), blocks: [b] }).m
 const cell = (text: string) => text.replaceAll("|", "\\|");
 /** In a file, a # after a space starts a comment. */
 const forFiles = (text: string) => text.replace(/#(\d+)/g, "$1 AWG");
-const list = (choices: [string, string][]) => choices.map(([id, label]) => (id === label.toLowerCase() || id === label ? `\`${id}\`` : `\`${id}\`: ${label.toLowerCase()}`)).join("<br>");
+const list = (choices: [string, string][]) => choices.map(([id, label]) => (id === label.toLowerCase() || id === label ? `\`${id}\`` : `\`${id}\`: ${/^[A-Z]{2}/.test(label) ? label : label.toLowerCase()}`)).join("<br>");
 
 const UNITS: Partial<Record<PropSpec["kind"], string>> = {
   length: "length", angle: "angle", number: "number", resistance: "resistance", power: "power", loss: "dB", inductance: "inductance", capacitance: "capacitance", place: "place", text: "text",

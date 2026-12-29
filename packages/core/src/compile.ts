@@ -3,6 +3,7 @@
 
 import { above, type Aperture, dishLines, type DishShape, fieldOf, focusOf, hornLength, hornLines, type HornShape, toward } from "./aperture.ts";
 import { shorterBy, takenBy } from "./boom.ts";
+import { chokeSpec, type ChokeSpec } from "./choke.ts";
 import { highest } from "./coax.ts";
 import { coilInductance } from "./coil.ts";
 import { addCounterpoiseFix, addRadialsFix, bondFix, connectFix, type Fix, includeShieldFix, plugFix, setPropFix, setPropsFix } from "./fixes.ts";
@@ -67,6 +68,7 @@ export type LoadSpec =
   | { kind: "capacitor"; c: number }
   | { kind: "trap"; l: number; q: number; c: number }
   | { kind: "resistor"; r: number }
+  | { kind: "choke"; choke: ChokeSpec }
   | { kind: "stub"; line: string | LineConstants; length: number; open: boolean };
 
 /** `turned` is set where a part is connected the other way around, so that its antenna side leads to the radio. */
@@ -1151,6 +1153,8 @@ class Compiler {
       cuts.push({ d, left: `${c.id}.p`, right: `${c.id}.q` });
     }
     cuts.sort((x, y) => x.d - y.d);
+    const apart = cuts.length && !this.reachesConductor(shield) ? this.p.blocks.find((x) => x.type === "transformer" && !sharesReturn(x) && this.side(x, "radio").some((t) => this.find(t) === this.find(shield))) : undefined;
+    if (apart) for (const c of chokes.filter((x) => !this.left.has(x.id))) this.issue("info", "isolated-choke", `${this.name(apart.id)} already keeps current off the outside of ${this.name(b.id)}, so ${this.name(c.id)} changes very little.`, { block: c.id });
     const whole = path.slice(1).map((q, i) => ({ a: path[i], b: q, radius: COAX.shield }));
     let start = shield, from = 0;
     for (const [i, c] of cuts.entries()) {
@@ -1290,7 +1294,10 @@ class Compiler {
           break;
         case "choke":
           if (!b.mount?.on || this.byId.get(b.mount.on)?.type !== "feedline") this.issue("warn", "unmounted", `${this.name(b.id)} isn't on a feedline, so it is left out.`, { block: b.id });
-          else if (this.places[b.id]) parts.push({ kind: "load", block: b.id, p: n(`${b.id}.p`), q: n(`${b.id}.q`), load: { kind: "resistor", r: this.val(b, "impedance") } });
+          else if (this.places[b.id]) {
+            const choke = chokeSpec(b, (key) => this.val(b, key));
+            parts.push({ kind: "load", block: b.id, p: n(`${b.id}.p`), q: n(`${b.id}.q`), load: choke ? { kind: "choke", choke } : { kind: "resistor", r: this.val(b, "impedance") } });
+          }
           break;
         case "radio":
           parts.push({ kind: "source", block: b.id, hot: n(`${b.id}.antenna.pin`), ret: n(`${b.id}.antenna.shield`), power: this.val(b, "power"), z0: this.val(b, "impedance") });

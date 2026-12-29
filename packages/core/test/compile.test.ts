@@ -186,6 +186,13 @@ describe("feedpoints", () => {
     expect(at(coil("c1", "2 m"), coil("c2", "2.01 m"))).toEqual(["Coil 1 and Coil 2 are at the same place on Dipole. Move them at least 2 cm apart.", "c2"]);
     expect(at(choke("k1", "1 m"), choke("k2", "1 m"))).toEqual(["Choke 1 and Choke 2 are at the same place on Coax. Move them at least 2 cm apart.", "k2"]);
   });
+  it("connects the shield to the antenna through an unun, but not through a balun", () => {
+    const on = (kind?: string) => { const p = starter("efhw"), blocks = p.blocks.map((b): Block => (b.type === "feedline" ? { ...b, outside: "include" } : b.type === "transformer" && kind ? { ...b, kind } : b)); return { ...p, blocks: [...blocks, { id: "c", type: "choke", mount: { on: "coax", at: "1 m" } } as Block] }; };
+    const codes = (p: Project) => run(p).issues.map((i) => i.code), tied = (p: Project) => { const c = run(p), t = c.parts.find((x) => x.kind === "transformer")!; return t.kind === "transformer" && t.b === t.ret; };
+    expect(tied(on())).toBe(true); expect(tied(on("balun"))).toBe(false); // 49:1 is an unun unless something else is said
+    expect(codes(on())).not.toContain("isolated-choke"); expect(codes(on("balun"))).toContain("isolated-choke");
+    const bare = on(); expect(codes({ ...bare, blocks: bare.blocks.filter((b) => b.type !== "counterpoise"), wires: bare.wires.filter((w) => !w.some((t) => t.startsWith("counterpoise."))) }).filter((c) => c !== "coax-rest")).toEqual([]); // the coax is the counterpoise
+  });
   it("splits a conductor at a trap, and coax at a choke", () => {
     let p = starter("dipole");
     p = { ...p, blocks: [...p.blocks, { id: "t", type: "load", kind: "trap", mount: { on: "driven", at: "2 m" } }, { id: "c", type: "choke", mount: { on: "coax", at: "1 m" } }] };

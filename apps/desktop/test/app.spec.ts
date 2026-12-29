@@ -1207,6 +1207,17 @@ test("a box that is dragged stays in the drawing, and Esc takes back a drag", as
   expect(Math.abs(await at() - top * 0.75)).toBeLessThan(top * 0.08);
 });
 
+test("a choke is given by its turns, and changes the results of an end-fed antenna", async ({ page }) => {
+  await open(page, "End-fed half-wave"); await settled(page);
+  const tiles = async () => (await page.locator(".results .tiles").innerText()).replace(/\s+/g, " "), before = await tiles();
+  await page.locator(".palette").getByText("Choke", { exact: true }).click(); await settled(page);
+  const set = page.locator(".inspector"), ohms = set.getByLabel("Impedance", { exact: true }); await expect(set.getByLabel("Turns", { exact: true })).toBeVisible(); await expect(ohms).toHaveText(/kΩ at [\d.]+ MHz/);
+  const many = await ohms.innerText(), choked = await tiles(); expect(choked).not.toBe(before);
+  await set.getByLabel("Turns", { exact: true }).fill("3"); await page.keyboard.press("Enter"); await expect(ohms).not.toHaveText(many); await settled(page); expect(await tiles()).not.toBe(choked);
+  await set.getByLabel("Defined by").selectOption("air"); await expect(set.getByLabel("Coil diameter")).toBeVisible(); await expect(set.getByLabel("Core", { exact: true })).toHaveCount(0); await expect(ohms).toHaveText(/Ω at/);
+  await set.getByLabel("Defined by").selectOption("impedance"); await expect(ohms).toHaveValue(/5/);
+});
+
 test("a boom stays under the pointer down to the soil, also when notes appear meanwhile", async ({ page, app }) => {
   await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1050, 760); });
   await open(page, "Three-element Yagi"); await settled(page);

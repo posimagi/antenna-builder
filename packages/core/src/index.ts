@@ -12,6 +12,7 @@ export * from "./wiring.ts";
 export * from "./edits.ts";
 export * from "./coax.ts";
 export * from "./coil.ts";
+export * from "./choke.ts";
 export * from "./fixes.ts";
 export * from "./materials.ts";
 export * from "./mesh.ts";

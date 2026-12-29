@@ -1,7 +1,7 @@
 // What the lines between terminals join, and which way around the parts of the feed system are. Drawing a line and calculating both ask here.
 
 import type { Block, Project } from "./project.ts";
-import { isDriven, parseTerminal, plugOf, terminalsOf } from "./specs.ts";
+import { isDriven, parseTerminal, plugOf, propText, terminalsOf } from "./specs.ts";
 
 /** Points that are joined to each other. Each group goes by one of its points. */
 export class Groups {
@@ -24,8 +24,8 @@ export function terminalsAt(p: Project, ref: string): string[] {
   return terminalsOf(b, p).some((x) => x.ref === ref) ? [ref] : plugOf(b, p, t.terminal) ?? [];
 }
 
-/** The two sides of a network or a tuner share one point, which is what their coax shields are connected to. */
-export const sharesReturn = (b: Block) => b.type === "network" || b.type === "tuner";
+/** The two sides of a network, a tuner, or an unun share one point, which is what their coax shields are connected to. */
+export const sharesReturn = (b: Block) => b.type === "network" || b.type === "tuner" || (b.type === "transformer" && propText(b, "kind") === "unun");
 
 /** The other terminal of the same connector or feedpoint, whether this is the one for the signal, and whether it is a connector that a plug goes into. */
 export function mateOf(ref: string): { other: string; first: boolean; plug: boolean } | null {

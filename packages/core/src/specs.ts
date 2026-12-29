@@ -11,6 +11,8 @@ export interface PropSpec {
   label: string;
   kind: Kind | "choice" | "flag" | "place" | "text";
   default: string | boolean;
+  /** What it is unless something is set, where that depends on the part's other settings. */
+  usual?: (b: Block) => string | undefined;
   choices?: [value: string, label: string][];
   min?: number;
   max?: number;
@@ -146,6 +148,7 @@ export const usualFocal = (b: Block) => (b.kind === "offset" ? "0.65" : "0.4");
 /** Whether a horn has a direction of its own. In front of a dish, it looks at that. */
 const aimed = (b: Block, p: Project) => parentOf(b, p)?.type !== "dish";
 const TILT: PropSpec = { key: "tilt", label: "Points up by", kind: "angle", default: "0 deg", min: -1.571, max: 1.571, help: "0° is the horizon, 90° is straight up." };
+const onCore = (b: Block) => b.setBy === "core", inAir = (b: Block) => b.setBy === "air";
 /** The coil in a part, given by its inductance or by its size. */
 const COIL = (inductance: string, min: number): PropSpec[] => [
   { key: "setBy", label: "Coil defined by", kind: "choice", default: "inductance", choices: [["inductance", "Inductance"], ["size", "Turns and size"]], when: hasCoil },
@@ -386,6 +389,8 @@ export const SPECS: Record<BlockType, BlockSpec> = {
     about: "A balun or unun, which changes the impedance by its ratio.",
     props: [
       { key: "ratio", label: "Ratio", kind: "choice", default: "1:1", choices: ["1:1", "2:1", "4:1", "6:1", "9:1", "49:1", "64:1"].map((r) => [r, r]) },
+      { key: "kind", label: "Type", kind: "choice", default: "balun", usual: (b) => (parseFloat(propText(b, "ratio")) >= 9 ? "unun" : undefined), choices: [["balun", "Balun"], ["unun", "Unun"]],
+        help: "An unun connects the coax shield to the antenna's return. A balun keeps them apart. From 9:1 up, it is an unun unless set otherwise." },
       { key: "loss", label: "Loss", kind: "loss", default: "0 dB", min: 0, max: 20, help: "Into a matched load." },
     ],
     terminals: () => [...plug("antenna", "Antenna side", STUDS), ...plug("radio", "Radio side", COAX_PLUG)],
@@ -406,7 +411,16 @@ export const SPECS: Record<BlockType, BlockSpec> = {
   choke: {
     type: "choke", label: "Choke", family: "feed", mountsOn: ["feedline"],
     about: "Stops current on the outside of coax.",
-    props: [{ key: "impedance", label: "Choking impedance", kind: "resistance", default: "5 kohm", min: 0, max: 1e7 }],
+    props: [
+      { key: "setBy", label: "Defined by", kind: "choice", default: "impedance", choices: [["impedance", "Impedance"], ["core", "Ferrite core"], ["air", "Air core"]] },
+      { key: "impedance", label: "Impedance", kind: "resistance", default: "5 kohm", min: 0, max: 1e7, help: "For current on the outside of the coax." },
+      { key: "core", label: "Core", kind: "choice", default: "FT240", choices: [["FT240", "FT240, 61 mm"], ["FT140", "FT140, 36 mm"], ["bead", "Bead, 26 × 29 mm"]], when: onCore },
+      { key: "ferrite", label: "Ferrite", kind: "choice", default: "31", choices: ["31", "43", "52", "61"].map((m) => [m, `Type ${m}`]), when: onCore },
+      { key: "cores", label: "Number of cores", kind: "number", default: "1", min: 1, max: 100, whole: true, when: onCore, help: "Side by side, with every turn through all of them." },
+      { key: "turns", label: "Turns", kind: "number", default: "12", min: 1, max: 100, when: (b) => onCore(b) || inAir(b), help: "On a core, how many times the coax goes through the hole." },
+      { key: "coilDiameter", label: "Coil diameter", kind: "length", default: "120 mm", min: 0.01, max: 5, when: inAir, help: "From the center of the coax on one side to that on the other." },
+      { key: "coilLength", label: "Coil length", kind: "length", default: "108 mm", usual: (b) => { const n = Number(propText(b, "turns")); return n > 0 ? `${+(9 * n).toFixed(1)} mm` : undefined; }, min: 1e-3, max: 20, when: inAir, help: "The number of turns times the distance between the centers of two neighboring turns." },
+    ],
     terminals: () => [],
   },
   radio: {
@@ -454,7 +468,8 @@ export function propText(b: Block, key: string): string {
   if (typeof v === "string" && v.trim() !== "") return v;
   if (typeof v === "number") return String(v);
   if (typeof v === "boolean") return String(v);
-  return String(propSpec(b, key)?.default ?? "");
+  const spec = propSpec(b, key);
+  return spec?.usual?.(b) ?? String(spec?.default ?? "");
 }
 
 export const parentBlock = parentOf;

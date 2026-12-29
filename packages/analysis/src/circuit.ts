@@ -1,7 +1,7 @@
 // The feed system as a circuit. The engine supplies the antenna as a matrix of admittances between its terminal pairs;
 // coax, transformers, coils, and chokes are added here. Changing any of them therefore needs no engine run.
 
-import { type CircuitPart, Groups, LIGHT, type LineConstants, type LoadSpec, type Port } from "@app/core";
+import { chokeImpedance, type CircuitPart, Groups, LIGHT, type LineConstants, type LoadSpec, type Port } from "@app/core";
 import { cableLoss, cableOf } from "@app/parts";
 import { type LNetwork, tune } from "./lnet.ts";
 import { cabs, cadd, cdiv, cmul, cscale, csub, type Cx, cx, rdot, solveLinear } from "./complex.ts";
@@ -26,6 +26,7 @@ export function loadImpedance(l: LoadSpec, f: number): Cx {
   const w = 2 * Math.PI * f * 1e6;
   switch (l.kind) {
     case "resistor": return cx(Math.max(l.r, 1e-6));
+    case "choke": { const z = chokeImpedance(l.choke, f); return cx(Math.max(z.re, 1e-6), z.im); }
     case "capacitor": return cx(0, -1 / (w * l.c));
     case "coil": return cx(Math.max((w * l.l) / l.q, 1e-6), w * l.l);
     case "trap": {

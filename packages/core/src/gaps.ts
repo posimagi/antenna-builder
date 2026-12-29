@@ -6,7 +6,7 @@ import { feedFix, type Fix, plugFix, radioFix, setPropsFix } from "./fixes.ts";
 import type { Block, Project } from "./project.ts";
 import { endIds, isBonded, isDriven, isLoop, plugOf, SPECS, type Terminal, terminalsOf } from "./specs.ts";
 import type { UnitSystem } from "./units.ts";
-import { leadsTo, linesTo, mateOf, TWO_SIDED } from "./wiring.ts";
+import { leadsTo, linesTo, mateOf, sharesReturn, TWO_SIDED } from "./wiring.ts";
 
 /** What has to be known about the model. */
 export interface Wiring {
@@ -75,7 +75,7 @@ export function gaps(w: Wiring): { found: Gap[]; covered: Set<string> } {
     return [...new Set(terms.map((t) => t.spec.plug?.id ?? t.spec.id))].flatMap((id) => {
       const mine = terms.filter((t) => (t.spec.plug?.id ?? t.spec.id) === id).map((t) => t.ref);
       // The shield of a coax can be connected at its other end, and so can the common side of a tuner or a network.
-      const open = mine.filter((t) => free(t) && !(t === back && b.type !== "transformer" && w.hasLine(live!) && w.reaches(t)));
+      const open = mine.filter((t) => free(t) && !(t === back && (b.type !== "transformer" || sharesReturn(b)) && w.hasLine(live!) && w.reaches(t)));
       return open.length ? [{ b, ref: `${b.id}.${id}`, all: mine, open, up: b.type !== "radio" && (!isTwoSided(b) || (loose ? id === "radio" : leadsUp(b, id))), ...(loose ? { quiet: "loose" as const } : {}) }] : [];
     });
   });
