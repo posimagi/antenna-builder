@@ -1,4 +1,5 @@
-import { useApp } from "./store.ts";
+import { isUnsaved, saveProject, useApp } from "./store.ts";
+import { web } from "./platform.ts";
 import type { UpdateCheck } from "../shared/protocol.ts";
 
 /** What is known about a newer release. `share` is how much of it has arrived, from 0 to 1. */
@@ -19,6 +20,11 @@ let listening = false;
 export async function getUpdate(): Promise<void> {
   const now = useApp.getState().update;
   if (now?.state !== "available") return;
+  if (web) {
+    if (isUnsaved(useApp.getState()) && !(await saveProject())) return;
+    if (!isUnsaved(useApp.getState())) await window.app.getUpdate();
+    return;
+  }
   const { version } = now;
   if (!listening) window.app.onUpdate((share) => { const u = useApp.getState().update; if (u?.state === "loading") put({ ...u, share }); });
   listening = true;

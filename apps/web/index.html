@@ -3,9 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="antenna-builder" content="WEB_BUILD_ID">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'">
 <link rel="icon" type="image/svg+xml" href="../desktop/icons/icon.svg">
 <title>Antenna Builder</title>
 </head>
-<body><div id="root">Loading Antenna Builder…</div><script type="module" src="./src/main.ts"></script></body>
+<body>
+<div id="root"><div class="loading">
+  <h1>Antenna Builder</h1>
+  <p>Loading the editor…</p>
+  <p>If it doesn’t open, check your connection and <a href="./">reload the page</a>.</p>
+  <noscript>The editor needs JavaScript to run on this device.</noscript>
+</div></div>
+<script type="module" src="./src/main.ts"></script>
+</body>
 </html>

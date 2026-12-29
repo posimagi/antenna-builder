@@ -87,7 +87,7 @@ export function Header() {
           onKeyDown={(e) => { if (e.key === "Enter") endGesture(); if (e.key === "Escape") endGesture(false); }} />
         {unsaved && <span className="unsaved" title={`Save with ${shown("Ctrl+S")}`}>• {web ? "modified" : "not saved"}</span>}
         <span className="grow" />
-        {(s.update?.state === "available" || s.update?.state === "ready") && s.dialog !== "about" && s.dialog !== "updates" && <button className="link" onClick={() => openDialog("about")}>{s.update.state === "ready" ? `Version ${s.update.version} will be installed when you close the app` : `Version ${s.update.version} is available`}</button>}
+        {(s.update?.state === "available" || s.update?.state === "ready") && s.dialog !== "about" && s.dialog !== "updates" && <button className="link" onClick={() => openDialog("about")}>{web ? "Update available" : s.update.state === "ready" ? `Version ${s.update.version} will be installed when you close the app` : `Version ${s.update.version} is available`}</button>}
         {!web && <Engines />}
       </div>
       <div className="row"><Bands /><Ground /></div>

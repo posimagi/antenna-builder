@@ -22,15 +22,23 @@ const commit = process.env.GITHUB_SHA || (() => {
   try { return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
   catch { return "main"; }
 })();
+const { version } = JSON.parse(await readFile(new URL("../desktop/package.json", import.meta.url), "utf8"));
 const result = await build({
   root, base: "./", configFile: false, mode: "web", plugins: [react()],
   define: { "import.meta.env.WEB_COMMIT": JSON.stringify(commit), "globalThis.process": "undefined" },
+  // The inline engine also runs under Node. The browser build removes that branch.
   worker: { format: "es", rolldownOptions: { external: ["node:module"] } },
   build: { target: "es2022", chunkSizeWarningLimit: 3000 },
 });
 const modules = [result].flat().flatMap(r => r.output).flatMap(x => x.moduleIds ?? []);
-const list = await licenses(modules, [fileURLToPath(nec2)]);
-await writeFile(new URL("./dist/licenses.json", import.meta.url), JSON.stringify(list));
+const list = JSON.stringify(await licenses(modules, [fileURLToPath(nec2)]));
+const index = new URL("./dist/index.html", import.meta.url);
+const html = await readFile(index, "utf8");
+// The entry page names the hashed assets. Even local builds of the same commit can differ.
+const id = createHash("sha256").update(html).update(list).digest("hex").slice(0, 16);
+await writeFile(new URL(`./dist/assets/licenses-${id}.json`, import.meta.url), list);
+await writeFile(index, html.replace("WEB_BUILD_ID", id));
+await writeFile(new URL("./dist/version.json", import.meta.url), JSON.stringify({ version, commit, id }) + "\n");
 
 if (process.argv.includes("--preview")) {
   const server = await preview({ root, configFile: false, preview: { host: "127.0.0.1", port: 4173, open: true } });

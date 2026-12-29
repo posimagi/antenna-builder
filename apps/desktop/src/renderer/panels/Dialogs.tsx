@@ -6,7 +6,7 @@ import { findParts } from "@app/parts";
 import { mac, MENUS, shown } from "../commands.ts";
 import { focusSelected, insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
-import { changeSettings, type Dialog, edit, exportText, openDialog, openProject, type Reply, resetInterface, useApp } from "../store.ts";
+import { changeSettings, type Dialog, edit, exportText, isUnsaved, openDialog, openProject, type Reply, resetInterface, useApp } from "../store.ts";
 import { checkUpdates, getUpdate } from "../updates.ts";
 import { showEngines } from "./Engines.tsx";
 import { NumberInput } from "./Header.tsx";
@@ -138,8 +138,14 @@ const DOWNLOADS = `${REPOSITORY}/releases/latest`;
 
 /** What is known about a newer release, and what can be done about it. */
 function Updates() {
-  const u = useApp((s) => s.update);
+  const u = useApp((s) => s.update), dirty = useApp(isUnsaved), busy = useApp(s => s.busy);
   if (!u) return null;
+  if (web) {
+    const status = u.state === "checking" ? "Checking this site…" : u.state === "failed" ? u.why : u.state === "available" ? "A new build is available." : "You’re running the current build.";
+    return <div className="actions"><span role="status">{status}</span>
+      {u.state === "available" && <button className="primary" disabled={busy} title={busy ? "Wait for the calculation to finish" : undefined} onClick={() => void getUpdate()}>{dirty ? "Save and reload" : "Reload"}</button>}
+    </div>;
+  }
   const said = u.state === "checking" ? "Checking…" : u.state === "none" ? "There is no newer release." : u.state === "failed" ? u.why : u.state === "available" ? `Version ${u.version} is available.`
     : u.state === "loading" ? `Downloading version ${u.version}: ${Math.floor(u.share * 100)}%` : `Version ${u.version} will be installed when you close the app.`;
   return <div className="actions"><span role={u.state === "loading" ? undefined : "status"}>{said}</span>
@@ -152,8 +158,8 @@ function About({ checking = false }) {
   useEffect(() => { if (checking) void checkUpdates(); }, [checking]);
   return <Shell title={APP_NAME}>
     <div className="maker"><img src={icon} alt="" width={64} height={64} /><p>Version {version}. Copyright © 2026 Elliot Daniel, K9EO.<br /><a href={REPOSITORY} target="_blank" rel="noreferrer">{APP_NAME} on GitHub</a></p></div>
-    {web ? <p>Web prototype · <a href={REPOSITORY + "/tree/" + import.meta.env.WEB_COMMIT} target="_blank" rel="noreferrer">Source code</a> · <a href={REPOSITORY + "/tree/" + import.meta.env.WEB_COMMIT + "/vendor"} target="_blank" rel="noreferrer">NEC-2 source</a></p>
-      : <div className="actions"><button onClick={() => void checkUpdates()}>Check for updates</button><label title="Each time the app starts, it asks GitHub for the latest release."><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label></div>}
+    {web && <p>Web build {String(import.meta.env.WEB_COMMIT).slice(0, 8)} · <a href={REPOSITORY + "/tree/" + import.meta.env.WEB_COMMIT} target="_blank" rel="noreferrer">Source code</a> · <a href={REPOSITORY + "/tree/" + import.meta.env.WEB_COMMIT + "/vendor"} target="_blank" rel="noreferrer">NEC-2 source</a></p>}
+    <div className="actions"><button onClick={() => void checkUpdates()}>Check for updates</button><label title={web ? "Check this site at startup and when returning to this tab." : "Each time the app starts, it asks GitHub for the latest release."}><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label></div>
     <Updates />
     <p>This software comes with <b>absolutely no warranty</b>. <button className="link" onClick={() => openDialog("disclaimer")}>Read the full disclaimer</button></p>
     <p>It is free software. You may share and change it under the terms of the GNU General Public License, version 3 or any later version. <button className="link" onClick={() => openDialog("license")}>Read the full license</button></p>
@@ -167,7 +173,7 @@ const system = () => /Windows|Mac OS|Linux/.exec(navigator.userAgent)?.[0].repla
 
 function ReportIssue() {
   const [r, setR] = useState(draft), [said, setSaid] = useState(""), engine = useApp((s) => s.engine), ready = r.component !== "" && r.text.trim() !== "";
-  const about = `Version ${version}, ${engine ? `${engine.name}${engine.version ? ` ${engine.version}` : ""}` : "no engine"}, ${system()}`;
+  const about = `Version ${version}${web ? " web " + String(import.meta.env.WEB_COMMIT).slice(0, 8) : ""}, ${engine ? `${engine.name}${engine.version ? ` ${engine.version}` : ""}` : "no engine"}, ${system()}`;
   const put = (patch: Partial<typeof draft>) => { draft = { ...r, ...patch }; setR(draft); setSaid(""); };
   const go = async () => {
     if (!ready) return;

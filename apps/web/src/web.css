@@ -106,3 +106,6 @@ body .app[data-layout=phone][data-pane] {
   .app[data-layout=phone] .new .units { flex-direction:column; gap:0; font-size:13px }
   .app[data-layout=phone] .new .units legend { position:absolute; width:1px; height:1px; overflow:hidden }
 }
+.loading { font:16px/1.45 system-ui,sans-serif; margin:12vh auto; width:min(88%,34em) }
+.loading h1 { font-size:1.3em }
+.loading p { margin-top:12px }
