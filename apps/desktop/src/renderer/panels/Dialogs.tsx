@@ -1,3 +1,4 @@
+import { web } from "../platform.ts";
 import icon from "../../../icons/icon.svg";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Detail } from "@app/core";
@@ -5,7 +6,7 @@ import { findParts } from "@app/parts";
 import { mac, MENUS, shown } from "../commands.ts";
 import { focusSelected, insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
-import { changeSettings, type Dialog, edit, exportText, openDialog, type Reply, resetInterface, useApp } from "../store.ts";
+import { changeSettings, type Dialog, edit, exportText, openDialog, type Reply, resetInterface, saveProject, useApp } from "../store.ts";
 import { checkUpdates, getUpdate } from "../updates.ts";
 import { showEngines } from "./Engines.tsx";
 import { NumberInput } from "./Header.tsx";
@@ -55,6 +56,7 @@ function DetailSettings() {
   const detail = useApp((s) => s.project.detail), rules = useApp((s) => s.engine?.rules), count = useApp((s) => (s.fresh ? s.answers[s.band]?.segments : undefined));
   const own = useApp((s) => s.project.blocks.filter((b) => b.segments).map((b) => s.compiled.names[b.id] ?? b.id).join(", "));
   const put = (patch: Detail) => edit((p) => { const { detail: old, ...rest } = p, next = JSON.parse(JSON.stringify({ ...old, ...patch })) as Detail; return Object.keys(next).length ? { ...rest, detail: next } : rest; });
+  if (!rules && web) return <Shell title="Calculation detail"><p>NEC-2 is starting…</p></Shell>;
   if (!rules) return <Shell title="Calculation detail"><p>These settings depend on the engine, and none is connected.</p><div className="actions"><button className="primary" onClick={showEngines}>Show engines</button></div></Shell>;
   const lengths = (key: "tips" | "feeds", label: string) => {
     const usual = rules[key] < 1, now = detail?.[key] ?? usual;
@@ -108,7 +110,8 @@ function About({ checking = false }) {
   useEffect(() => { if (checking) void checkUpdates(); }, [checking]);
   return <Shell title={APP_NAME}>
     <div className="maker"><img src={icon} alt="" width={64} height={64} /><p>Version {version}. Copyright © 2026 Elliot Daniel, K9EO.<br /><a href={REPOSITORY} target="_blank" rel="noreferrer">{APP_NAME} on GitHub</a></p></div>
-    <div className="actions"><button onClick={() => void checkUpdates()}>Check for updates</button><label title="Each time the app starts, it asks GitHub for the latest release."><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label></div>
+    {web ? <p>Web prototype · <a href={REPOSITORY + "/tree/" + import.meta.env.WEB_COMMIT} target="_blank" rel="noreferrer">Source code</a> · <a href={REPOSITORY + "/tree/" + import.meta.env.WEB_COMMIT + "/vendor"} target="_blank" rel="noreferrer">NEC-2 source</a></p>
+      : <div className="actions"><button onClick={() => void checkUpdates()}>Check for updates</button><label title="Each time the app starts, it asks GitHub for the latest release."><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label></div>}
     <Updates />
     <p>This software comes with <b>absolutely no warranty</b>. <button className="link" onClick={() => openDialog("disclaimer")}>Read the full disclaimer</button></p>
     <p>It is free software. You may share and change it under the terms of the GNU General Public License, version 3 or any later version. <button className="link" onClick={() => openDialog("license")}>Read the full license</button></p>
@@ -157,6 +160,10 @@ const Reset = () => <Shell title="Reset all elements to default sizes?">
 /** Goes on top of any other dialog. */
 function Leave({ answer }: { answer: (a: Reply) => void }) {
   const name = useApp((s) => s.project.name);
+  if (web) return <Shell title="Leave this antenna?" close={() => answer("stay")}>
+    <p>“{name}” has been edited. Download a copy before leaving to keep your changes.</p>
+    <div className="actions"><button className="primary" onClick={() => void saveProject()}>Download YAML</button><button onClick={() => answer("leave")}>Leave</button><button onClick={() => answer("stay")}>Cancel</button></div>
+  </Shell>;
   return <Shell title="Save your changes?" close={() => answer("stay")}>
     <p>“{name}” has changes that aren't saved.</p>
     <div className="actions"><button className="primary" onClick={() => answer("save")}>Save</button><button onClick={() => answer("leave")}>Don't save</button><button onClick={() => answer("stay")}>Cancel</button></div>

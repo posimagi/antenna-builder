@@ -1,8 +1,9 @@
+import { web } from "../platform.ts";
 import { type ReactNode, useId, useRef, useState } from "react";
 import type { Answer } from "@app/analysis";
 import { type Project, SOIL_LIMITS, UNTITLED } from "@app/core";
 import { bandMenu, bandOf, groundOf, mhz, SOILS } from "@app/parts";
-import { beginGesture, edit, endGesture, isUnsaved, openDialog, setBand, useApp } from "../store.ts";
+import { beginGesture, edit, endGesture, isUnsaved, openDialog, saveProject, setBand, useApp } from "../store.ts";
 import { swrText } from "../diagram/Diagram.tsx";
 import { APP_NAME } from "../../shared/name.ts";
 import { percent, summarize } from "../charts/scale.ts";
@@ -84,10 +85,13 @@ export function Header() {
         <MenuBar />
         <input className="title" aria-label="Project name" maxLength={200} title="Rename this antenna" placeholder={UNTITLED} value={s.project.name === UNTITLED ? "" : s.project.name} onBlur={() => endGesture()} onChange={(e) => { const name = e.target.value.trim() ? e.target.value : UNTITLED; beginGesture(false); edit((p) => ({ ...p, name })); }}
           onKeyDown={(e) => { if (e.key === "Enter") endGesture(); if (e.key === "Escape") endGesture(false); }} />
-        {unsaved && <span className="unsaved" title={`Save with ${shown("Ctrl+S")}`}>• not saved</span>}
+        {unsaved && <span className="unsaved" title={`Save with ${shown("Ctrl+S")}`}>• {web ? "modified" : "not saved"}</span>}
         <span className="grow" />
         {(s.update?.state === "available" || s.update?.state === "ready") && s.dialog !== "about" && s.dialog !== "updates" && <button className="link" onClick={() => openDialog("about")}>{s.update.state === "ready" ? `Version ${s.update.version} will be installed when you close the app` : `Version ${s.update.version} is available`}</button>}
-        <Engines />
+        {web ? <>
+          <span className="web-engine" title="Calculations run in this browser">NEC-2</span>
+          <button onClick={() => void saveProject()} disabled={!s.project.blocks.length}>Download YAML</button>
+        </> : <Engines />}
       </div>
       <div className="row"><Bands /><Ground /></div>
     </header>

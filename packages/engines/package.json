@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "sideEffects": false,
-  "exports": { ".": "./src/index.ts" },
+  "exports": { ".": "./src/index.ts", "./shared": "./src/shared.ts" },
   "dependencies": { "@app/core": "*" }
 }

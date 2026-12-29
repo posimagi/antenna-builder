@@ -1,5 +1,6 @@
 // What the menus offer, and the keys that do the same. The menu bar, the keyboard, and the list of shortcuts are all made from this.
 
+import { web } from "./platform.ts";
 import type { Settings } from "../shared/protocol.ts";
 import { deleteSelection, duplicateSelection } from "./diagram/Diagram.tsx";
 import { showEngines } from "./panels/Engines.tsx";
@@ -35,12 +36,15 @@ export const ZOOM_STEP = 1.3;
 const drawing = (s: State) => !s.choosing && (!s.big || s.big === "blocks");
 export const mac = navigator.platform.startsWith("Mac");
 
+const desktop = (section: Section) => web ? [] : [section];
+
 export const MENUS: Menu[] = [
   { label: "File", sections: [
-    { items: [{ label: "New…", keys: "Ctrl+N", always: true, run: newAntenna }, { label: "Open…", keys: "Ctrl+O", always: true, run: () => void openProject() }] },
-    { items: [{ label: "Save", keys: "Ctrl+S", always: true, run: () => void saveProject(), off: (s) => s.path !== null && !isUnsaved(s) }, { label: "Save as…", keys: "Ctrl+Shift+S", always: true, run: () => void saveProject(true) }] },
+    { items: [{ label: "New…", keys: web ? undefined : "Ctrl+N", always: true, run: newAntenna }, { label: "Open…", keys: "Ctrl+O", always: true, run: () => void openProject() }] },
+    web ? { items: [{ label: "Download YAML", keys: "Ctrl+S", always: true, run: () => void saveProject() }] }
+      : { items: [{ label: "Save", keys: "Ctrl+S", always: true, run: () => void saveProject(), off: (s) => s.path !== null && !isUnsaved(s) }, { label: "Save as…", keys: "Ctrl+Shift+S", always: true, run: () => void saveProject(true) }] },
     { items: [{ label: "Engine input…", run: () => openDialog("deck"), off: (s) => !s.compiled.ok || !s.compiled.ports.length, hint: "What the engine is given, to look at or to save for another program" }] },
-    { items: [{ label: mac ? "Quit" : "Exit", keys: mac ? "Ctrl+Q" : "Alt+F4", run: () => window.app.exit() }] },
+    ...desktop({ items: [{ label: mac ? "Quit" : "Exit", keys: mac ? "Ctrl+Q" : "Alt+F4", run: () => window.app.exit() }] }),
   ] },
   { label: "Edit", sections: [
     { items: [{ label: "Undo", keys: "Ctrl+Z", run: undo, off: (s) => !s.past.length && (!s.gesture || s.gesture === s.project) }, { label: "Redo", keys: mac ? "Ctrl+Shift+Z" : "Ctrl+Y", also: [mac ? "Ctrl+Y" : "Ctrl+Shift+Z"], run: redo, off: (s) => !s.future.length }] },
@@ -60,11 +64,11 @@ export const MENUS: Menu[] = [
   { label: "Config", sections: [
     { title: "Units", items: [choice("units", "Metric", "metric"), choice("units", "Feet and inches", "feet")] },
     { title: "Band plan", items: [choice("region", "US", "us", "Hides the bands that aren't amateur bands in the US"), choice("region", "Global", "global", "All amateur bands of the three ITU regions")] },
-    { items: [{ label: "Engines…", run: showEngines }] },
+    ...desktop({ items: [{ label: "Engines…", run: showEngines }] }),
   ] },
   { label: "Help", sections: [
     { items: [{ label: "Keyboard shortcuts", keys: "?", run: () => openDialog("keys") }] },
-    { items: [{ label: "Check for updates", run: () => openDialog("updates") }, { label: "Check for updates automatically", toggle: true, on: (s) => s.settings.autoUpdate, run: () => void changeSettings({ autoUpdate: !useApp.getState().settings.autoUpdate }) }] },
+    ...desktop({ items: [{ label: "Check for updates", run: () => openDialog("updates") }, { label: "Check for updates automatically", toggle: true, on: (s) => s.settings.autoUpdate, run: () => void changeSettings({ autoUpdate: !useApp.getState().settings.autoUpdate }) }] }),
     { items: [{ label: "Report an issue…", run: () => openDialog("report") }] },
     { items: [{ label: "About", run: () => openDialog("about") }] },
   ] },

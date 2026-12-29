@@ -1,7 +1,7 @@
 // Project in, answers out. Keeps what the engine already worked out, so that only changes to conductors cost a run.
 
 import { compile, type Compiled, dist, format, type Instead, type Issue, mesh, type Mesh, type Project, type Quality, toInput, type UnitSystem, updateBlock, type Vec3, withDetail } from "@app/core";
-import { Cancelled, type Currents, type Engine, type FrequencyResult, type Job, ohmsPerMeter } from "@app/engines";
+import { Cancelled, type Currents, type Engine, type FrequencyResult, type Job, ohmsPerMeter } from "@app/engines/shared";
 import { bandOf, cableIssues, designMHz, groundOf, hornIssues, middleOf, sweepOf } from "@app/parts";
 import { type FeedSolution, type PartReading, reflection, solveFeed } from "./circuit.ts";
 import type { Cx } from "./complex.ts";

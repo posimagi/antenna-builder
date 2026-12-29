@@ -14,6 +14,7 @@
     "start": "node tools/start.mjs",
     "dev": "npm --workspace @app/desktop run dev",
     "build": "npm --workspace @app/desktop run build",
+    "build:web": "node apps/web/build.mjs",
     "test": "vitest run",
     "test:app": "npm --workspace @app/desktop run test:app",
     "typecheck": "tsc -p tsconfig.json",

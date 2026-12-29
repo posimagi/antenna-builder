@@ -1,3 +1,4 @@
+import { web } from "../platform.ts";
 import { type ReactNode, useEffect, useState } from "react";
 import { azimuthCut, elevationCut, gainAt, REACH, reach } from "@app/analysis/pattern";
 import { format } from "@app/core";
@@ -75,7 +76,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
       <section className="results" role={role} aria-label="Results"><h2>Results<span className="grow" />{tools}</h2>
         <div className="empty"><p>{why}</p>
           {!lost && failure?.raw && <details><summary>What the engine said</summary><pre>{failure.raw}</pre></details>}
-          {lost && <button onClick={showEngines}>Show engines</button>}
+          {lost && !web && <button onClick={showEngines}>Show engines</button>}
         </div>
       </section>
     );
