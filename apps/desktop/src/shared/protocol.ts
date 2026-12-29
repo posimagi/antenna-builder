@@ -36,7 +36,7 @@ export interface KnownEngine { path: string; name: string; version: string | nul
 /** How large the user made the panes, as shares of the window. The ones that are missing have their default size. */
 export interface Panes { left?: number; right?: number; parts?: number; view?: number; checks?: number }
 
-export interface Settings { panes?: Panes; /** The size of the window and where it was, if the user changed it. */ window?: { width: number; height: number; x?: number; y?: number; maximized?: boolean }; engines: KnownEngine[]; /** Path of the one chosen last, which the app connects to at the start. Until one is, NEC-2 is used. */ engine?: string; units: UnitSystem; theme: "system" | "light" | "dark"; /** Which bands to offer, and whose sub-bands. */ region: Region; /** Size of everything in the window, where 1 is normal. */ zoom: number; started: boolean; autoUpdate: boolean; /** Used last for opening or saving. Only the main process sets it. */ folder?: string }
+export interface Settings { keepLocal?: boolean; panes?: Panes; /** The size of the window and where it was, if the user changed it. */ window?: { width: number; height: number; x?: number; y?: number; maximized?: boolean }; engines: KnownEngine[]; /** Path of the one chosen last, which the app connects to at the start. Until one is, NEC-2 is used. */ engine?: string; units: UnitSystem; theme: "system" | "light" | "dark"; /** Which bands to offer, and whose sub-bands. */ region: Region; /** Size of everything in the window, where 1 is normal. */ zoom: number; started: boolean; autoUpdate: boolean; /** Used last for opening or saving. Only the main process sets it. */ folder?: string }
 
 /** Software by others that is in the app. The build collects them. */
 export interface License { name: string; version: string; license: string; url?: string; text: string }
@@ -46,6 +46,16 @@ export type UpdateCheck = { state: "none" } | { state: "failed"; why: string } |
 
 /** The browser keeps a writable handle only after the file passes validation. */
 export type OpenedFile = { path: string | null; text: string; accept?: () => void; recovered?: boolean } | { problem: string };
+
+/** Available in the browser. A restored draft opens as an unsaved copy. */
+export interface LocalFile {
+  id: string;
+  name: string;
+  when: number;
+  draft: boolean;
+  choose: Bridge["openFile"];
+  forget(): Promise<void>;
+}
 
 /** What the preload script offers the interface. */
 export interface Bridge {
@@ -62,6 +72,7 @@ export interface Bridge {
   openChromiumLicenses(): Promise<void>;
   /** A browser picker must run during a user gesture. Read the selection after any pending save. */
   openFile(): Promise<OpenedFile | { read: () => Promise<OpenedFile> } | null>;
+  localFiles?: { list(): Promise<LocalFile[]>; clear(): Promise<void> };
   /** Saves to `path` when it is a file the user already chose, and asks otherwise. */
   /** Where it was saved. `changed` if another program has changed the file since, and nothing was written. With `replace`, that doesn't matter. */
   saveFile(path: string | null, text: string, name: string, replace?: boolean): Promise<string | null | { changed: true } | { download: string }>;

@@ -41,6 +41,7 @@ const desktop = (section: Section) => web ? [] : [section];
 export const MENUS: Menu[] = [
   { label: "File", sections: [
     { items: [{ label: "New…", keys: web ? undefined : "Ctrl+N", always: true, run: newAntenna }, { label: "Open…", keys: "Ctrl+O", always: true, run: () => void openProject() }] },
+    ...(web ? [{ items: [{ label: "Recent files and drafts…", run: () => openDialog("local") }] }] : []),
     { items: [{ label: "Save", keys: "Ctrl+S", always: true, run: () => void saveProject(), off: (s) => s.path !== null && !isUnsaved(s) }, { label: "Save as…", keys: "Ctrl+Shift+S", always: true, run: () => void saveProject(true) }] },
     { items: [{ label: "Engine input…", run: () => openDialog("deck"), off: (s) => !s.compiled.ok || !s.compiled.ports.length, hint: "What the engine is given, to look at or to save for another program" }] },
     ...desktop({ items: [{ label: mac ? "Quit" : "Exit", keys: mac ? "Ctrl+Q" : "Alt+F4", run: () => window.app.exit() }] }),
@@ -54,12 +55,12 @@ export const MENUS: Menu[] = [
     ] },
   ] },
   { label: "View", sections: [{ items: [
-    { label: "Zoom in", keys: "Ctrl+Plus", also: ["Ctrl+Shift+Plus", "Ctrl+="], always: true, aside: true, run: () => zoomDrawing(ZOOM_STEP), off: (s) => !drawing(s) || s.view.zoom >= s.most, hint: `Makes the drawing larger. ${mac ? "⌘" : "Ctrl"} and the mouse wheel do the same` },
-    { label: "Zoom out", keys: "Ctrl+Minus", always: true, aside: true, run: () => zoomDrawing(1 / ZOOM_STEP), off: (s) => !drawing(s) || s.view.zoom <= 1 },
-    { label: "Reset zoom", keys: "Ctrl+0", always: true, aside: true, run: () => zoomDrawing(0), off: (s) => !drawing(s) || s.view.zoom <= 1, hint: "Shows all of it" },
-  ] }, { title: "Interface scaling", items: [0.8, 1, 1.25, 1.5, 2].map((z) => choice("zoom", `${z * 100}%`, z)) },
+    { label: "Zoom in", keys: web ? undefined : "Ctrl+Plus", also: web ? undefined : ["Ctrl+Shift+Plus", "Ctrl+="], always: true, aside: true, run: () => zoomDrawing(ZOOM_STEP), off: (s) => !drawing(s) || s.view.zoom >= s.most, hint: `Makes the drawing larger. ${mac ? "⌘" : "Ctrl"} and the mouse wheel do the same` },
+    { label: "Zoom out", keys: web ? undefined : "Ctrl+Minus", always: true, aside: true, run: () => zoomDrawing(1 / ZOOM_STEP), off: (s) => !drawing(s) || s.view.zoom <= 1 },
+    { label: "Reset zoom", keys: web ? undefined : "Ctrl+0", always: true, aside: true, run: () => zoomDrawing(0), off: (s) => !drawing(s) || s.view.zoom <= 1, hint: "Shows all of it" },
+  ] }, ...desktop({ title: "Interface scaling", items: [0.8, 1, 1.25, 1.5, 2].map((z) => choice("zoom", `${z * 100}%`, z)) }),
     { title: "Theme", items: [choice("theme", "System", "system", "Follows the system setting"), choice("theme", "Light", "light"), choice("theme", "Dark", "dark")] },
-    { items: [{ label: "Reset interface…", run: () => openDialog("reset"), hint: "The panes, the window, and the interface scaling" }] }] },
+    { items: [{ label: "Reset interface…", run: () => openDialog("reset"), hint: web ? "Restore the original pane sizes" : "The panes, the window, and the interface scaling" }] }] },
   { label: "Config", sections: [
     { title: "Units", items: [choice("units", "Metric", "metric"), choice("units", "Feet and inches", "feet")] },
     { title: "Band plan", items: [choice("region", "US", "us", "Hides the bands that aren't amateur bands in the US"), choice("region", "Global", "global", "All amateur bands of the three ITU regions")] },

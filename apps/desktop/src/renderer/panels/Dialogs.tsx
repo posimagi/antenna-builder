@@ -6,12 +6,12 @@ import { findParts } from "@app/parts";
 import { mac, MENUS, shown } from "../commands.ts";
 import { focusSelected, insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
-import { changeSettings, type Dialog, edit, exportText, openDialog, type Reply, resetInterface, useApp } from "../store.ts";
+import { changeSettings, type Dialog, edit, exportText, openDialog, openProject, type Reply, resetInterface, useApp } from "../store.ts";
 import { checkUpdates, getUpdate } from "../updates.ts";
 import { showEngines } from "./Engines.tsx";
 import { NumberInput } from "./Header.tsx";
 import { APP_NAME, REPOSITORY } from "../../shared/name.ts";
-import type { License } from "../../shared/protocol.ts";
+import type { License, LocalFile } from "../../shared/protocol.ts";
 import { type Component, COMPONENTS, issueFor } from "../../shared/report.ts";
 import { version } from "../../../package.json";
 import disclaimer from "../../../../../DISCLAIMER.md?raw";
@@ -27,6 +27,48 @@ function Shell({ title, children, wide, close = () => openDialog(null) }: { titl
   }, []);
   return <dialog ref={ref} className={wide ? "wide" : ""} aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }} onPointerDown={(e) => { if (e.target === ref.current) close(); }}>
     <div className="sheet"><h1>{title}<button className="x" aria-label="Close" onClick={close}>×</button></h1>{children}</div></dialog>;
+}
+
+function Recent() {
+  const storage = window.app.localFiles!, keep = useApp(s => !!s.settings.keepLocal);
+  const [entries, setEntries] = useState<LocalFile[]>([]), [error, setError] = useState(false), [forget, setForget] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void storage.list().then(list => { if (active) setEntries(list); }, () => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [storage]);
+  const remove = async (entry?: LocalFile) => {
+    try {
+      if (entry) await entry.forget();
+      else {
+        await changeSettings({ keepLocal: false });
+        if (useApp.getState().settings.keepLocal) throw new Error();
+        await storage.clear();
+      }
+      setEntries(await storage.list());
+      setForget(null);
+    } catch { setError(true); }
+  };
+  return <Shell title="Recent files and drafts">
+    <label><input type="checkbox" checked={keep} disabled={error} onChange={e => void changeSettings({ keepLocal: e.target.checked })} /> Keep drafts and recent files in this browser</label>
+    <p className="help">Anyone using this browser profile can see them. A draft opens as a new copy. Use File → Save for a permanent copy.</p>
+    {error && <p role="alert">Check that this site can store data in your browser.</p>}
+    {(["Drafts", "Recent files"] as const).map(group => {
+      const list = entries.filter(x => x.draft === (group === "Drafts"));
+      return list.length > 0 && <section key={group}><h2>{group}</h2>{list.map(x =>
+        <div className="local-file" key={x.id}>
+          <button className="link" onClick={() => { openDialog(null); void openProject(x.choose); }}>{x.name}</button>
+          <small>{new Date(x.when).toLocaleString()}</small>
+          {forget === x.id ? <><button className="danger" onClick={() => void remove(x)}>Confirm</button><button onClick={() => setForget(null)}>Cancel</button></>
+            : <button onClick={() => setForget(x.id)}>{x.draft ? "Delete draft" : "Forget"}</button>}
+        </div>)}</section>;
+    })}
+    {forget === "all" && <p>Stop keeping drafts and recent files and clear them for this site? Your saved files stay on disk.</p>}
+    <div className="actions">
+      {forget === "all" ? <><button onClick={() => setForget(null)}>Cancel</button><button className="danger" onClick={() => void remove()}>Clear and turn off</button></>
+        : <><button onClick={() => openDialog(null)}>Done</button><button onClick={() => setForget("all")}>Clear all…</button></>}
+    </div>
+  </Shell>;
 }
 
 function QuickAdd() {
@@ -187,6 +229,7 @@ export function Dialogs() {
   return <><Opened d={d} />{question && (question.about === "leave" ? <Leave answer={question.answer} /> : question.about === "download" ? <Download {...question} /> : <Changed answer={question.answer} />)}</>;
 }
 function Opened({ d }: { d: Dialog }) {
+  if (web && d === "local") return <Recent />;
   return d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "report" ? <ReportIssue /> : d === "detail" ? <DetailSettings /> : d === "reset" ? <Reset /> : d === "about" || d === "updates" ? <About checking={d === "updates"} />
     : d === "disclaimer" ? <Legal key={d} title="Disclaimer of warranty and limitation of liability"><Disclaimer /></Legal> : d === "license" ? <Legal key={d} title="GNU General Public License, version 3"><pre>{license}</pre></Legal> : d === "others" ? <Legal key={d} title="Licenses of included software"><Others /></Legal> : null;
 }

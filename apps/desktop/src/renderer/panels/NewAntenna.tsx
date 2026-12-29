@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { emptyProject, type Project } from "@app/core";
 import { bandMenu, bandOf, design, DESIGNS, inFeet } from "@app/parts";
-import { changeSettings, load, mayLeave, openProject, useApp } from "../store.ts";
+import { web } from "../platform.ts";
+import { changeSettings, load, mayLeave, openDialog, openProject, useApp } from "../store.ts";
 
 /** Where every antenna begins. It takes the place of the drawing until something is chosen. */
 export function NewAntenna() {
@@ -16,6 +17,7 @@ export function NewAntenna() {
     <form className="new" onSubmit={(e) => { e.preventDefault(); if (possible) void start(() => (settings.units === "feet" ? inFeet(design(chosen, bands)) : design(chosen, bands))); }}>
       <div className="top-row"><button type="button" className="primary blank" onClick={() => void start(() => ({ ...emptyProject(), ...(bands.length ? { bands: bandMenu("global").map((b) => b.id).filter((b) => bands.includes(b)) } : {}) }))}>Blank slate</button>
         <button type="button" onClick={() => void ready().then(() => openProject())}>Open a file</button></div>
+      {web && <button className="link" type="button" onClick={() => openDialog("local")}>Recent files and drafts…</button>}
       {first && <fieldset className="units"><legend>Units</legend>{([["metric", "Metric"], ["feet", "Feet and inches"]] as const).map(([k, l]) => <label key={k}><input type="radio" name="units" checked={settings.units === k} onChange={() => void changeSettings({ units: k })} />{l}</label>)}</fieldset>}
       <div className="choices">
         <fieldset title="Made for the lowest band. A fan dipole has one dipole per band."><legend>Bands</legend>

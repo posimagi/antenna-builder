@@ -8,6 +8,14 @@ import { checkUpdates } from "./updates.ts";
 
 const settings = await window.app.settings();
 useApp.setState({ settings });
+const dark = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  const { theme } = useApp.getState().settings;
+  document.documentElement.dataset.theme = theme === "system" ? (dark.matches ? "dark" : "light") : theme;
+}
+applyTheme();
+dark.addEventListener("change", applyTheme);
+useApp.subscribe((s, before) => { if (s.settings.theme !== before.settings.theme) applyTheme(); });
 window.app.onClosing(() => { void mayLeave().then((ok) => { if (ok) window.app.closeNow(); }); });
 window.app.onSolverGone(() => useApp.setState({ busy: false, fresh: false, answers: {}, failure: { message: "The part of the app that runs the calculations keeps stopping. Save your work and start the app again.", raw: "" } }));
 startSolver();

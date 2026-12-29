@@ -1,16 +1,13 @@
-import type { Settings } from "../../desktop/src/shared/protocol.ts";
 import { isUnsaved, openProject, useApp } from "../../desktop/src/renderer/store.ts";
-
 import { BrowserFiles, download, type Pickers } from "./files.ts";
+import { Preferences } from "./settings.ts";
+import { LocalFiles } from "./storage.ts";
 
-const key = "antenna-builder.settings";
-const settings: Settings = { ...useApp.getState().settings, started: false, engine: "nec2" };
-try {
-  const { units, theme, region, zoom, started, panes } = JSON.parse(localStorage.getItem(key) ?? "null") ?? settings;
-  Object.assign(settings, { units, theme, region, zoom, started, panes });
-} catch { /* Storage is optional. */ }
+const scope = "antenna-builder:" + new URL(".", location.href).pathname;
+const prefs = new Preferences(scope);
+const files = new BrowserFiles(window as Pickers, handle => { void localFiles.remember(handle); });
+const localFiles = new LocalFiles(scope, prefs, files);
 
-const files = new BrowserFiles(window as Pickers, () => {});
 window.addEventListener("dragover", e => {
   if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
 });
@@ -26,12 +23,18 @@ window.addEventListener("drop", e => {
 
 let gone = () => {};
 window.app = {
-  settings: async () => settings,
+  settings: async () => prefs.read(useApp.getState().settings),
   async saveSettings(patch) {
-    const next = { ...settings, ...patch };
-    localStorage.setItem(key, JSON.stringify(next));
-    Object.assign(settings, next);
+    try { prefs.save(patch); }
+    catch {
+      if (patch.keepLocal !== undefined) {
+        useApp.setState(s => ({ settings: { ...s.settings, keepLocal: prefs.allowed() } }));
+        throw new Error("Check your browser’s site storage settings.");
+      }
+      // Continue with in-memory preferences when site storage is blocked.
+    }
   },
+  localFiles,
   openFile: files.open,
   saveFile: files.save,
   exportText: download,
@@ -55,3 +58,4 @@ window.addEventListener("beforeunload", e => {
 });
 
 await import("../../desktop/src/renderer/main.tsx");
+localFiles.watch();

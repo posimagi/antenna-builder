@@ -22,9 +22,9 @@ function useColors() {
   };
   const [colors, set] = useState(read);
   useEffect(() => {
-    const m = matchMedia("(prefers-color-scheme: dark)"), f = () => set(read());
-    m.addEventListener("change", f);
-    return () => m.removeEventListener("change", f);
+    const observer = new MutationObserver(() => set(read()));
+    observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
   }, []);
   return colors;
 }
