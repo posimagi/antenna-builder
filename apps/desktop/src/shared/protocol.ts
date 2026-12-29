@@ -44,6 +44,9 @@ export interface License { name: string; version: string; license: string; url?:
 /** What came of looking for a newer release. `own`: the app can download it and replace itself. Otherwise the user gets it from the page with the downloads. */
 export type UpdateCheck = { state: "none" } | { state: "failed"; why: string } | { state: "available"; version: string; own: boolean };
 
+/** The browser keeps a writable handle only after the file passes validation. */
+export type OpenedFile = { path: string | null; text: string; accept?: () => void; recovered?: boolean } | { problem: string };
+
 /** What the preload script offers the interface. */
 export interface Bridge {
   settings(): Promise<Settings>;
@@ -57,10 +60,11 @@ export interface Bridge {
   licenses(): Promise<License[]>;
   /** Opens the list that comes with Electron in the browser. It is about Chromium, Node.js, and what they contain, and far too long to show here. */
   openChromiumLicenses(): Promise<void>;
-  openFile(): Promise<{ path: string; text: string } | { problem: string } | null>;
+  /** A browser picker must run during a user gesture. Read the selection after any pending save. */
+  openFile(): Promise<OpenedFile | { read: () => Promise<OpenedFile> } | null>;
   /** Saves to `path` when it is a file the user already chose, and asks otherwise. */
   /** Where it was saved. `changed` if another program has changed the file since, and nothing was written. With `replace`, that doesn't matter. */
-  saveFile(path: string | null, text: string, name: string, replace?: boolean): Promise<string | null | { changed: true }>;
+  saveFile(path: string | null, text: string, name: string, replace?: boolean): Promise<string | null | { changed: true } | { download: string }>;
   exportText(text: string, name: string, extension: string): Promise<string | null>;
   setTitle(title: string, unsaved: boolean): void;
   /** The user wants to close the window, and there are changes. `closeNow` closes it. */

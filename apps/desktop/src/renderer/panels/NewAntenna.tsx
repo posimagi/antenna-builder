@@ -15,7 +15,7 @@ export function NewAntenna() {
   return (
     <form className="new" onSubmit={(e) => { e.preventDefault(); if (possible) void start(() => (settings.units === "feet" ? inFeet(design(chosen, bands)) : design(chosen, bands))); }}>
       <div className="top-row"><button type="button" className="primary blank" onClick={() => void start(() => ({ ...emptyProject(), ...(bands.length ? { bands: bandMenu("global").map((b) => b.id).filter((b) => bands.includes(b)) } : {}) }))}>Blank slate</button>
-        <button type="button" onClick={() => void ready().then(openProject)}>Open a file</button></div>
+        <button type="button" onClick={() => void ready().then(() => openProject())}>Open a file</button></div>
       {first && <fieldset className="units"><legend>Units</legend>{([["metric", "Metric"], ["feet", "Feet and inches"]] as const).map(([k, l]) => <label key={k}><input type="radio" name="units" checked={settings.units === k} onChange={() => void changeSettings({ units: k })} />{l}</label>)}</fieldset>}
       <div className="choices">
         <fieldset title="Made for the lowest band. A fan dipole has one dipole per band."><legend>Bands</legend>

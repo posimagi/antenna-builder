@@ -6,7 +6,7 @@ import { findParts } from "@app/parts";
 import { mac, MENUS, shown } from "../commands.ts";
 import { focusSelected, insertPart } from "../diagram/Diagram.tsx";
 import { deck } from "../solver.ts";
-import { changeSettings, type Dialog, edit, exportText, openDialog, type Reply, resetInterface, saveProject, useApp } from "../store.ts";
+import { changeSettings, type Dialog, edit, exportText, openDialog, type Reply, resetInterface, useApp } from "../store.ts";
 import { checkUpdates, getUpdate } from "../updates.ts";
 import { showEngines } from "./Engines.tsx";
 import { NumberInput } from "./Header.tsx";
@@ -160,13 +160,16 @@ const Reset = () => <Shell title="Reset all elements to default sizes?">
 /** Goes on top of any other dialog. */
 function Leave({ answer }: { answer: (a: Reply) => void }) {
   const name = useApp((s) => s.project.name);
-  if (web) return <Shell title="Leave this antenna?" close={() => answer("stay")}>
-    <p>“{name}” has been edited. Download a copy before leaving to keep your changes.</p>
-    <div className="actions"><button className="primary" onClick={() => void saveProject()}>Download YAML</button><button onClick={() => answer("leave")}>Leave</button><button onClick={() => answer("stay")}>Cancel</button></div>
-  </Shell>;
   return <Shell title="Save your changes?" close={() => answer("stay")}>
     <p>“{name}” has changes that aren't saved.</p>
     <div className="actions"><button className="primary" onClick={() => answer("save")}>Save</button><button onClick={() => answer("leave")}>Don't save</button><button onClick={() => answer("stay")}>Cancel</button></div>
+  </Shell>;
+}
+
+function Download({ name, answer }: { name?: string; answer: (a: Reply) => void }) {
+  return <Shell title="Did the file finish downloading?" close={() => answer("stay")}>
+    <p>Check your downloads for “{name}”. This browser saves a new copy each time.</p>
+    <div className="actions"><button onClick={() => answer("stay")}>Keep editing</button><button className="primary" onClick={() => answer("save")}>Yes, it's saved</button></div>
   </Shell>;
 }
 
@@ -181,7 +184,7 @@ function Changed({ answer }: { answer: (a: Reply) => void }) {
 
 export function Dialogs() {
   const d = useApp((s) => s.dialog), question = useApp((s) => s.question);
-  return <><Opened d={d} />{question && (question.about === "leave" ? <Leave answer={question.answer} /> : <Changed answer={question.answer} />)}</>;
+  return <><Opened d={d} />{question && (question.about === "leave" ? <Leave answer={question.answer} /> : question.about === "download" ? <Download {...question} /> : <Changed answer={question.answer} />)}</>;
 }
 function Opened({ d }: { d: Dialog }) {
   return d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "report" ? <ReportIssue /> : d === "detail" ? <DetailSettings /> : d === "reset" ? <Reset /> : d === "about" || d === "updates" ? <About checking={d === "updates"} />

@@ -5,7 +5,8 @@ import type { Answer, Stability } from "@app/analysis";
 import { compile, type Compiled, emptyProject, followFeed, parseProject, type Project, rearranged, serializeProject, type UnitSystem } from "@app/core";
 import type { EngineInfo } from "@app/engines";
 import { designMHz, groundOf, settle } from "@app/parts";
-import type { PlainIssue, Settings } from "../shared/protocol.ts";
+import type { Bridge, PlainIssue, Settings } from "../shared/protocol.ts";
+import { web } from "./platform.ts";
 import type { Update } from "./updates.ts";
 
 export type Pane = "blocks" | "view" | "results";
@@ -26,8 +27,8 @@ export interface State {
   compiled: Compiled;
   past: Project[];
   future: Project[];
-  /** The project as last saved or opened. */
-  saved: Project;
+  /** The project as last saved or opened. A recovered draft has no saved copy. */
+  saved: Project | null;
   path: string | null;
   selected: string | null;
   /** A selected line between terminals, by its position in the project. */
@@ -59,7 +60,7 @@ export interface State {
   big: Pane | null;
   dialog: Dialog;
   /** Waits for an answer: save the current antenna, leave it, or stay. */
-  question: { about: "leave" | "changed"; answer: (a: Reply) => void } | null;
+  question: { about: "leave" | "changed" | "download"; name?: string; answer: (a: Reply) => void } | null;
   /** Something went wrong, or is only worth a look. */
   message: string | { check: string } | null;
   /** Null until something was looked for. */
@@ -135,9 +136,9 @@ export function redo() {
   if (p) show(p, { past: [...s.past, s.project], future: s.future.slice(1) });
 }
 
-export function load(p: Project, path: string | null, saved = p) {
-  set({ selected: null, answers: {}, pinned: null, failure: null, engineIssues: [], band: p.bands[0], focus: undefined, gesture: null, typed: null, view: WHOLE, opened: get().opened + 1 });
-  show(p, { past: [], future: [], saved, path, dialog: null, message: null });
+export function load(p: Project, path: string | null, saved: Project | null = p) {
+  show(p, { selected: null, answers: {}, pinned: null, failure: null, engineIssues: [], band: p.bands[0], focus: undefined, gesture: null, typed: null, dragging: false, view: WHOLE, opened: get().opened + 1,
+    past: [], future: [], saved, path, dialog: null, message: null });
 }
 
 export const select = (id: string | null) => { finishTyping(); set({ selected: id, line: null }); };
@@ -180,43 +181,56 @@ export async function resetInterface() {
 export const isUnsaved = (s: State) => s.project !== s.saved && JSON.stringify(s.project) !== JSON.stringify(s.saved);
 
 /** The answer to a question on top of everything else. */
-const asked = (about: "leave" | "changed") => new Promise<Reply>((resolve) => {
+const asked = (about: NonNullable<State["question"]>["about"], name?: string) => new Promise<Reply>((resolve) => {
   get().question?.answer("stay"); // only one question at a time
-  const question = { about, answer: (a: Reply) => { if (get().question === question) set({ question: null }); resolve(a); } };
+  const question = { about, name, answer: (a: Reply) => { if (get().question === question) set({ question: null }); resolve(a); } };
   set({ question });
 });
+let saving = false;
 /** Ask before unsaved work goes away, and offer to save it first. */
 export async function mayLeave(): Promise<boolean> {
   finishTyping();
+  if (saving) return false;
   if (!isUnsaved(get())) return true;
   const answer = await asked("leave");
   return answer === "leave" || (answer === "save" && (await saveProject()) && !isUnsaved(get())); // an edit made while the file was being written counts
 }
 
-export async function openProject() {
-  if (!(await mayLeave())) return;
-  const f = await window.app.openFile();
-  if (!f) return;
-  if ("problem" in f) { set({ message: f.problem }); return; }
+export async function openProject(choose: Bridge["openFile"] = window.app.openFile) {
+  if (saving || get().question) return;
   try {
+    // The web picker needs the click that opened it. Saving first can consume that click.
+    if (!web && !(await mayLeave())) return;
+    const selection = await choose();
+    if (!selection || (web && !(await mayLeave()))) return;
+    const { project: before, opened } = get();
+    const f = "read" in selection ? await selection.read() : selection;
+    if (opened !== get().opened || before !== get().project || saving) return;
+    if ("problem" in f) { set({ message: f.problem }); return; }
     const said: string[] = [], file = parseProject(f.text, (note) => said.push(note)), { project, notes } = settle(file);
-    load(project, f.path, file);
+    load(project, f.path, f.recovered ? null : file);
+    f.accept?.();
     if (said.length + notes.length) set({ message: { check: [...said, ...notes].join(" ") } });
   } catch (e) { set({ message: e instanceof Error ? e.message : String(e) }); }
 }
 export async function saveProject(as = false): Promise<boolean> {
+  if (saving || get().question) return false;
+  saving = true;
   endGesture();
-  const { project, path } = get(), text = serializeProject(project);
+  const { project, path, opened } = get();
   try {
+    const text = serializeProject(project);
     let to = await window.app.saveFile(as ? null : path, text, project.name);
-    if (to && typeof to === "object") { // someone's work is in that file
+    if (to && typeof to === "object" && "changed" in to) {
       const answer = await asked("changed");
       to = answer === "stay" ? null : await window.app.saveFile(answer === "as" ? null : path, text, project.name, true);
     }
-    if (!to || typeof to === "object") return false;
-    set({ saved: project, path: to, message: null });
+    if (!to || (typeof to === "object" && ("changed" in to || await asked("download", to.download) !== "save"))) return false;
+    if (opened !== get().opened) return false;
+    set({ saved: project, path: typeof to === "string" ? to : null, message: null });
     return true;
   } catch (e) { notSaved(e); return false; }
+  finally { saving = false; }
 }
 /** Electron puts the name of the call in front of the message. */
 const notSaved = (e: unknown) => set({ message: `The file couldn't be saved. ${e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, "") : ""}` });

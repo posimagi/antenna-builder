@@ -1,5 +1,7 @@
-import type { Bridge, Settings } from "../../desktop/src/shared/protocol.ts";
-import { isUnsaved, useApp } from "../../desktop/src/renderer/store.ts";
+import type { Settings } from "../../desktop/src/shared/protocol.ts";
+import { isUnsaved, openProject, useApp } from "../../desktop/src/renderer/store.ts";
+
+import { BrowserFiles, download, type Pickers } from "./files.ts";
 
 const key = "antenna-builder.settings";
 const settings: Settings = { ...useApp.getState().settings, started: false, engine: "nec2" };
@@ -8,32 +10,19 @@ try {
   Object.assign(settings, { units, theme, region, zoom, started, panes });
 } catch { /* Storage is optional. */ }
 
-const openFile: Bridge["openFile"] = () => new Promise(resolve => {
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = ".yaml,.yml";
-  input.oncancel = () => resolve(null);
-  input.onchange = async () => {
-    const file = input.files?.[0];
-    if (!file) return resolve(null);
-    if (file.size > 4_000_000) return resolve({ problem: "The file is larger than 4 MB." });
-    try {
-      const bytes = await file.arrayBuffer();
-      const decoder = new TextDecoder(new Uint8Array(bytes)[0] === 0xff ? "utf-16le" : "utf-8");
-      resolve({ path: file.name, text: decoder.decode(bytes) });
-    } catch { resolve({ problem: "The file couldn't be read." }); }
-  };
-  input.click();
+const files = new BrowserFiles(window as Pickers, () => {});
+window.addEventListener("dragover", e => {
+  if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
 });
-
-async function download(text: string, name: string, extension: string) {
-  const link = document.createElement("a");
-  link.download = (name.replace(/[^\p{L}\p{N} ._()-]/gu, "_").trim().slice(0, 120) || "antenna") + "." + extension;
-  link.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
-  return link.download;
-}
+window.addEventListener("drop", e => {
+  const list = e.dataTransfer?.files;
+  if (!list?.length) return;
+  e.preventDefault();
+  if (useApp.getState().dialog || useApp.getState().question) return;
+  if (list.length !== 1) { useApp.setState({ message: "Drop one antenna file at a time." }); return; }
+  const file = list[0];
+  void openProject(async () => files.select(file));
+});
 
 let gone = () => {};
 window.app = {
@@ -43,11 +32,10 @@ window.app = {
     localStorage.setItem(key, JSON.stringify(next));
     Object.assign(settings, next);
   },
-  openFile,
-  // A download request cannot confirm a write. Keep the leave prompt until the user chooses to leave.
-  async saveFile(_path, text, name) { await download(text, name, "yaml"); return null; },
+  openFile: files.open,
+  saveFile: files.save,
   exportText: download,
-  setTitle(title) { document.title = title; },
+  setTitle(title, unsaved) { document.title = (unsaved ? "• " : "") + title; },
   licenses: async () => (await fetch("./licenses.json")).json(),
   onSolverGone(run) { gone = run; },
   connectSolver() {
