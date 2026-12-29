@@ -12,6 +12,7 @@
   },
   "scripts": {
     "start": "node tools/start.mjs",
+    "web": "node tools/start.mjs --web",
     "dev": "npm --workspace @app/desktop run dev",
     "build": "npm --workspace @app/desktop run build",
     "build:web": "node apps/web/build.mjs",

@@ -1,4 +1,5 @@
-// `npm start`: builds the app and opens it. In WSL it hands over to Windows, where the packages, Electron, and NEC-5 belong.
+// `npm start` opens the desktop app. `npm run web` opens a local preview in the browser.
+// In WSL both use Windows Node, where the packages are installed.
 //
 // Ctrl+C closes the app like its own close button does, so it still asks about unsaved changes. Nothing here goes through a batch file, because
 // those answer Ctrl+C with "Terminate batch job (Y/N)?".
@@ -12,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), ".."));
 const handedOver = process.argv.includes("--from-wsl");
+const web = process.argv.includes("--web");
 
 /** What Ctrl+C does now. It depends on what is running. */
 let stop = () => process.exit(130);
@@ -36,7 +38,7 @@ if (process.platform === "linux" && /microsoft/i.test(release())) {
   }
   console.log("This is WSL, so the app is started on the Windows side.");
   // Detached, or Ctrl+C would end the connection to Windows before it can carry the message.
-  const child = spawn("/mnt/c/Windows/System32/cmd.exe", ["/c", "node tools\\start.mjs --from-wsl"], { stdio: ["pipe", "inherit", "inherit"], detached: true });
+  const child = spawn("/mnt/c/Windows/System32/cmd.exe", ["/c", "node tools\\start.mjs --from-wsl" + (web ? " --web" : "")], { stdio: ["pipe", "inherit", "inherit"], detached: true });
   child.stdin.on("error", () => {});
   stop = () => child.stdin.write("stop\n");
   child.on("error", (e) => { console.error(`Couldn't start Windows programs from WSL: ${e.message}`); process.exit(1); });
@@ -70,6 +72,7 @@ async function start() {
     if (await run("npm install", [], { shell: true })) return 1;
   }
   console.log("Building the app…");
+  if (web) return run(process.execPath, ["apps/web/build.mjs", "--preview"]);
   const failed = await run(process.execPath, ["build.mjs"], { cwd: join("apps", "desktop") });
   return failed || open();
 }

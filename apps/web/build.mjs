@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { build } from "vite";
+import { build, preview } from "vite";
 import react from "@vitejs/plugin-react";
 import { licenses } from "../desktop/licenses.mjs";
 
@@ -20,3 +20,9 @@ const result = await build({
 const modules = [result].flat().flatMap(r => r.output).flatMap(x => x.moduleIds ?? []);
 const list = await licenses(modules, [fileURLToPath(new URL("../../node_modules/nec2c-wasm", import.meta.url))]);
 await writeFile(new URL("./dist/licenses.json", import.meta.url), JSON.stringify(list));
+
+if (process.argv.includes("--preview")) {
+  const server = await preview({ root, configFile: false, preview: { host: "127.0.0.1", port: 4173, open: true } });
+  server.printUrls();
+  console.log("Press Ctrl+C to stop the preview.");
+}
