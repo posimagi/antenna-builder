@@ -1,5 +1,6 @@
 import { isUnsaved, openProject, useApp } from "../../desktop/src/renderer/store.ts";
 import { BrowserFiles, download, type Pickers } from "./files.ts";
+import { Connection } from "./connection.ts";
 import { Preferences } from "./settings.ts";
 import { LocalFiles } from "./storage.ts";
 import "./web.css";
@@ -22,7 +23,7 @@ window.addEventListener("drop", e => {
   void openProject(async () => files.select(file));
 });
 
-let gone = () => {};
+const solver = new Connection();
 window.app = {
   settings: async () => prefs.read(useApp.getState().settings),
   async saveSettings(patch) {
@@ -41,14 +42,8 @@ window.app = {
   exportText: download,
   setTitle(title, unsaved) { document.title = (unsaved ? "• " : "") + title; },
   licenses: async () => (await fetch("./licenses.json")).json(),
-  onSolverGone(run) { gone = run; },
-  connectSolver() {
-    const worker = new Worker(new URL("./solver.ts", import.meta.url), { type: "module" });
-    worker.onerror = () => gone();
-    const { port1, port2 } = new MessageChannel();
-    worker.postMessage("connect", [port1]);
-    window.postMessage("solver-port", location.origin, [port2]);
-  },
+  onSolverGone: solver.onSolverGone,
+  connectSolver: solver.connect,
   // The browser owns the window and updates. There is only one built-in engine.
   resetWindow() {}, onClosing() {}, closeNow() {}, exit() {},
   browseEngine: async () => null, openChromiumLicenses: async () => {},

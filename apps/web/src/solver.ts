@@ -11,7 +11,8 @@ class BrowserEngine extends Nec2Base {
   protected spawn(reply: (result: Reply) => void, died: (why: string) => void) {
     const worker = new Worker(new URL("./nec2.ts", import.meta.url), { type: "module" });
     worker.onmessage = e => reply(e.data);
-    worker.onerror = e => died(e.message);
+    worker.onerror = e => { e.preventDefault(); died(e.message || "The NEC-2 worker couldn't load."); };
+    worker.onmessageerror = () => died("The reply from NEC-2 couldn't be read.");
     return worker;
   }
 }
@@ -26,3 +27,4 @@ self.onmessage = ({ ports: [port] }: MessageEvent) => {
     else await calculate(m, sim, say);
   };
 };
+self.postMessage("ready");

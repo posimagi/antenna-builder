@@ -120,16 +120,24 @@ export function connect(path?: string) {
   wanted = path; set({ engine: undefined, ...(dipole ? { pinned: null } : {}) }); send({ t: "engine", path });
 }
 
+/** A dead port won't answer pending requests and mustn't receive any more. */
+export function disconnectSolver() {
+  port?.close?.();
+  port = null;
+  for (const r of replies.values()) r.reject(new Stopped());
+  replies.clear();
+  asked.main = asked.back = checking = null;
+  tried.project = null;
+  waiting = false;
+}
+
 export function startSolver() {
   wanted = engineOf(get().settings);
   window.addEventListener("message", (e) => {
     if (e.source !== window || e.data !== "solver-port" || !e.ports[0]) return;
+    disconnectSolver();
     port = e.ports[0];
     port.onmessage = (x) => hear(x.data as FromSolver);
-    for (const r of replies.values()) r.reject(new Stopped());
-    replies.clear();
-    asked.main = asked.back = checking = null;
-    tried.project = null;
     connect(wanted);
   });
   useApp.subscribe((s, was) => {

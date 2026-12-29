@@ -69,7 +69,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
   useEffect(() => { setLate(false); const wait = s.busy && setTimeout(() => setLate(true), 500); return () => { if (wait) clearTimeout(wait); }; }, [s.busy, s.project]);
   if (!answer || !focus) {
     const failure = late || errors ? null : s.failure;
-    const why = lost ? lostEngine(s.settings, s.engine?.problem)
+    const why = lost ? (web ? "Calculations stopped. Check your connection and try again. You can still edit and save your antenna." : failure?.message ?? lostEngine(s.settings, s.engine?.problem))
       : s.project.blocks.length === 0 ? "Add an antenna and a radio to see results." : errors ? "Fix the problems below the block diagram to see results."
         : s.compiled.issues.some((i) => i.code === "empty") ? "Add an antenna to see results." : s.engine === undefined ? "Connecting to the engine…" : failure ? failure.message : !late && s.compiled.aperture && s.unfit[s.band] ? s.unfit[s.band].why : !late && s.engineIssues.some((i) => i.level === "error" && i.code.startsWith("engine-")) ? s.unfit[s.band]?.why ?? "Calculating…" : "Calculating…";
     return (
@@ -77,6 +77,10 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
         <div className="empty"><p>{why}</p>
           {!lost && failure?.raw && <details><summary>What the engine said</summary><pre>{failure.raw}</pre></details>}
           {lost && !web && <button onClick={showEngines}>Show engines</button>}
+          {web && (lost || failure) && <button onClick={() => {
+            useApp.setState({ engine: undefined, failure: null });
+            window.app.connectSolver();
+          }}>Restart calculations</button>}
         </div>
       </section>
     );

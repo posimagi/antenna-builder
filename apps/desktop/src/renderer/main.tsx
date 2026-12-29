@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
-import { startSolver } from "./solver.ts";
+import { disconnectSolver, startSolver } from "./solver.ts";
 import { mayLeave, useApp } from "./store.ts";
 import "./style.css";
 import { checkUpdates } from "./updates.ts";
@@ -17,7 +17,11 @@ applyTheme();
 dark.addEventListener("change", applyTheme);
 useApp.subscribe((s, before) => { if (s.settings.theme !== before.settings.theme) applyTheme(); });
 window.app.onClosing(() => { void mayLeave().then((ok) => { if (ok) window.app.closeNow(); }); });
-window.app.onSolverGone(() => useApp.setState({ busy: false, fresh: false, answers: {}, failure: { message: "The part of the app that runs the calculations keeps stopping. Save your work and start the app again.", raw: "" } }));
+window.app.onSolverGone(() => {
+  disconnectSolver();
+  useApp.setState({ engine: null, busy: false, fresh: false, answers: {}, engineIssues: [], unfit: {}, stability: null,
+    failure: { message: "The part of the app that runs the calculations keeps stopping. Save your work and start the app again.", raw: "" } });
+});
 startSolver();
 if (settings.autoUpdate) void checkUpdates(true);
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);

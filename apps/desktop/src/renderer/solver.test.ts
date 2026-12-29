@@ -18,7 +18,7 @@ const finish = (m: Solve) => say({ t: "update", ch: m.ch, id: m.id, issues: [], 
 describe("asking the solver", async () => {
   let connect: ((e: unknown) => void) | undefined;
   vi.stubGlobal("window", { addEventListener: (_: string, f: (e: unknown) => void) => { connect = f; }, app: { connectSolver: () => {} } });
-  const { compareWithDipole, connect: useEngine, startSolver } = await import("./solver.ts");
+  const { compareWithDipole, connect: useEngine, startSolver, disconnectSolver, deck } = await import("./solver.ts");
   startSolver();
 
   beforeEach(() => {
@@ -28,6 +28,13 @@ describe("asking the solver", async () => {
     useEngine("x"); say(there("x"));
   });
   afterEach(() => { endGesture(); });
+
+  it("rejects pending questions when the solver stops", async () => {
+    const pending = deck();
+    disconnectSolver();
+    await expect(pending).rejects.toThrow("interrupted");
+    await expect(deck()).rejects.toThrow("Nothing can be calculated");
+  });
 
   it("does the band on screen first, then the others one at a time", () => {
     expect(last("main").q.band).toBe("40m"); expect(solves("back")).toHaveLength(0);
