@@ -31,7 +31,7 @@ function Shell({ title, children, wide, close = () => openDialog(null) }: { titl
 
 function Recent() {
   const storage = window.app.localFiles!, keep = useApp(s => !!s.settings.keepLocal);
-  const [entries, setEntries] = useState<LocalFile[]>([]), [error, setError] = useState(false), [forget, setForget] = useState<string | null>(null);
+  const [entries, setEntries] = useState<LocalFile[] | null>(null), [error, setError] = useState(false), [forget, setForget] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     void storage.list().then(list => { if (active) setEntries(list); }, () => { if (active) setError(true); });
@@ -50,11 +50,12 @@ function Recent() {
     } catch { setError(true); }
   };
   return <Shell title="Recent files and drafts">
-    <label><input type="checkbox" checked={keep} disabled={error} onChange={e => void changeSettings({ keepLocal: e.target.checked })} /> Keep drafts and recent files in this browser</label>
+    <label><input type="checkbox" checked={keep} disabled={!entries || error} onChange={e => void changeSettings({ keepLocal: e.target.checked })} /> Keep drafts and recent files in this browser</label>
     <p className="help">Anyone using this browser profile can see them. A draft opens as a new copy. Use File → Save for a permanent copy.</p>
+    {!entries && !error && <p role="status">Looking for files…</p>}
     {error && <p role="alert">Check that this site can store data in your browser.</p>}
     {(["Drafts", "Recent files"] as const).map(group => {
-      const list = entries.filter(x => x.draft === (group === "Drafts"));
+      const list = entries?.filter(x => x.draft === (group === "Drafts")) ?? [];
       return list.length > 0 && <section key={group}><h2>{group}</h2>{list.map(x =>
         <div className="local-file" key={x.id}>
           <button className="link" onClick={() => { openDialog(null); void openProject(x.choose); }}>{x.name}</button>
@@ -66,7 +67,7 @@ function Recent() {
     {forget === "all" && <p>Stop keeping drafts and recent files and clear them for this site? Your saved files stay on disk.</p>}
     <div className="actions">
       {forget === "all" ? <><button onClick={() => setForget(null)}>Cancel</button><button className="danger" onClick={() => void remove()}>Clear and turn off</button></>
-        : <><button onClick={() => openDialog(null)}>Done</button><button onClick={() => setForget("all")}>Clear all…</button></>}
+        : <><button onClick={() => openDialog(null)}>Done</button><button disabled={!entries} onClick={() => setForget("all")}>Clear all…</button></>}
     </div>
   </Shell>;
 }
