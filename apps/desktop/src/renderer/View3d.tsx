@@ -116,7 +116,8 @@ const opening = (fx: number, fy: number) => new THREE.Vector3(0.34 * fx + 0.82 *
 /** `front` goes to the right at first, as in the drawing. `subject` is the middle of the conductors, and `small` the closest view of them. */
 function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] }: { center: Vec3; radius: number; subject: Vec3; small: number; outline: Vec3[]; opened: number; front: [number, number] }) {
   const { camera: view, gl, invalidate } = useThree(), eye = view as THREE.PerspectiveCamera, controls = useRef<OrbitControls | null>(null), fitted = useRef(0), last = useRef(-1), aimed = useRef(new THREE.Vector3()), [again, setAgain] = useState(0);
-  const about = useRef(subject);
+  const about = useRef(subject), aspect = useRef(0);
+  const { width, height } = useThree(s => s.size);
   about.current = subject;
   useEffect(() => {
     const c = new OrbitControls(eye, gl.domElement);
@@ -151,10 +152,11 @@ function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] 
   }, [eye, gl, invalidate]);
   useEffect(() => {
     const c = controls.current;
-    if (!c) return;
+    if (!c || width < 1 || height < 1) return;
     c.minDistance = small;
-    // Refit only when the size really changed, so that the view stays put during small edits.
-    if (last.current === opened && fitted.current && radius / fitted.current < 1.15 && radius / fitted.current > 0.6 && aimed.current.distanceTo(new THREE.Vector3(...center)) < radius * 0.3) return;
+    // A phone rotating or a pane changing shape can cut off the antenna. Keep small edits steady.
+    if (last.current === opened && fitted.current && Math.abs(width / height / aspect.current - 1) < 0.15 && radius / fitted.current < 1.15 && radius / fitted.current > 0.6 && aimed.current.distanceTo(new THREE.Vector3(...center)) < radius * 0.3) return;
+    aspect.current = width / height;
     const from = last.current === opened && fitted.current ? eye.position.clone().sub(c.target).normalize() : opening(fx, fy);
     fitted.current = radius; last.current = opened; aimed.current.set(...center);
     const { far, target } = fit(outline, center, from, eye, 34 / Math.max(120, gl.domElement.clientHeight));
@@ -165,7 +167,7 @@ function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] 
     eye.updateProjectionMatrix();
     c.update();
     invalidate();
-  }, [eye, gl, radius, small, outline, opened, center, fx, fy, invalidate, again]);
+  }, [eye, gl, radius, small, outline, opened, center, fx, fy, invalidate, again, width, height]);
   return null;
 }
 

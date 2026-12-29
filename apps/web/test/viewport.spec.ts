@@ -1,0 +1,74 @@
+import { test, expect, type Page } from "@playwright/test";
+import { dipole, menu, swr } from "./editor.ts";
+
+const pane = (page: Page, name: string) => page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name, exact: true });
+const fits = async (page: Page) => {
+  await expect.poll(() => page.evaluate(() => {
+    const root = document.documentElement;
+    return [root.scrollWidth - innerWidth, root.scrollHeight - innerHeight];
+  })).toEqual([0, 0]);
+};
+
+test("a phone can edit, see results and switch views without losing the project", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("./");
+  await expect(pane(page, "New")).toBeVisible();
+  await fits(page);
+  await dipole(page);
+  await expect(pane(page, "Blocks")).toHaveAttribute("aria-pressed", "true");
+  const part = page.locator('.bar[data-block="driven"]').first();
+  await part.press("Enter");
+  await page.getByText("Edit selection").click();
+  const length = page.locator(".inspector").getByLabel("Length", { exact: true });
+  await length.fill("9.4 m");
+  await length.press("Enter");
+  await fits(page);
+  await pane(page, "Results").click();
+  await expect.poll(() => swr(page)).toBeCloseTo(5, 1);
+  await page.getByRole("tab", { name: "Power", exact: true }).click();
+  await expect(page.locator(".losses")).toBeVisible();
+  await fits(page);
+  await pane(page, "3D view").click();
+  await page.getByRole("tab", { name: "Dimensions" }).click();
+  await expect(page.locator(".coords")).toBeVisible();
+  await fits(page);
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect(length).toBeVisible();
+  await expect(length).toHaveValue(/9\.4/);
+  await fits(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.locator(".pane-nav")).toHaveCount(0);
+  await expect(page.locator(".coords")).toBeVisible();
+  await expect(page.locator(".losses")).toBeVisible();
+  await expect(part).toBeVisible();
+  await fits(page);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await fits(page);
+  await menu(page, "Help", "Keyboard shortcuts");
+  await expect(page.getByRole("dialog")).toBeInViewport();
+  expect(errors).toEqual([]);
+});
+
+test.describe("touch", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("parts, bands, ground and the File menu work with taps", async ({ page }) => {
+    await page.goto("./");
+    await page.getByRole("button", { name: "Blank slate" }).tap();
+    await pane(page, "Parts").tap();
+    await page.locator(".palette").getByRole("button", { name: "Mast" }).tap();
+    await expect(pane(page, "Blocks")).toHaveAttribute("aria-pressed", "true");
+    await pane(page, "Settings").tap();
+    await expect(page.locator(".inspector .name")).toBeVisible();
+    await page.getByRole("button", { name: "Bands", exact: true }).tap();
+    await page.locator("#band-list").getByText("40 m", { exact: true }).tap();
+    await page.locator(".title").tap();
+    await page.getByRole("button", { name: /Ground:/ }).tap();
+    await expect(page.locator("#ground-list")).toBeInViewport();
+    await page.locator(".title").tap();
+    await page.getByRole("menuitem", { name: "File", exact: true }).tap();
+    await expect(page.getByRole("menu").getByText("Save", { exact: true })).toBeInViewport();
+    await fits(page);
+  });
+});

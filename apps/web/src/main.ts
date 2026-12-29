@@ -2,6 +2,7 @@ import { isUnsaved, openProject, useApp } from "../../desktop/src/renderer/store
 import { BrowserFiles, download, type Pickers } from "./files.ts";
 import { Preferences } from "./settings.ts";
 import { LocalFiles } from "./storage.ts";
+import "./web.css";
 
 const scope = "antenna-builder:" + new URL(".", location.href).pathname;
 const prefs = new Preferences(scope);

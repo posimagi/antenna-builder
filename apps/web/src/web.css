@@ -1,0 +1,108 @@
+/* Use the whole tab. On smaller screens the workspace buttons switch the central pane. */
+html body .app[data-layout] { height:100dvh }
+.app[data-layout] .drop { max-height:calc(100dvh - 54px); overflow:auto }
+.app[data-layout] .list { max-width:calc(100vw - 16px); position-try-fallbacks:flip-inline }
+@supports not (top:anchor(bottom)) {
+  .app[data-layout] .list { position:fixed; inset:0; margin:auto }
+}
+.app[data-layout] header .bands { max-height:84px; overflow:auto }
+.app[data-layout] .band { flex:none }
+.app[data-layout] .local-file { overflow-wrap:anywhere }
+.app[data-layout] dialog { max-height:90dvh; overflow:auto }
+.app[data-layout] .sheet { overflow-wrap:anywhere }
+.app[data-layout] :is(.legal, .deck) pre { white-space:pre-wrap }
+.app[data-layout] .legal { max-height:60dvh }
+.app[data-layout] .keys { width:100% }
+
+/* Keep the panes from running off the edge after resizing a customized window. */
+@media (min-width:1000px) {
+  .app[data-layout=wide] { --middle:320px; --below:180px }
+}
+body .app[data-pane][data-layout] {
+  grid-template-columns:clamp(270px,34%,315px) minmax(0,1fr);
+  grid-template-rows:auto auto minmax(290px,1fr) auto;
+  grid-template-areas:"head head" "left nav" "left work" "left checks";
+}
+.app[data-pane][data-layout] .left { grid-template-rows:minmax(120px,1fr) minmax(160px,1fr) }
+.app[data-pane][data-layout] > :is(.blocks,.view,.results) { grid-area:work; height:auto }
+.app[data-pane]:not([data-pane=blocks]) > .blocks,
+.app[data-pane]:not([data-pane=view]) > .view,
+.app[data-pane]:not([data-pane=results]) > .results { display:none }
+.app[data-pane] .checks { max-height:clamp(52px,12dvh,130px) }
+.app[data-pane] .check { overflow-wrap:anywhere }
+.app[data-pane] .new { overflow:auto }
+.app[data-pane] .choices { min-height:115px; flex-grow:1 }
+.app[data-pane] .part { padding:6px; font-size:13px; touch-action:pan-y }
+.app[data-pane] .groups { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.app[data-pane] .top-row { grid-template-columns:1fr 1fr }
+.app[data-pane] .pick-bands label, .app[data-pane] .pick-design label { padding-block:7px }
+.app[data-pane] .drop button { padding-block:8px }
+.app[data-pane] .results { overflow-y:auto }
+.app[data-pane] .results .body { min-height:140px }
+.app[data-pane] .polars { max-width:820px; margin:0 auto }
+.pane-nav { grid-area:nav; display:flex; padding:3px; background:var(--panel); border:1px solid var(--line); border-radius:9px }
+.app .pane-nav button { flex:1 0 auto; border:0; font-weight:600; padding:6px 3px; font-size:13px }
+body .app[data-layout=phone][data-pane] {
+  grid-template-columns:minmax(0,1fr);
+  grid-template-areas:"head" "nav" "work" "checks";
+  gap:5px; padding:0 6px max(6px,env(safe-area-inset-bottom));
+}
+.app[data-layout=phone] header { margin:0 -6px; padding:5px 9px; gap:5px }
+.app[data-layout=phone] header .row { gap:5px 8px }
+.app[data-layout=phone] header .title { flex:1 1 150px; min-width:100px; max-width:270px; font-size:16px }
+.app[data-layout=phone] header .grow { display:none }
+.app[data-layout=phone] .left { display:flex; grid-area:work; flex-direction:column; min-width:0 }
+.app[data-layout=phone] .left section { flex:1 }
+.app[data-layout=phone]:not([data-pane=parts]) .palette,
+.app[data-layout=phone]:not([data-pane=inspector]) .inspector,
+.app[data-layout=phone]:not([data-pane=parts],[data-pane=inspector]) .left { display:none }
+.app[data-layout=phone] .new { gap:8px; padding:6px 10px 10px }
+.app[data-layout=phone] .new .pick-bands label { padding-inline:3px; white-space:nowrap }
+.app[data-layout=phone] .fields { --value:min(54%,210px) }
+.app[data-layout=phone] .tabs button { font-size:13px; padding-inline:2px }
+.app[data-layout=phone] .inspector input, .app[data-layout=phone] .inspector select { font-size:16px }
+.app[data-layout=phone] .zoom button { min-width:30px; min-height:30px }
+.app[data-layout=phone] .menubar { position:relative; flex:1 0 250px; max-width:360px }
+.app[data-layout=phone] .entry { position:static; flex:1 }
+.app[data-layout=phone] .top { width:100%; padding:5px 4px }
+.app[data-layout=phone] .drop { width:100%; max-width:calc(100vw - 8px); min-width:0 }
+.app[data-layout=phone] .drop kbd { margin-left:8px }
+.app[data-layout=phone] .list { position:fixed; inset:0; margin:auto; max-height:76dvh }
+.app[data-layout=phone] .list label { padding-block:8px }
+.app[data-layout=phone] .sheet { padding:12px 14px }
+@media (max-width:530px) {
+  .app[data-layout=phone] .menubar { flex-basis:100%; max-width:none }
+  .app[data-layout=phone] header .row + .row { display:grid; grid-template-columns:auto minmax(0,1fr) auto }
+  .app[data-layout=phone] header .bands { flex-wrap:nowrap; overflow-x:auto }
+  .app[data-layout=phone] .band small, .app[data-layout=phone] .opens small { display:none }
+  .app[data-layout=phone] header label:has(.soil) { grid-column:1/-1; justify-content:space-between }
+  .app[data-layout=phone] .opens { padding-inline:6px }
+  .app[data-layout=phone] .fields .quick button { padding-inline:2px }
+  .app[data-layout=phone] .check { padding:3px; gap:5px }
+  .app[data-layout=phone] .chart figcaption { flex-wrap:wrap }
+}
+@media (max-width:360px) {
+  .app .pane-nav button { font-size:12px }
+  .app[data-pane] h2 { gap:4px }
+  .app[data-pane] .tiles { padding-inline:6px; gap:4px }
+  .app[data-pane] .tile span { font-size:11.5px }
+  .app[data-pane] .keys kbd { font-size:11px; white-space:normal; overflow-wrap:anywhere }
+}
+@media (max-height:480px) {
+  body .app[data-pane][data-layout] { grid-template-rows:auto auto minmax(220px,1fr) auto }
+  .app[data-pane] .new .top-row button, .app[data-pane] .go { padding-block:4px }
+  .app[data-pane] .new { gap:4px; padding:4px 8px }
+  .app[data-pane] .choices { min-height:86px }
+  .app[data-pane] .check { padding:0 4px }
+  .app[data-pane] .checks { padding:4px }
+}
+@media (max-height:480px) and (min-width:600px) {
+  .app[data-layout=phone] .new {
+    width:min(780px,100%); display:grid; grid-template-columns:174px minmax(0,1fr);
+    grid-template-rows:auto auto minmax(42px,1fr) auto; gap:4px 14px;
+  }
+  .app[data-layout=phone] .new .choices { grid-column:2; grid-row:1/-1 }
+  .app[data-layout=phone] .new .top-row { grid-template-columns:1fr; gap:4px }
+  .app[data-layout=phone] .new .units { flex-direction:column; gap:0; font-size:13px }
+  .app[data-layout=phone] .new .units legend { position:absolute; width:1px; height:1px; overflow:hidden }
+}
