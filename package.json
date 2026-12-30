@@ -18,7 +18,7 @@
     "build:web": "node apps/web/build.mjs",
     "test": "vitest run",
     "test:app": "npm --workspace @app/desktop run test:app",
-    "test:web": "npm run build:web && playwright test -c apps/web/playwright.config.ts --project=chromium",
+    "test:web": "npm run build:web && playwright test -c apps/web/playwright.config.ts --project=firefox",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "oxlint packages apps",
     "check": "npm run typecheck && npm run lint && npm run test",

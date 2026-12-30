@@ -7,7 +7,8 @@ export default defineConfig({
   webServer: { command: "vite preview --base /preview/ --port 4175 --strictPort --host 127.0.0.1", url: baseURL },
   use: { baseURL, viewport: { width: 1400, height: 920 }, actionTimeout: 8_000, screenshot: "only-on-failure" },
   projects: [
-    { name: "chromium", use: { browserName: "chromium", channel: process.env.CI ? undefined : process.env.WEB_CHANNEL || "chrome" } },
+    // Only start an installed Chromium channel when explicitly requested.
+    ...(process.env.WEB_CHANNEL ? [{ name: "chromium", use: { browserName: "chromium" as const, channel: process.env.WEB_CHANNEL } }] : []),
     { name: "firefox", use: { browserName: "firefox" } },
     { name: "webkit", use: { browserName: "webkit" } },
   ],

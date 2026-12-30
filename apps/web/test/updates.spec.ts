@@ -51,7 +51,7 @@ test("automatic checks can be turned off and a failed manual check leaves the pr
   await dipole(page);
   expect(checks).toBe(0);
   await menu(page, "Help", "Check for updates");
-  await expect(page.getByRole("status")).toContainText("couldn't be checked");
+  await expect(page.getByRole("dialog").getByRole("status")).toContainText("couldn't be checked");
   expect(checks).toBe(1);
   await page.keyboard.press("Escape");
   await expect(page.getByLabel("Project name")).toHaveValue(/dipole/);

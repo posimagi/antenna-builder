@@ -48,8 +48,7 @@ test("drafts are opt-in, independent in two tabs, and can be recovered and clear
   await expect(other.locator(".unsaved")).toBeVisible();
 });
 
-test("recent handles persist across reloads and saved projects lose their draft", async ({ page, browserName }) => {
-  test.skip(browserName !== "chromium", "Direct pickers require Chromium.");
+test("recent handles persist across reloads and saved projects lose their draft", async ({ page }) => {
   await direct(page);
   await page.goto("./");
   await recent(page).click();

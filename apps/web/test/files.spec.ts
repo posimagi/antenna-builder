@@ -39,8 +39,7 @@ test("a local calculation survives a round trip through the browser's downloads"
   expect(errors).toEqual([]);
 });
 
-test("direct saves prompt before replacing external edits and keep changes on cancel", async ({ page, browserName }) => {
-  test.skip(browserName !== "chromium", "Direct pickers require Chromium.");
+test("direct saves prompt before replacing external edits and keep changes on cancel", async ({ page }) => {
   await direct(page);
   await page.goto("./");
   await dipole(page);

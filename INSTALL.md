@@ -1,6 +1,6 @@
 # Installing Antenna Builder
 
-[Download](#download) a finished version, or [build it from source](#build-from-source).
+[Download](#download) the desktop app or [build it from source](#build-from-source).
 
 | System | State |
 |---|---|
@@ -58,7 +58,7 @@ npm install
 npm start
 ```
 
-## Engines
+## Desktop engines
 
 - **NEC-2** comes with the app, so there is nothing to do.
 - **NEC-5** has to be bought from Lawrence Livermore National Laboratory. Open the engine selector at the top right, choose "click here to connect it", and then the

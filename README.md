@@ -1,6 +1,6 @@
 # Antenna Builder
 
-A desktop app for modeling amateur radio antennas. Construct an antenna from parts including elements, masts, booms, radials, dishes, baluns, and coax. The app utilizes the NEC backend of your choice to compute its SWR, radiation pattern, and losses.
+Model amateur radio antennas on your desktop or in a browser. Put together elements, masts, booms, radials, dishes, baluns, and coax. See how a change affects SWR, radiation pattern, and losses.
 
 ## Getting started
 
@@ -9,13 +9,15 @@ A desktop app for modeling amateur radio antennas. Construct an antenna from par
 [INSTALL.md](INSTALL.md) says which file to take, how to open it the first time, and how to build the app from source.
 
 NEC-2 is included with the app. It is free software and suits most antennas above the ground. NEC-4.2 and NEC-5 are more advanced and can calculate buried radials. They are
-licensed separately by Lawrence Livermore National Laboratory and not included. If you have them, you can connect them using the engine selector in the app.
+licensed separately by Lawrence Livermore National Laboratory and not included. If you have them, connect them using the engine selector in the desktop app.
+
+The web app runs NEC-2 locally in the browser. Your antennas and calculation results stay on your device.
 
 Dishes and feedhorns are computed by the app itself, not by NEC.
 
 ## Files
 
-Antennas are saved as readable YAML files, described in [docs/FILE-FORMAT.md](docs/FILE-FORMAT.md). They can also be calculated without the app:
+Both versions open and save the same [YAML files](docs/FILE-FORMAT.md). Use **File → Save** or press Ctrl+S (⌘S on a Mac). Depending on browser support, Save writes to your chosen file or downloads a copy. To calculate a file from the command line, run
 
 ```
 npm run cli -- my-antenna.yaml
