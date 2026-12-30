@@ -40,6 +40,7 @@ const signed = (n: number) => n.toFixed(1).replace(/^-(?!0\.0$)/, "−").replace
 
 function SwrChart({ answer, pinned, word, focus, onFocus }: Shown) {
   const svg = useRef<SVGSVGElement>(null), room = useRef<HTMLDivElement>(null), [hover, setHover] = useState<number | null>(null), [H, setH] = useState(TALL);
+  const [touched, setTouched] = useState(false);
   // As tall as there is room for, up to its usual shape, so that nobody has to scroll to see the frequencies.
   useEffect(() => {
     const o = new ResizeObserver(([e]) => { const { width, height } = e.contentRect; if (width > 50) setH(Math.round(Math.max(110, Math.min(TALL, (W * height) / width)))); });
@@ -63,8 +64,16 @@ function SwrChart({ answer, pinned, word, focus, onFocus }: Shown) {
   const limit = [-5, 14].flatMap((dy) => [W - R, L + 26, (W + L) / 2 + 60, (W + L) / 2 - 40].map((right) => ({ right, base: y(2) + dy }))).find((t) => !curves.some(([a, b]) => a > t.right - 26 && a < t.right + 5 && b > t.base - 13 && b < t.base + 4)) ?? { right: W - R, base: y(2) - 5 };
   return (
     <div className="room" ref={room}><svg ref={svg} viewBox={`0 0 ${W} ${H}`} role="slider" tabIndex={0} aria-label="SWR across the band. Arrow keys move the frequency." aria-valuemin={band.from} aria-valuemax={band.to} aria-valuenow={shown.f} aria-valuetext={`SWR ${swrText(shown.swr)} at ${mhz(shown.f)} MHz`}
-      onPointerMove={(e) => setHover(at(e))} onPointerLeave={() => setHover(null)} onPointerDown={(e) => onFocus(at(e))}
-      onKeyDown={(e) => { if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); } if (e.key === "ArrowRight") { step(1); e.preventDefault(); } }}>
+      onPointerMove={e => { if (e.pointerType === "mouse") { setTouched(false); setHover(at(e)); } }}
+      onPointerLeave={() => setHover(null)}
+      onPointerDown={e => {
+        const touch = e.pointerType !== "mouse";
+        const f = at(e);
+        setTouched(touch);
+        setHover(touch ? null : f);
+        onFocus(f);
+      }}
+      onKeyDown={(e) => { setTouched(false); if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); } if (e.key === "ArrowRight") { step(1); e.preventDefault(); } }}>
       {swrTicks(top).map((t) => <g key={t}><line className="grid" x1={L} x2={W - R} y1={y(t)} y2={y(t)} /><text className="tick" x={L - 7} y={y(t) + 4} textAnchor="end">{t}{over && t === top ? "+" : ""}</text></g>)}
       {bandTicks(band.from, band.to).map(({ f, text }) => <g key={text}><line className="grid" x1={x(f)} x2={x(f)} y1={H - B} y2={H - B + 5} /><text className="tick" x={Math.min(x(f), W - 3.2 * text.length)} y={H - 11} textAnchor="middle">{text}</text></g>)}
       <line className="limit" x1={L} x2={W - R} y1={y(2)} y2={y(2)} /><text className="tick" x={limit.right} y={limit.base} textAnchor="end">2:1</text>
@@ -74,7 +83,7 @@ function SwrChart({ answer, pinned, word, focus, onFocus }: Shown) {
       <line className="cross" x1={x(focus)} x2={x(focus)} y1={T} y2={H - B} />
       {hover !== null && <line className="cross faint" x1={x(shown.f)} x2={x(shown.f)} y1={T} y2={H - B} />}
       <circle className="dot now" cx={x(shown.f)} cy={y(shown.swr)} r={5} />
-      {hover !== null && (
+      {(hover !== null || touched) && (
         <g className="tip" transform={`translate(${tipLeft ? x(shown.f) - 146 : x(shown.f) + 10} ${T + 2})`}>
           <rect width={136} height={other ? 66 : 50} rx={5} />
           <text x={9} y={17}><tspan className="strong">{swrText(shown.swr)}</tspan><tspan className="small"> SWR at {mhz(shown.f)}</tspan></text>

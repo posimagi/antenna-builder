@@ -38,7 +38,7 @@ test("desktop files, gain, radiated power and SWR across the band agree with the
 
 test("buried radials have a warning, and lifting them lets NEC-2 solve the model", async ({ page }) => {
   await page.goto("./");
-  await page.locator(".new").getByRole("checkbox", { name: "40 m", exact: true }).check();
+  await page.locator(".new").getByRole("checkbox", { name: "40 m · 7 MHz", exact: true }).check();
   await page.locator(".new").getByText("Vertical with radials", { exact: true }).click();
   await page.getByText("From design", { exact: true }).click();
   await expect(page.locator(".results")).toContainText("can't handle wires in the soil");

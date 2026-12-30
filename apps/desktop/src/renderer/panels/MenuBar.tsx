@@ -70,7 +70,7 @@ export function MenuBar() {
   return (
     <div className={`menubar ${letters ? "letters" : ""}`} role="menubar" aria-label="Menus" ref={bar} onKeyDown={keys}>
       {MENUS.map((m, i) => (
-        <div key={m.label} className="entry" onPointerEnter={() => { if (open !== null && open !== i) { setOpen(i); tops()[i].focus(); } }}>
+        <div key={m.label} className="entry" onPointerEnter={e => { if (e.pointerType === "mouse" && open !== null && open !== i) { setOpen(i); tops()[i].focus(); } }}>
           <button className="top" role="menuitem" data-label={m.label} aria-haspopup="menu" aria-expanded={open === i} tabIndex={i ? -1 : 0} onPointerDown={remember}
             onClick={(e) => { if (open === i) close(); else if (e.detail === 0) show(i); else setOpen(i); }}><span>{m.label[0]}</span>{m.label.slice(1)}</button>
           {open === i && <Drop menu={m} choose={choose} />}
@@ -89,7 +89,7 @@ function Drop({ menu, choose }: { menu: Menu; choose: (c: Command) => void }) {
           {x.title && <div className="heading" aria-hidden="true">{x.title}</div>}
           {x.items.map((c) => (
             <button key={c.label} data-label={c.label} tabIndex={-1} title={c.hint} role={c.toggle ? "menuitemcheckbox" : c.on ? "menuitemradio" : "menuitem"} {...(c.on ? { "aria-checked": c.on(s) } : {})}
-              aria-disabled={c.off?.(s) ?? false} {...(c.keys ? { "aria-keyshortcuts": c.keys.replace("Ctrl", "Control") } : {})} onPointerMove={(e) => e.currentTarget.focus()} onClick={() => choose(c)}>
+              aria-disabled={c.off?.(s) ?? false} {...(c.keys ? { "aria-keyshortcuts": c.keys.replace("Ctrl", "Control") } : {})} onPointerMove={e => { if (e.pointerType === "mouse") e.currentTarget.focus(); }} onClick={() => choose(c)}>
               <i aria-hidden="true">{c.on?.(s) ? (c.toggle ? "✓" : "●") : ""}</i><span>{c.label}</span>{c.keys && <kbd aria-hidden="true">{shown(c.keys)}</kbd>}
             </button>
           ))}

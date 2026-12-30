@@ -17,7 +17,7 @@ test("the packaged app opens, calculates with NEC-2, and has its licenses", asyn
     const page = await app.firstWindow();
     expect(await app.evaluate(({ app: a }) => a.isPackaged)).toBe(true);
     const start = page.locator(".new"), results = page.locator(".results"), swr = results.locator(".tile", { hasText: "SWR" }).first().locator("b");
-    await start.getByRole("checkbox", { name: "20 m", exact: true }).check(); await start.getByText("Dipole", { exact: true }).click(); await start.getByRole("button", { name: "From design" }).click();
+    await start.getByRole("checkbox", { name: "20 m · 14 MHz", exact: true }).check(); await start.getByText("Dipole", { exact: true }).click(); await start.getByRole("button", { name: "From design" }).click();
     await expect(results.locator(".tiles")).toBeVisible({ timeout: 60_000 }); await expect(results).toHaveAttribute("aria-busy", "false");
     const value = parseFloat(await swr.innerText()); expect(value).toBeGreaterThanOrEqual(1); expect(value).toBeLessThan(3);
     await expect(page.locator("header")).toContainText("NEC-2");

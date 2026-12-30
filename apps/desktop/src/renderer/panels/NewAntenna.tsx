@@ -21,7 +21,7 @@ export function NewAntenna() {
       {first && <fieldset className="units"><legend>Units</legend>{([["metric", "Metric"], ["feet", "Feet and inches"]] as const).map(([k, l]) => <label key={k}><input type="radio" name="units" checked={settings.units === k} onChange={() => void changeSettings({ units: k })} />{l}</label>)}</fieldset>}
       <div className="choices">
         <fieldset title="Made for the lowest band. A fan dipole has one dipole per band."><legend>Bands</legend>
-          <div className="pick-bands">{bandMenu(settings.region, bands).map((b) => <label key={b.id} className={b.popular ? "popular" : undefined}><input type="checkbox" checked={bands.includes(b.id)} onChange={(e) => setBands(e.target.checked ? [...bands, b.id] : bands.filter((x) => x !== b.id))} />{b.label}</label>)}</div></fieldset>
+          <div className="pick-bands">{bandMenu(settings.region, bands).map((b) => <label key={b.id} className={b.popular ? "popular" : undefined}><input type="checkbox" checked={bands.includes(b.id)} onChange={(e) => setBands(e.target.checked ? [...bands, b.id] : bands.filter((x) => x !== b.id))} />{b.display}</label>)}</div></fieldset>
         <fieldset><legend>Designs</legend>
           <div className="pick-design">{DESIGNS.map((d) => <label key={d.id} title={fits(d) ? undefined : "For 70 cm and shorter bands"}><input type="radio" name="design" className="sr" disabled={!fits(d)} checked={chosen?.id === d.id} onChange={() => setPicked(d.id)} />{d.label}</label>)}</div></fieldset>
       </div>

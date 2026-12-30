@@ -3,7 +3,7 @@ import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ElectronApplication, Locator, Page } from "@playwright/test";
 import { findNec5 } from "../../../packages/engines/src/index.ts";
-import { bandOf, BANDS, DESIGNS, PARTS } from "../../../packages/parts/src/index.ts";
+import { bandLabel, bandOf, BANDS, DESIGNS, PARTS } from "../../../packages/parts/src/index.ts";
 import { expect, launch, shot, test } from "./launch.ts";
 
 /** Picks something from the menu bar. */
@@ -14,7 +14,7 @@ const start = (page: Page) => page.getByRole("main", { name: "New antenna" });
 const open = async (page: Page, name: string, bands?: string[]) => {
   if (!(await start(page).isVisible())) await pick(page, "File", "New…");
   const d = DESIGNS.find((x) => x.label.toLowerCase().includes(name.toLowerCase()))!;
-  for (const b of bands ?? d.project.bands) await start(page).getByRole("checkbox", { name: bandOf(b).label, exact: true }).check();
+  for (const b of bands ?? d.project.bands) await start(page).getByRole("checkbox", { name: bandLabel(bandOf(b)), exact: true }).check();
   await start(page).getByText(d.label, { exact: true }).click();
   await start(page).getByRole("button", { name: "From design" }).click();
 };
@@ -59,8 +59,8 @@ test("every starter opens and gives results", async ({ page }) => {
 
 test("a dish shows its beamwidth, fits its feedhorn, and says when it is too small", async ({ page }) => {
   const field = (name: string) => page.getByRole("region", { name: "Selected part" }).getByLabel(name, { exact: true });
-  await page.getByRole("checkbox", { name: "20 m", exact: true }).check(); await expect(page.getByRole("radio", { name: "Dish with feedhorn" })).toBeDisabled(); // not for shortwave
-  await page.getByRole("checkbox", { name: "20 m", exact: true }).uncheck();
+  await page.getByRole("checkbox", { name: "20 m · 14 MHz", exact: true }).check(); await expect(page.getByRole("radio", { name: "Dish with feedhorn" })).toBeDisabled(); // not for shortwave
+  await page.getByRole("checkbox", { name: "20 m · 14 MHz", exact: true }).uncheck();
   await open(page, "Dish with feedhorn", ["3cm"]); await settled(page);
   expect(await number(page, "Gain")).toBeGreaterThan(33); expect(await number(page, "Beamwidth")).toBeCloseTo(3.3, 0); expect(await number(page, "Radiated")).toBeGreaterThan(90);
   await block(page, "horn").first().focus(); await page.keyboard.press("Enter");
@@ -420,7 +420,7 @@ test("a new antenna starts in the drawing's place: a blank slate, a file, or a d
   const make = start(page).getByRole("button", { name: "From design" });
   await expect(page.locator("dialog")).toHaveCount(0);
   await expect(make).toBeDisabled(); await expect(make).toHaveAttribute("title", "Choose a band and a design first");
-  await start(page).getByRole("checkbox", { name: "15 m", exact: true }).check();
+  await start(page).getByRole("checkbox", { name: "15 m · 21 MHz", exact: true }).check();
   await expect(make).toBeDisabled();
   await start(page).getByText("Three-element Yagi", { exact: true }).click();
   await expect(make).toBeEnabled();
@@ -439,7 +439,7 @@ test("a new antenna starts in the drawing's place: a blank slate, a file, or a d
 
   await page.getByRole("button", { name: "Enlarge the results" }).click(); // which hides the drawing
   await pick(page, "File", "New…"); await expect(start(page)).toBeVisible();
-  await start(page).getByRole("checkbox", { name: "40 m", exact: true }).check();
+  await start(page).getByRole("checkbox", { name: "40 m · 7 MHz", exact: true }).check();
   await start(page).getByRole("button", { name: "Blank slate" }).click();
   await expect(page.locator(".hint")).toContainText("Click a part to add it, or drag it here."); await expect(page.locator(".band.on")).toContainText("40 m");
   await pick(page, "File", "New…"); await page.locator(".palette").getByText("Mast").click(); // a part is a start too
@@ -591,7 +591,7 @@ test("everything can be reached and read without a mouse", async ({ app, page })
   await page.keyboard.press("Control+d"); await expect.poll(here).toBe("load2");
   await page.keyboard.press("?"); await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible(); await page.keyboard.press("Escape"); await expect.poll(here).toBe("load2");
   await page.keyboard.press("Control+n");
-  await start(page).getByRole("checkbox", { name: "20 m", exact: true }).focus(); await page.keyboard.press("Space"); await start(page).getByRole("radio", { name: "Dipole", exact: true }).focus(); await page.keyboard.press("Space");
+  await start(page).getByRole("checkbox", { name: "20 m · 14 MHz", exact: true }).focus(); await page.keyboard.press("Space"); await start(page).getByRole("radio", { name: "Dipole", exact: true }).focus(); await page.keyboard.press("Space");
   await start(page).getByRole("button", { name: "From design" }).focus(); await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog").getByRole("button", { name: "Save", exact: true })).toBeFocused(); await page.keyboard.press("Tab"); await page.keyboard.press("Enter"); await expect.poll(here).toBe("MAIN");
   for (let i = 0; i < 6 && ["MAIN", "BUTTON"].includes(await here()); i++) await page.keyboard.press("Tab");
@@ -1324,10 +1324,11 @@ test("an issue is reported in the browser, with what the app knows about itself"
 
 test("bands are ticked in a list, which has those of other countries with the global band plan", async ({ page }) => {
   await open(page, "Dipole");
-  const button = page.getByRole("button", { name: "Bands", exact: true }), list = page.locator("#band-list"), listed = () => list.locator("label").allTextContents(), box = (name: string) => list.getByRole("checkbox", { name, exact: true });
+  const button = page.getByRole("button", { name: "Bands", exact: true }), list = page.locator("#band-list"), listed = async () => (await list.locator("label").allTextContents()).map(s => s.split(" · ")[0]), box = (name: string) => list.getByRole("checkbox", { name: name + " · " });
   await button.click();
+  await expect(list.getByRole("checkbox", { name: "20 m · 14 MHz", exact: true })).toBeChecked();
   expect(await listed()).toEqual(expect.arrayContaining(["2200 m", "20 m", "1.25 m", "1 mm"])); expect(await listed()).not.toContain("4 m");
-  expect(await list.locator("label").evaluateAll((all) => all.filter((o) => +getComputedStyle(o).fontWeight >= 600).map((o) => o.textContent))).toEqual(["160 m", "80 m", "40 m", "20 m", "15 m", "10 m", "2 m", "70 cm"]);
+  expect(await list.locator("label").evaluateAll((all) => all.filter((o) => +getComputedStyle(o).fontWeight >= 600).map((o) => o.textContent?.split(" · ")[0]))).toEqual(["160 m", "80 m", "40 m", "20 m", "15 m", "10 m", "2 m", "70 cm"]);
   await expect(box("20 m")).toBeChecked(); await expect(box("40 m")).not.toBeChecked();
   const under = await middle(button), shown = (await list.boundingBox())!;
   expect(shown.y).toBeGreaterThan(under.y); expect(shown.y).toBeLessThan(under.y + 40); expect(shown.x).toBeLessThan(under.x); expect(shown.x + shown.width).toBeGreaterThan(under.x);

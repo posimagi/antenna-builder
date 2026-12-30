@@ -6,7 +6,7 @@ export async function menu(page: Page, top: string, item: string) {
 }
 
 export async function dipole(page: Page) {
-  await page.locator(".new").getByRole("checkbox", { name: "20 m", exact: true }).check();
+  await page.locator(".new").getByRole("checkbox", { name: "20 m · 14 MHz", exact: true }).check();
   await page.locator(".new").getByText("Dipole", { exact: true }).click();
   await page.getByText("From design", { exact: true }).click();
 }

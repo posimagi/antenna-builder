@@ -114,8 +114,13 @@ export const bandsFor = (region: Region, used: readonly string[] = []) => BANDS.
 
 /** Bands that most people look for: those of the big contests on shortwave, 2 m, and 70 cm. */
 const POPULAR = ["160m", "80m", "40m", "20m", "15m", "10m", "2m", "70cm"];
-/** The same bands for a menu, by name only. Whether a band may be used somewhere is up to the user. */
-export const bandMenu = (region: Region, used: readonly string[] = []) => bandsFor(region, used).map((b) => ({ id: b.id, label: b.label, popular: POPULAR.includes(b.id) }));
+/** Use the lower edge of the band for the frequency in the two lists. */
+export function bandLabel(b: Band) {
+  const frequency = b.from < 1 ? `${+(b.from * 1000).toFixed(3)} kHz` : b.from >= 1000 ? `${b.from / 1000} GHz` : `${b.from} MHz`;
+  return `${b.label} · ${frequency}`;
+}
+
+export const bandMenu = (region: Region, used: readonly string[] = []) => bandsFor(region, used).map((b) => ({ id: b.id, label: b.label, display: bandLabel(b), popular: POPULAR.includes(b.id) }));
 
 export const bandOf = (id: string) => BANDS.find((b) => b.id === id) ?? BANDS.find((b) => b.id === "20m")!;
 export const middleOf = (b: { from: number; to: number }) => (b.from + b.to) / 2;

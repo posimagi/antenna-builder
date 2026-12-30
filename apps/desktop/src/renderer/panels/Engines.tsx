@@ -110,7 +110,10 @@ export function Engines() {
                 onPointerLeave={event => { if (event.pointerType === "mouse" && !event.currentTarget.matches(":focus-visible")) setTip(null); }}
                 onFocus={event => { if (event.currentTarget.matches(":focus-visible")) setTip(e.name); }}
                 onBlur={() => setTip(null)}
-                onClick={() => setTip(e.name)}
+                onClick={event => {
+                  const touch = event.nativeEvent instanceof PointerEvent && event.nativeEvent.pointerType === "touch";
+                  setTip(touch && tip === e.name ? null : e.name);
+                }}
                 onKeyDown={event => { if (event.key === "Escape" && tip) { event.preventDefault(); event.stopPropagation(); setTip(null); } }}>
                 <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
                   <circle cx="10" cy="10" r="8" /><path d="M10 9v5" /><circle cx="10" cy="6" r="1" fill="currentColor" stroke="none" />

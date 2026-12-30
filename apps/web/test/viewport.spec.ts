@@ -15,6 +15,10 @@ test("a phone can edit, see results and switch views without losing the project"
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("./");
   await expect(pane(page, "New")).toBeVisible();
+  const bands = page.locator(".pick-bands");
+  await expect(bands.locator("label").first()).toHaveText("2200 m · 135.7 kHz");
+  await expect(bands.locator("label").last()).toHaveText("1 mm · 241 GHz");
+  await expect(bands.locator("label").filter({ hasNotText: " · " })).toHaveCount(0);
   await fits(page);
   await dipole(page);
   await expect(pane(page, "Blocks")).toHaveAttribute("aria-pressed", "true");
@@ -53,6 +57,30 @@ test("a phone can edit, see results and switch views without losing the project"
 
 test.describe("touch", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("tap for engine guidance, result explanations, and chart readings", async ({ page }) => {
+    await page.goto("./");
+    await page.locator("header .engine").tap();
+    await page.getByRole("button", { name: "About Galerkin" }).tap();
+    await expect(page.getByRole("tooltip")).toContainText("below ground");
+    await expect(page.locator("header .engine")).toContainText("NEC-2");
+    await page.locator(".title").tap();
+    await page.locator(".new").getByText("20 m · 14 MHz", { exact: true }).tap();
+    await page.locator(".new").getByText("Dipole", { exact: true }).tap();
+    await page.getByText("From design", { exact: true }).tap();
+    await pane(page, "Results").tap();
+    await swr(page);
+    await page.locator(".tile").first().tap();
+    await expect(page.locator(".tip-box")).toContainText("At the radio");
+    await expect(page.locator(".tip-box")).toBeInViewport();
+    await page.locator(".chart svg").tap({ position: { x: 90, y: 75 } });
+    await expect(page.locator(".tip-box")).toBeHidden();
+    await expect(page.locator(".chart .tip")).toContainText("Ω");
+    await page.getByRole("tab", { name: "Pattern" }).tap();
+    await page.locator(".polar svg").first().tap({ position: { x: 75, y: 45 } });
+    await expect(page.locator(".polar .readout").first()).toContainText("°");
+    await fits(page);
+  });
+
   test("parts, bands, ground and the File menu work with taps", async ({ page }) => {
     await page.goto("./");
     await page.getByRole("button", { name: "Blank slate" }).tap();
@@ -62,13 +90,16 @@ test.describe("touch", () => {
     await pane(page, "Settings").tap();
     await expect(page.locator(".inspector .name")).toBeVisible();
     await page.getByRole("button", { name: "Bands", exact: true }).tap();
-    await page.locator("#band-list").getByText("40 m", { exact: true }).tap();
+    await page.locator("#band-list").getByText("40 m · 7 MHz", { exact: true }).tap();
+    await expect(page.locator(".band.on button").first()).toHaveText("40 m");
     await page.locator(".title").tap();
     await page.getByRole("button", { name: /Ground:/ }).tap();
     await expect(page.locator("#ground-list")).toBeInViewport();
     await page.locator(".title").tap();
     await page.getByRole("menuitem", { name: "File", exact: true }).tap();
     await expect(page.getByRole("menu").getByText("Save", { exact: true })).toBeInViewport();
+    await page.getByRole("menuitem", { name: "Help", exact: true }).tap();
+    await expect(page.getByRole("menu").getByText("Keyboard shortcuts")).toBeInViewport();
     await fits(page);
   });
 });

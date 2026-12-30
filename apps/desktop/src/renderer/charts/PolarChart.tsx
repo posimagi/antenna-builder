@@ -32,7 +32,7 @@ export function PolarChart({ title, rays, pinned, outer, up, word }: { title: st
   return (
     <figure className={`polar ${Math.abs(rays[1].angle - rays[0].angle) < 1 ? "fine" : ""}`}>
       <figcaption>{title}</figcaption>
-      <svg ref={svg} viewBox={`0 0 ${S} ${height}`} role="img" aria-label={title} onPointerMove={move} onPointerLeave={() => setHover(null)}>
+      <svg ref={svg} viewBox={`0 0 ${S} ${height}`} role="img" aria-label={title} onPointerDown={move} onPointerMove={move} onPointerLeave={e => { if (e.pointerType === "mouse") setHover(null); }}>
         {RINGS.map((d) => { const k = R0 * logRadius(outer + d, outer); return up && !full ? <path key={d} className="grid" d={`M${C - k} ${cy}A${k} ${k} 0 0 1 ${C + k} ${cy}`} /> : <circle key={d} className="grid" cx={C} cy={cy} r={k} />; })}
         {(up ? [30, 60, 90, 120, 150, 180] : [45, 90, 135, 180]).map((a) => { const t = (a * Math.PI) / 180; return <line key={a} className="grid" x1={C + R0 * Math.cos(t)} y1={cy - R0 * Math.sin(t)} x2={up && !full && a !== 180 ? C : C - R0 * Math.cos(t)} y2={up && !full && a !== 180 ? cy : cy + R0 * Math.sin(t)} />; })}
         {marks.map(([a, l]) => { const t = ((up ? a : 90 - a) * Math.PI) / 180; return <text key={a} className="tick" x={C + (R0 + 13) * Math.cos(t)} y={cy - (R0 + 12) * Math.sin(t) + 4} textAnchor="middle">{l}</text>; })}

@@ -100,6 +100,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
         {!s.compiled.aperture && <button className="link" title="How finely conductors are divided for the calculation" onClick={() => openDialog("detail")}>{s.project.detail ? "Calculation detail (changed)" : "Calculation detail"}</button>}
       </div>
       <p className="sr" role="status">{s.fresh && !s.busy ? `Results at ${mhz(focus.f)} megahertz: SWR ${swrText(focus.swr)}, gain ${db(f.gain, " dBi")}.` : ""}</p>
+      {web && <small className="touch-hint">Tap a value for details, or a chart for a reading.</small>}
       <div className="tiles">
         <Tile label="SWR" value={focus.swr < 100 ? swrText(focus.swr) : ">100"} good={+focus.swr.toFixed(2) < GOOD.swr} about={`At the radio, for ${format(answer.z0, "resistance")}.`} note={pin ? `${word} ${swrText(swrAt(pin.points, focus.f))}` : undefined} />
         <Tile label="Gain" value={db(f.gain, " dBi")} note={old ? `${word} ${db(old.figures.gain)}` : undefined} about={ABOUT.gain} />

@@ -51,7 +51,7 @@ function Bands() {
   return <>
     <ListButton id="band-list" about="Choose bands" choose="Choose bands" list={bandMenu(region, bands).map((b) => {
       const on = bands.includes(b.id), last = on && bands.length === 1;
-      return <label key={b.id} className={b.popular ? "popular" : undefined} title={last ? "There has to be at least one band" : undefined}><input type="checkbox" checked={on} aria-disabled={last} onChange={() => { if (!last) (on ? drop : add)(b.id); }} />{b.label}</label>;
+      return <label key={b.id} className={b.popular ? "popular" : undefined} title={last ? "There has to be at least one band" : undefined}><input type="checkbox" checked={on} aria-disabled={last} onChange={() => { if (!last) (on ? drop : add)(b.id); }} />{b.display}</label>;
     })}>Bands</ListButton>
     <div className="bands" role="group" aria-label="Bands">
       {bands.map((id) => {
