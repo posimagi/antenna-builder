@@ -6,6 +6,7 @@ import {
 } from "@app/core";
 import { bandFor, bandOf, CABLES, cableOf, choose, designMHz, freeEnd, frequencyIn, groundOf, hornIssues, mhz, middleOf, sectionsOf } from "@app/parts";
 import { shown } from "../commands.ts";
+import { web } from "../platform.ts";
 import { deleteSelection, duplicateSelection, niceStep, swrText } from "../diagram/Diagram.tsx";
 import { match, trim } from "../solver.ts";
 import { beginGesture, edit, endGesture, setBand, setFocus, units, useApp } from "../store.ts";
@@ -299,7 +300,8 @@ interface Found { changes: { block: string; props: Record<string, string> }[]; s
 /** A button that looks for better values, and says what it changed. */
 function Finder({ b, word, button, already, find }: { b: Block; word: string; button: (f: string) => string; already: string; find: () => Promise<Found | null> }) {
   const [state, setState] = useState<string | null>(null), [bad, setBad] = useState(false), project = useApp((s) => s.project);
-  const missing = useApp((s) => (!s.engine?.ok ? "This needs an engine. Choose one at the top of the window." : !s.compiled.ok ? "First fix the problems below the block diagram." : null));
+  const unavailable = web ? "Calculations aren't running." : "This needs an engine. Choose one at the top of the window.";
+  const missing = useApp((s) => (!s.engine?.ok ? unavailable : !s.compiled.ok ? "First fix the problems below the block diagram." : null));
   const target = useTarget(b), f = target.f;
   const about = useRef<{ project: Project; f: number } | null>(null); // the message holds for this version of the project, at this frequency
   useEffect(() => { if (about.current?.project !== project || about.current.f !== f) setState((t) => (t === "Working…" ? t : null)); }, [project, f]);

@@ -117,6 +117,7 @@ const opening = (fx: number, fy: number) => new THREE.Vector3(0.34 * fx + 0.82 *
 function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] }: { center: Vec3; radius: number; subject: Vec3; small: number; outline: Vec3[]; opened: number; front: [number, number] }) {
   const { camera: view, gl, invalidate } = useThree(), eye = view as THREE.PerspectiveCamera, controls = useRef<OrbitControls | null>(null), fitted = useRef(0), last = useRef(-1), aimed = useRef(new THREE.Vector3()), [again, setAgain] = useState(0);
   const about = useRef(subject), aspect = useRef(0);
+  const lastFit = useRef<{ target: THREE.Vector3; position: THREE.Vector3 } | null>(null);
   const { width, height } = useThree(s => s.size);
   about.current = subject;
   useEffect(() => {
@@ -154,8 +155,11 @@ function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] 
     const c = controls.current;
     if (!c || width < 1 || height < 1) return;
     c.minDistance = small;
-    // A phone rotating or a pane changing shape can cut off the antenna. Keep small edits steady.
-    if (last.current === opened && fitted.current && Math.abs(width / height / aspect.current - 1) < 0.15 && radius / fitted.current < 1.15 && radius / fitted.current > 0.6 && aimed.current.distanceTo(new THREE.Vector3(...center)) < radius * 0.3) return;
+    // Fit a rotating phone or resized pane until the user moves the camera.
+    const previous = lastFit.current;
+    const moved = previous && (!previous.target.equals(c.target) || !previous.position.equals(eye.position));
+    const resize = !moved && Math.abs(width / height / aspect.current - 1) >= 0.15;
+    if (last.current === opened && fitted.current && !resize && radius / fitted.current < 1.15 && radius / fitted.current > 0.6 && aimed.current.distanceTo(new THREE.Vector3(...center)) < radius * 0.3) return;
     aspect.current = width / height;
     const from = last.current === opened && fitted.current ? eye.position.clone().sub(c.target).normalize() : opening(fx, fy);
     fitted.current = radius; last.current = opened; aimed.current.set(...center);
@@ -166,6 +170,7 @@ function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] 
     eye.near = radius / 200; eye.far = radius * 60;
     eye.updateProjectionMatrix();
     c.update();
+    lastFit.current = { target: c.target.clone(), position: eye.position.clone() };
     invalidate();
   }, [eye, gl, radius, small, outline, opened, center, fx, fy, invalidate, again, width, height]);
   return null;

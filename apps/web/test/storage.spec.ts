@@ -48,6 +48,52 @@ test("drafts are opt-in, independent in two tabs, and can be recovered and clear
   await expect(other.locator(".unsaved")).toBeVisible();
 });
 
+test("turning storage off removes this tab's draft without erasing other recovery copies", async ({ page, context }) => {
+  await page.goto("./");
+  await recent(page).click();
+  await keep(page).check();
+  await page.getByText("Done", { exact: true }).click();
+  const previous = await context.newPage();
+  await previous.goto("./");
+  await dipole(previous);
+  await name(previous).fill("Closed tab");
+  await expect.poll(() => draftNames(page)).toEqual(["Closed tab"]);
+  await previous.close();
+  await dipole(page);
+  await name(page).fill("Current tab");
+  await expect.poll(() => draftNames(page)).toEqual(["Closed tab", "Current tab"]);
+  await menu(page, "File", "Recent files and drafts…");
+  await keep(page).uncheck();
+  await expect.poll(() => draftNames(page)).toEqual(["Closed tab"]);
+  await page.getByText("Done", { exact: true }).click();
+  await expect(name(page)).toHaveValue("Current tab");
+  await expect(page.locator(".unsaved")).toBeVisible();
+});
+
+test("storage recovers after a failed open and after the database is deleted", async ({ page }) => {
+  await page.goto("./");
+  await page.evaluate(() => {
+    const original = indexedDB.open;
+    indexedDB.open = () => {
+      indexedDB.open = original;
+      throw new DOMException("Temporarily blocked", "SecurityError");
+    };
+  });
+  await recent(page).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.getByText("Done", { exact: true }).click();
+  await recent(page).click();
+  await expect(keep(page)).toBeEnabled();
+  await page.getByText("Done", { exact: true }).click();
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase("antenna-builder:" + new URL(".", location.href).pathname);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  }));
+  await recent(page).click();
+  await expect(keep(page)).toBeEnabled();
+});
+
 test("recent handles persist across reloads and saved projects lose their draft", async ({ page }) => {
   await direct(page);
   await recent(page).click();

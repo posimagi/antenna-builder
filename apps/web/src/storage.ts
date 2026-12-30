@@ -12,12 +12,12 @@ function openDatabase(scope: string) {
     const request = indexedDB.open(scope, 1);
     request.onupgradeneeded = () => request.result.createObjectStore("entries", { keyPath: "id" });
     request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error("Close other tabs and try again."));
-    request.onsuccess = () => {
-      const db = request.result;
-      db.onversionchange = () => db.close();
-      resolve(db);
+    request.onblocked = () => {
+      // A blocked request can still succeed after its caller has given up.
+      request.onsuccess = () => request.result.close();
+      reject(new Error("Close other tabs and try again."));
     };
+    request.onsuccess = () => resolve(request.result);
   });
 }
 
@@ -41,8 +41,19 @@ export class LocalFiles {
     this.files = files;
   }
 
+  private database() {
+    if (this.db) return this.db;
+    const pending = this.db = openDatabase(this.scope);
+    const forget = () => { if (this.db === pending) this.db = undefined; };
+    void pending.then(db => {
+      db.onclose = forget;
+      db.onversionchange = () => { forget(); db.close(); };
+    }, forget);
+    return pending;
+  }
+
   private async transaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>) {
-    const db = await (this.db ??= openDatabase(this.scope));
+    const db = await this.database();
     return new Promise<T>((resolve, reject) => {
       const tx = db.transaction("entries", mode);
       const request = run(tx.objectStore("entries"));
@@ -108,7 +119,15 @@ export class LocalFiles {
     useApp.subscribe((s, old) => {
       if (old.project === s.project && old.saved === s.saved && s.settings.keepLocal === old.settings.keepLocal) return;
       window.clearTimeout(this.timer);
-      if (!s.settings.keepLocal) return;
+      if (!s.settings.keepLocal) {
+        this.timer = undefined;
+        if (old.settings.keepLocal) {
+          void this.transaction("readwrite", store => store.delete(this.id)).catch(() => {
+            useApp.setState({ message: "This tab’s draft couldn't be removed. Try Clear all in Recent files and drafts." });
+          });
+        }
+        return;
+      }
       if (s.project === s.saved || s.opened !== old.opened) void this.flush();
       else this.timer = window.setTimeout(() => void this.flush(), 350);
     });

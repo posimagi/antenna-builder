@@ -53,6 +53,8 @@ test("failed worker loads stop retrying and the editor can restart calculations 
   await dipole(page);
   const restart = page.getByRole("button", { name: "Restart calculations" });
   await expect(restart).toBeVisible();
+  await page.locator('.bar[data-block="driven"]').first().press("Enter");
+  await expect(page.locator(".inspector")).toContainText("Calculations aren't running.");
   expect(attempts).toBe(2);
   await page.getByLabel("Project name").fill("Still here");
   await page.unroute("**/assets/solver-*.js");
