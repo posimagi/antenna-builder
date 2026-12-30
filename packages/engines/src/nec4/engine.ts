@@ -6,7 +6,9 @@ import { access, readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Mesh, MeshRules } from "@app/core";
 import { type Around, type Point, ProgramEngine, type ProgramOptions } from "../program.ts";
-import { type Dialect, plan, writeNec2 } from "../nec2/deck.ts";
+import { plan } from "../nec2/deck.ts";
+import { writeNec4 } from "./deck.ts";
+export { writeNec4 } from "./deck.ts";
 import { NEC2_RULES } from "../nec2/engine.ts";
 import { Cancelled, EngineBusy, EngineError, type EngineInfo, EngineLost, type FrequencyResult, type Job } from "../types.ts";
 import { explainNec4, impedanceIn, parseNec4, versionOfNec4, type Z } from "./parse.ts";
@@ -14,8 +16,6 @@ import { explainNec4, impedanceIn, parseNec4, versionOfNec4, type Z } from "./pa
 /** Like NEC-2's, because the two describe the current on a segment in the same way, and place a source in the middle of one. */
 export const NEC4_RULES: MeshRules = NEC2_RULES;
 
-/** Ground 3 came with NEC-4.2. Older ones have 2. A ring is written out, because it isn't known whether NEC-4 leaves out resistance as NEC-5 does. */
-const dialect = (soil: number): Dialect => ({ rings: false, soil, width: 80 });
 const EOL = process.platform === "win32" ? "\r\n" : "\n";
 const MOST = 6000; // segments
 
@@ -102,6 +102,3 @@ export class Nec4Engine extends ProgramEngine {
     return this.launch(`${deck.trimEnd()}\n`.replace(/\n/g, EOL), signal, timeout, around);
   }
 }
-
-/** NEC-4's input is like NEC-2's. Exponents are written with a capital E, as Fortran does. */
-export const writeNec4 = (m: Mesh, points: Point[], soil: number) => writeNec2(m, plan(m), points, dialect(soil)).toUpperCase();

@@ -5,7 +5,7 @@ import { constants } from "node:fs";
 import { access, copyFile, mkdir, readdir, rename, rm, stat, unlink, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import type { Ground, Mesh, MeshRules } from "@app/core";
+import type { Ground, Mesh } from "@app/core";
 import { ProgramEngine, type ProgramOptions } from "../program.ts";
 import { EngineBusy, EngineError, type EngineInfo, EngineLost, type FrequencyResult, type Job } from "../types.ts";
 import { type DeckPoint, writeDeck } from "./deck.ts";
@@ -19,12 +19,8 @@ export interface Nec5Options extends ProgramOptions {
 const CACHE_LIMIT = 1500; // tables, at roughly 200 to 300 kB each
 const OLDEST_GOOD = 13;
 
-/**
- * NEC-5 needs short segments at open ends. Beside a feedpoint they matter where the voltage is
- * high, as on an end-fed wire, and do no harm elsewhere. With both, 30 per half wave is better than 80 equal ones.
- * 50 leaves half the error of 30, and takes 5 to 50 ms longer for most antennas.
- */
-export const NEC5_RULES: MeshRules = { density: 50, tips: 1 / 32, feeds: 1 / 8, ends: 1 / 8, loads: null, shortest: 1, reach: 1.5, joins: 1e-4 };
+import { NEC5_RULES } from "./deck.ts";
+export { NEC5_RULES } from "./deck.ts";
 
 export class Nec5Engine extends ProgramEngine {
   readonly id = "nec5";

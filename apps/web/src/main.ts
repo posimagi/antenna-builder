@@ -26,6 +26,16 @@ window.addEventListener("drop", e => {
 
 const solver = new Connection();
 window.app = {
+  external(kind, q) {
+    // Each open dialog owns its marker, input, and parser. Never persist the report.
+    const worker = new Worker(new URL("./report.ts", import.meta.url), { type: "module" });
+    const request = <T>(message: unknown) => new Promise<T>((resolve, reject) => {
+      worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.value);
+      worker.onerror = worker.onmessageerror = () => reject(new Error("The report reader stopped. Reopen the dialog and try again."));
+      worker.postMessage(message);
+    });
+    return { deck: request<string>({ kind, q }), read: text => request(text), close: () => worker.terminate() };
+  },
   settings: async () => prefs.read(useApp.getState().settings),
   async saveSettings(patch) {
     try { prefs.save(patch); }

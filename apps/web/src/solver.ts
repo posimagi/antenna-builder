@@ -1,11 +1,11 @@
 import { Simulator } from "@app/analysis";
-import { Nec2Base, NEC2_VERSION, type EngineInfo, type Reply } from "@app/engines/shared";
+import { Nec2Base, WireEngine, isWire, type EngineInfo, type Reply } from "@app/engines/shared";
 import { calculate } from "../../desktop/src/solver/calculate.ts";
 import type { FromSolver, ToSolver } from "../../desktop/src/shared/protocol.ts";
 
 class BrowserEngine extends Nec2Base {
   async detect(): Promise<EngineInfo> {
-    return { id: this.id, path: this.id, name: "NEC-2", version: "(nec2c " + NEC2_VERSION + ")", rules: this.rules, ok: true, notes: [] };
+    return { id: this.id, path: this.id, name: "NEC-2", version: "", rules: this.rules, ok: true, notes: [] };
   }
 
   protected spawn(reply: (result: Reply) => void, died: (why: string) => void) {
@@ -17,12 +17,27 @@ class BrowserEngine extends Nec2Base {
   }
 }
 
-const engine = new BrowserEngine(Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)));
-const sim = new Simulator(engine);
+function select(path?: string) {
+  if (!isWire(path)) return new BrowserEngine(Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)));
+  return new WireEngine(path, (reply, died) => {
+    const w = new Worker(new URL("./wires.ts", import.meta.url), { type: "module" });
+    w.onmessage = e => reply(e.data);
+    w.onerror = e => { e.preventDefault(); died(e.message || "The wire solver couldn't load."); };
+    w.onmessageerror = () => died("Couldn't read the wire solver's reply.");
+    return w;
+  });
+}
+
 self.onmessage = ({ ports: [port] }: MessageEvent) => {
+  let engine: ReturnType<typeof select> | undefined, sim: Simulator | null = null;
   const say = (message: FromSolver) => port.postMessage(message);
   port.onmessage = async ({ data: m }: MessageEvent<ToSolver>) => {
-    if (m.t === "engine") say({ t: "engine", path: m.path, info: await engine.detect() });
+    if (m.t === "engine") {
+      void engine?.dispose();
+      engine = select(m.path);
+      sim = new Simulator(engine);
+      say({ t: "engine", path: m.path, info: await engine.detect() });
+    }
     else if (m.t === "look") say({ t: "reply", id: m.id, value: null });
     else await calculate(m, sim, say);
   };

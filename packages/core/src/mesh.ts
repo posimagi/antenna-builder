@@ -17,6 +17,8 @@ export interface MeshWire {
   conductivity: number | null;
   insulation: { thickness: number; er: number } | null;
   buried: boolean;
+  /** Let a solver with variable segment lengths choose them at this density per wavelength. */
+  autoDensity?: number;
   /** Inductance that a metal boom takes from some of its segments, counted from 1. */
   boom?: { segment: number; henries: number }[];
 }
@@ -64,6 +66,8 @@ export interface MeshRules {
    * Segments are kept short enough to prevent it.
    */
   joins: number;
+  variableSpacing?: boolean;
+  buriedInsulation?: boolean;
 }
 
 /** What a project can ask for instead of the engine's own rules: more or fewer segments, and short ones where they help or not. */
@@ -74,7 +78,7 @@ const SHORT = { tips: 1 / 32, feeds: 1 / 8 };
 const MANY = 300;
 export function withDetail(rules: MeshRules, d: Detail = {}): MeshRules {
   const pick = (k: "tips" | "feeds") => (d[k] === undefined ? rules[k] : !d[k] ? 1 : rules[k] < 1 ? rules[k] : SHORT[k]);
-  return { ...rules, density: d.segments ?? rules.density, tips: pick("tips"), feeds: pick("feeds"), ends: d.feeds === undefined ? rules.ends : pick("feeds") };
+  return { ...rules, ...(rules.variableSpacing && (d.tips !== undefined || d.feeds !== undefined) ? { variableSpacing: false } : {}), density: d.segments ?? rules.density, tips: pick("tips"), feeds: pick("feeds"), ends: d.feeds === undefined ? rules.ends : pick("feeds") };
 }
 
 /** Wavelength inside soil is much shorter, so buried wires need shorter segments. */
@@ -198,7 +202,8 @@ export function mesh(c: Compiled, ground: Ground, topMHz: number, quality: Quali
       for (const { from, to, segments } of runs(length, n, j ? 0 : halve(0), j < wet.length - 1 ? 0 : halve(1))) {
         wires.push({
           strand, block: s.block, segments, a: spin(from ? lerp(q.a, q.b, from / length) : q.a), b: spin(to < length ? lerp(q.a, q.b, to / length) : q.b), radius: q.radius,
-          conductivity: CONDUCTIVITY[s.material] === undefined ? CONDUCTIVITY.copper : CONDUCTIVITY[s.material], insulation: buried ? null : INSULATION[s.insulation] ?? null, buried,
+          conductivity: CONDUCTIVITY[s.material] === undefined ? CONDUCTIVITY.copper : CONDUCTIVITY[s.material], insulation: buried && !rules.buriedInsulation ? null : INSULATION[s.insulation] ?? null, buried,
+          ...(rules.variableSpacing && !own ? { autoDensity: 2 * rules.density / less } : {}),
         });
       }
     });

@@ -88,8 +88,10 @@ export function Header() {
         {unsaved && <span className="unsaved" title={`Save with ${shown("Ctrl+S")}`}>• {web ? "modified" : "not saved"}</span>}
         <span className="grow" />
         {!web && (s.update?.state === "available" || s.update?.state === "ready") && s.dialog !== "about" && s.dialog !== "updates" && <button className="link" onClick={() => openDialog("about")}>{s.update.state === "ready" ? `Version ${s.update.version} will be installed when you close the app` : `Version ${s.update.version} is available`}</button>}
-        {web && <a className="desktop-download" href={REPOSITORY + "/releases"} target="_blank" rel="noopener noreferrer" title="Download for Windows, macOS, or Linux. The desktop app can run your installed NEC-5 or NEC-4.2 directly."><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 2v8m-3-3 3 3 3-3M2 10v3h12v-3" /></svg>Download desktop app</a>}
-        {!web && <Engines />}
+        {web ? <div className="engine-controls">
+          <a className="desktop-download" href={REPOSITORY + "/releases"} target="_blank" rel="noopener noreferrer" title="Download for Windows, macOS, or Linux. The desktop app can run your installed NEC-5 or NEC-4.2 directly."><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 2v8m-3-3 3 3 3-3M2 10v3h12v-3" /></svg>Download desktop app</a>
+          <Engines />
+        </div> : <Engines />}
       </div>
       <div className="row"><Bands /><Ground /></div>
     </header>

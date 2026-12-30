@@ -1,5 +1,6 @@
 // The licenses of everything by others that is in the app, for the window that shows them. Built from what ended up in the files, so it is never
 // out of date. A package without a license text stops the build, because most licenses ask that the text comes along.
+import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -24,6 +25,14 @@ async function licenseOf(folder) {
 
 /** `modules` are the paths of all files that were built in, and `more` the folders of packages that are in the app in another way. */
 export async function licenses(modules, more) {
+  const vendor = join(import.meta.dirname, "../../vendor");
+  for (const [file, hash] of Object.entries({
+    "galerkin/galerkin.wasm": "d802b59246576eaf6097b83c57b605347e70b972b64c21b65ae86ec789f98414",
+    "sommerwire/engine.js": "d8261ff28c49c84edbc77757c26e4c94ff51b037dd4f85f47579f4f15bfe54e1",
+  })) {
+    if (createHash("sha256").update(await readFile(join(vendor, file))).digest("hex") !== hash)
+      throw new Error("Unexpected engine file " + file);
+  }
   const folders = modules.flatMap((id) => /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(id.replaceAll("\\", "/"))?.[1] ?? []); // the last such folder in the path
-  return (await Promise.all([...new Set([...folders, ...more])].map(licenseOf))).sort((a, b) => a.name.replace("@", "").localeCompare(b.name.replace("@", "")));
+  return (await Promise.all([...new Set([...folders, ...more, join(vendor, "galerkin"), join(vendor, "sommerwire")])].map(licenseOf))).sort((a, b) => a.name.replace("@", "").localeCompare(b.name.replace("@", "")));
 }

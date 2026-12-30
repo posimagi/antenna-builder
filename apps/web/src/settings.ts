@@ -1,10 +1,12 @@
+import { isWire, WIRES } from "@app/engines/shared";
 import type { Panes, Settings } from "../../desktop/src/shared/protocol.ts";
 
 // Only remember the settings that work in a browser.
 export function restore(first: Settings, value: string | null): Settings {
-  const settings: Settings = { ...first, engine: "nec2", started: false, autoUpdate: false, keepLocal: false };
+  const settings: Settings = { ...first, engines: [{ path: "nec2", name: "NEC-2", version: "", included: true }, ...WIRES], engine: "nec2", started: false, autoUpdate: false, keepLocal: false };
   try {
-    const { units, region, theme, started, panes } = JSON.parse(value ?? "{}");
+    const { engine, units, region, theme, started, panes } = JSON.parse(value ?? "{}");
+    if (isWire(engine)) settings.engine = engine;
     if (units === "metric" || units === "feet") settings.units = units;
     if (region === "us" || region === "global") settings.region = region;
     if (theme === "system" || theme === "light" || theme === "dark") settings.theme = theme;
@@ -49,8 +51,8 @@ export class Preferences {
     if (Object.keys(rest).length) {
       let previous;
       try { previous = JSON.parse(localStorage.getItem(this.key) ?? "{}"); } catch { /* Replace unreadable settings. */ }
-      const { units, theme, region, started, panes } = { ...previous, ...rest };
-      localStorage.setItem(this.key, JSON.stringify({ units, theme, region, started, panes }));
+      const { engine, units, theme, region, started, panes } = { ...previous, ...rest };
+      localStorage.setItem(this.key, JSON.stringify({ engine, units, theme, region, started, panes }));
     }
   }
 }

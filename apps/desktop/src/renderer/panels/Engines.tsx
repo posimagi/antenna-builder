@@ -1,5 +1,6 @@
 // The engine selector in the header: which programs can do the calculation, and which one does. NEC-2 comes with the app and is always in the list.
 
+import { web } from "../platform.ts";
 import { useEffect, useRef, useState } from "react";
 import type { EngineInfo } from "@app/engines";
 import type { KnownEngine, Settings } from "../../shared/protocol.ts";
@@ -50,7 +51,7 @@ export function Engines() {
   const [trying, setTrying] = useState<string | null>(null), [problem, setProblem] = useState("");
   /** The one in the usual places. Undefined until that has been looked at. */
   const [found, setFound] = useState<EngineInfo | null>();
-  const known = chosen(settings), own = engines.find((e) => e.included), alone = engines.every((e) => e.included), ready = engine !== undefined;
+  const known = engine?.id === "manual" ? undefined : chosen(settings), own = engines.find((e) => e.included), alone = engines.every((e) => e.included), ready = engine !== undefined;
 
   useEffect(() => { if (engine?.ok && picked) { picked = false; menu.current?.hidePopover(); } }, [engine]);
   // The same program may have been replaced by a newer one since the last time.
@@ -59,7 +60,7 @@ export function Engines() {
     void changeSettings({ engines: engines.map((e) => (e === known ? { ...e, name: engine.name, version: engine.version } : e)) });
   }, [engine, engines, known]);
   useEffect(() => {
-    if (!alone || !ready) return;
+    if (web || !alone || !ready) return;
     let here = true;
     lookForEngine().then((x) => { if (here) setFound(x?.ok ? x : null); }, () => { if (here) setFound(null); });
     return () => { here = false; };
@@ -78,7 +79,7 @@ export function Engines() {
   const text = engine === undefined ? (known ? `Connecting to ${label(known)}…` : "Connecting…") : engine?.ok ? label(engine) : known ? `${label(known)} isn't connected` : "Choose an engine";
   const state = (e: KnownEngine) => (e !== known ? "" : engine === undefined ? "connecting…" : engine?.ok ? "in use" : "not connected");
   /** Until an engine has been chosen, the app points out that there can be others than NEC-2. NEC-5 and NEC-4.2 come as programs for Windows. */
-  const first = settings.engine === undefined && engine?.ok && (found || (found === null && navigator.platform.startsWith("Win"))) && own;
+  const first = !web && settings.engine === undefined && engine?.ok && (found || (found === null && navigator.platform.startsWith("Win"))) && own;
 
   return (
     <div className="engines">
@@ -96,14 +97,28 @@ export function Engines() {
             <button className="pick" aria-pressed={e === known} title={e === known && engine?.ok ? "" : e === known ? "Try again" : "Use this engine"} onClick={() => { if (e === known && engine?.ok) menu.current?.hidePopover(); else choose(e.path); }}>
               <b>{label(e)}</b> <span className={state(e) === "not connected" ? "wrong" : "muted"}>{state(e)}</span><span className="path">{e.included ? "Included" : e.path}</span></button>
             {!e.included && <button className="x" aria-label={`Remove ${label(e)} from the list`} title="Remove from the list. The program isn't deleted." onClick={() => remove(e.path)}>×</button>}
-          </li>))}</ul>
+          </li>))}
+        {web && (["NEC-5", "NEC-4.2"] as const).map(kind => (
+          <li key={kind}>
+            <button className="pick" aria-haspopup="dialog" aria-label={kind + " External, copy and paste"} title="Copy input and paste a report"
+              onClick={() => { menu.current?.hidePopover(); openDialog(kind); }}>
+              <b>{kind}</b>{" "}
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+                <rect x="8" y="8" width="13" height="13" rx="2" /><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2" />
+              </svg>
+              <span className="path">External</span>
+            </button>
+          </li>
+        ))}</ul>
         {known && engine?.problem && <p className="wrong">{engine.problem}{engine.ok || known.included ? "" : " Click the engine to try again."}</p>}
         {known && engine?.ok && engine.notes.map((n) => <p key={n}>{n}</p>)}
 
+        {!web && <>
         {alone && found && <div className="found"><p><b>{label(found)}</b> is on this computer.</p><p className="path">{found.path}</p><button className="primary" onClick={() => add(found)}>Add it</button></div>}
         {alone && !found && <p><b>NEC-5 and NEC-4.2:</b> paid, from Lawrence Livermore National Laboratory. If you have one of them, <button className="link" disabled={trying !== null} title="Choose the program file, such as NEC5CL_x13.exe" onClick={() => void browse()}>click here to connect it.</button></p>}
         <div className="actions">{(!alone || found) && <button disabled={trying !== null} onClick={() => void browse()}>Add another engine</button>}
           <span role="status" className={problem ? "wrong" : ""}>{trying ? `Trying ${trying}…` : problem}</span></div>
+        </>}
       </div>
     </div>
   );

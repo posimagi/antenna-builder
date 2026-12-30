@@ -9,9 +9,10 @@ test("a local calculation survives a round trip through the browser's downloads"
   page.on("request", r => { if (r.url().startsWith("http") && (!r.url().startsWith(baseURL!) || r.method() !== "GET")) errors.push(r.url()); });
   await copies(page);
   await page.goto("./");
-  await expect(page.locator("header")).not.toContainText(/NEC-2|Download YAML/);
+  await expect(page.locator("header")).not.toContainText("Download YAML");
+  await expect(page.locator("header .engine")).toContainText("NEC-2");
   await page.getByRole("menuitem", { name: "Config" }).click();
-  await expect(page.getByRole("menu")).not.toContainText("Engines");
+  await expect(page.getByRole("menu")).toContainText("Engines");
   await page.keyboard.press("Escape");
   await dipole(page);
   expect(await swr(page)).toBeCloseTo(1.42, 1);

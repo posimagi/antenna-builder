@@ -5,13 +5,13 @@ import type { Detail } from "@app/core";
 import { findParts } from "@app/parts";
 import { mac, MENUS, shown } from "../commands.ts";
 import { focusSelected, insertPart } from "../diagram/Diagram.tsx";
-import { deck } from "../solver.ts";
+import { deck, showReport } from "../solver.ts";
 import { changeSettings, type Dialog, edit, exportText, openDialog, openProject, type Reply, resetInterface, useApp } from "../store.ts";
 import { checkUpdates, getUpdate } from "../updates.ts";
 import { showEngines } from "./Engines.tsx";
 import { NumberInput } from "./Header.tsx";
 import { APP_NAME, REPOSITORY } from "../../shared/name.ts";
-import type { License, LocalFile } from "../../shared/protocol.ts";
+import type { Bridge, License, LocalFile } from "../../shared/protocol.ts";
 import { type Component, COMPONENTS, issueFor } from "../../shared/report.ts";
 import { version } from "../../../package.json";
 import disclaimer from "../../../../../DISCLAIMER.md?raw";
@@ -83,14 +83,70 @@ function QuickAdd() {
   </Shell>;
 }
 
+function Exchange({ kind }: { kind: "NEC-5" | "NEC-4.2" }) {
+  const [session, setSession] = useState<ReturnType<NonNullable<Bridge["external"]>>>();
+  const [input, setInput] = useState(""), [text, setText] = useState(""), [error, setError] = useState("");
+  const [status, setStatus] = useState("Preparing input…"), [busy, setBusy] = useState(false);
+  const source = useRef<HTMLTextAreaElement>(null), report = useRef<HTMLTextAreaElement>(null);
+  const [start] = useState(useApp.getState);
+  const fail = (e: unknown) => { setStatus(""); setError(e instanceof Error ? e.message : String(e)); };
+  useEffect(() => {
+    const { project, band, focus, settings } = start;
+    let run: ReturnType<NonNullable<Bridge["external"]>>;
+    try { run = window.app.external!(kind, { project, band, focus, quality: "fine", units: settings.units }); }
+    catch (e) { fail(e); return; }
+    let live = true;
+    run.deck.then(value => { if (live) { setInput(value); setSession(run); setStatus(""); } }, e => { if (live) fail(e); });
+    return () => { live = false; run.close(); };
+  }, [kind, start]);
+  const copy = async () => {
+    setError("");
+    try { await navigator.clipboard.writeText(input); setStatus("Input copied."); }
+    catch { source.current?.select(); setStatus("Copy the selected input with Ctrl+C or ⌘C."); }
+  };
+  const display = async (value: string) => {
+    if (!session || busy || !value.trim()) return;
+    setBusy(true); setError(""); setStatus("Reading the report…");
+    try {
+      const result = await session.read(value);
+      const now = useApp.getState();
+      if (now.dialog !== kind || !report.current) return;
+      if (now.project !== start.project || now.band !== start.band || now.focus !== start.focus)
+        throw new Error("The antenna or frequency changed. Close this window and start again.");
+      showReport(result);
+    } catch (e) { fail(e); setBusy(false); }
+  };
+  const paste = async () => {
+    try {
+      const value = await navigator.clipboard.readText();
+      if (!value.trim()) throw new Error();
+      setText(value); await display(value);
+    } catch { report.current?.focus(); setStatus("Paste into the report box with Ctrl+V or ⌘V, then choose Show results."); }
+  };
+  return <Shell title={kind + " copy and paste"} wide>
+    <p>Copy the input for {start.band} to a plain text file. Run it with your own {kind} {kind === "NEC-5" ? "x13 or newer " : ""}in a separate folder. Leave this window open.</p>
+    {kind === "NEC-4.2" && <p>Experimental. This reader has yet to be verified with a real NEC-4.2 installation.</p>}
+    {input && <>
+      <textarea className="exchange" aria-label="Engine input" readOnly value={input} ref={source} rows={4} />
+      <div className="actions"><button onClick={() => void copy()}>Copy input</button></div>
+      <p>Copy the complete text report, including its title. Pasting keeps the results in this tab until you change the model, band, or frequency.</p>
+      <textarea className="exchange" ref={report} aria-label="Engine report" placeholder="Paste the complete output here" rows={5} spellCheck={false} value={text} disabled={busy} onChange={e => { setText(e.target.value); setError(""); setStatus(""); }} />
+      <div className="actions"><button disabled={busy} onClick={() => void paste()}>Paste report</button>
+        <button className="primary" disabled={busy || !text.trim()} onClick={() => void display(text)}>Show results</button></div>
+    </>}
+    {status && <p role="status">{status}</p>}{error && <p role="alert" className="wrong">{error}</p>}
+  </Shell>;
+}
+
 function Deck() {
   const [text, setText] = useState("Preparing…"), [problem, setProblem] = useState(""), name = useApp((s) => s.project.name), engine = useApp((s) => s.engine?.name ?? "the engine");
+  const extension = useApp(s => s.engine?.id === "galerkin" || s.engine?.id === "sommerwire" ? "json" : "nec");
   useEffect(() => { deck().then(setText, (e: Error) => setProblem(e.message)); }, []);
   if (problem) return <Shell title="Engine input"><p>{problem}</p><div className="actions"><button onClick={() => openDialog(null)}>Close</button></div></Shell>;
   return <Shell title="Engine input" wide>
     <p>This is what {engine} is given for the frequency being shown. It contains conductors only. Transformers, feedlines, coils, chokes, and tuners are computed by the app.</p>
     <pre className="deck" tabIndex={0}>{text}</pre>
-    <div className="actions"><button onClick={() => void navigator.clipboard.writeText(text)}>Copy</button><button onClick={() => void exportText(text, name, "nec")}>Save to a file</button></div>
+    <div className="actions"><button onClick={() => void navigator.clipboard.writeText(text)}>Copy</button><button onClick={() => void exportText(text, name, extension)}>Save to a file</button></div>
   </Shell>;
 }
 
@@ -99,7 +155,7 @@ function DetailSettings() {
   const detail = useApp((s) => s.project.detail), rules = useApp((s) => s.engine?.rules), count = useApp((s) => (s.fresh ? s.answers[s.band]?.segments : undefined));
   const own = useApp((s) => s.project.blocks.filter((b) => b.segments).map((b) => s.compiled.names[b.id] ?? b.id).join(", "));
   const put = (patch: Detail) => edit((p) => { const { detail: old, ...rest } = p, next = JSON.parse(JSON.stringify({ ...old, ...patch })) as Detail; return Object.keys(next).length ? { ...rest, detail: next } : rest; });
-  if (!rules && web) return <Shell title="Calculation detail"><p>NEC-2 is starting…</p></Shell>;
+  if (!rules && web) return <Shell title="Calculation detail"><p>The engine is starting…</p></Shell>;
   if (!rules) return <Shell title="Calculation detail"><p>These settings depend on the engine, and none is connected.</p><div className="actions"><button className="primary" onClick={showEngines}>Show engines</button></div></Shell>;
   const lengths = (key: "tips" | "feeds", label: string) => {
     const usual = rules[key] < 1, now = detail?.[key] ?? usual;
@@ -153,7 +209,7 @@ function About({ checking = false }) {
   useEffect(() => { if (!web && checking) void checkUpdates(); }, [checking]);
   return <Shell title={APP_NAME}>
     <div className="maker"><img src={icon} alt="" width={64} height={64} /><p>Version {version}. Copyright © 2026 Elliot Daniel, K9EO.<br /><a href={REPOSITORY} target="_blank" rel="noreferrer">{APP_NAME} on GitHub</a></p></div>
-    {web && <p>Web build {String(import.meta.env.WEB_COMMIT).slice(0, 8)} · <a href={REPOSITORY + "/tree/" + import.meta.env.WEB_COMMIT} target="_blank" rel="noreferrer">Source code</a> · <a href={REPOSITORY + "/tree/" + import.meta.env.WEB_COMMIT + "/vendor"} target="_blank" rel="noreferrer">NEC-2 source</a></p>}
+    {web && <p>Web build {String(import.meta.env.WEB_COMMIT).slice(0, 8)} · <a href={REPOSITORY + "/tree/" + import.meta.env.WEB_COMMIT} target="_blank" rel="noreferrer">Source code</a> · <a href={REPOSITORY + "/tree/" + import.meta.env.WEB_COMMIT + "/vendor"} target="_blank" rel="noreferrer">Engine sources</a></p>}
     {!web && <><div className="actions"><button onClick={() => void checkUpdates()}>Check for updates</button><label title="Each time the app starts, it asks GitHub for the latest release."><input type="checkbox" checked={auto} onChange={(e) => void changeSettings({ autoUpdate: e.target.checked })} /> Check for updates automatically</label></div>
     <Updates /></>}
     <p>This software comes with <b>absolutely no warranty</b>. <button className="link" onClick={() => openDialog("disclaimer")}>Read the full disclaimer</button></p>
@@ -230,6 +286,7 @@ export function Dialogs() {
   return <><Opened d={d} />{question && (question.about === "leave" ? <Leave answer={question.answer} /> : question.about === "download" ? <Download {...question} /> : <Changed answer={question.answer} />)}</>;
 }
 function Opened({ d }: { d: Dialog }) {
+  if (web && (d === "NEC-5" || d === "NEC-4.2")) return <Exchange key={d} kind={d} />;
   if (web && d === "local") return <Recent />;
   return d === "add" ? <QuickAdd /> : d === "deck" ? <Deck /> : d === "keys" ? <Keys /> : d === "report" ? <ReportIssue /> : d === "detail" ? <DetailSettings /> : d === "reset" ? <Reset /> : d === "about" || d === "updates" ? <About checking={d === "updates"} />
     : d === "disclaimer" ? <Legal key={d} title="Disclaimer of warranty and limitation of liability"><Disclaimer /></Legal> : d === "license" ? <Legal key={d} title="GNU General Public License, version 3"><pre>{license}</pre></Legal> : d === "others" ? <Legal key={d} title="Licenses of included software"><Others /></Legal> : null;

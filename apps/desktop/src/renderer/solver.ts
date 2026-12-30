@@ -4,7 +4,7 @@ import type { Answer, Match, Stability } from "@app/analysis";
 import type { EngineInfo } from "@app/engines";
 import type { Project } from "@app/core";
 import { referenceDipole } from "@app/parts";
-import type { Channel, FromSolver, Settings, ToSolver } from "../shared/protocol.ts";
+import type { Channel, FromSolver, PlainIssue, Settings, ToSolver } from "../shared/protocol.ts";
 import { type Pinned, type State, useApp, without } from "./store.ts";
 
 const get = useApp.getState, set = useApp.setState;
@@ -31,7 +31,7 @@ function solve(ch: Channel, band: string) {
 /** Ask for whatever is missing. While dragging, let each quick answer finish, or nothing would ever show. */
 function next() {
   const s = get();
-  if (!port || !s.engine?.ok) return;
+  if (!port || !s.engine?.ok || s.engine.id === "manual") return;
   const m = asked.main;
   const stale = !m || m.project !== s.project || m.band !== s.band || m.focus !== s.focus || m.coarse !== s.dragging;
   if (stale) {
@@ -67,7 +67,7 @@ const fits = (c: Checking) => { const s = get(); return c.project === s.project 
 
 function hear(m: FromSolver) {
   if (m.t === "engine") {
-    if (m.path !== wanted) return; // another one was chosen in the meantime
+    if (m.path !== wanted || get().engine?.id === "manual") return; // another one was chosen in the meantime
     const s = get(), old = s.answers[s.band];
     // Another engine has other answers. Without one, answers that still fit stay, and the others would never be replaced.
     set({ engine: m.info, ...(m.info?.ok ? { answers: old ? { [s.band]: old } : {}, fresh: false, stability: null, failure: null, unfit: {} } : { busy: false, ...(s.fresh ? {} : { answers: without(s.answers, s.band) }) }) });
@@ -117,7 +117,25 @@ let wanted: string | undefined;
  */
 export function connect(path?: string) {
   const dipole = path !== wanted && get().pinned?.word === "dipole";
-  wanted = path; set({ engine: undefined, ...(dipole ? { pinned: null } : {}) }); send({ t: "engine", path });
+  wanted = path;
+  asked.main = asked.back = checking = null;
+  waiting = false;
+  const manual = get().engine?.id === "manual";
+  set({ engine: undefined, engineIssues: [], stability: null, ...(manual ? { answers: {}, fresh: false } : {}), ...(dipole ? { pinned: null } : {}) });
+  send({ t: "engine", path });
+}
+
+/** A pasted calculation stays on screen until the model, band, frequency, or engine changes. */
+export function showReport({ info, answer, issues }: { info: EngineInfo; answer: Answer; issues: PlainIssue[] }) {
+  send({ t: "stop", ch: "main" });
+  send({ t: "stop", ch: "back" });
+  asked.main = asked.back = checking = null;
+  waiting = false;
+  const live = get().settings.engines.find(e => e.path === wanted)?.name ?? "the built-in engine";
+  set({ engine: info, engineIssues: [...issues, { level: "info", code: "engine-pasted",
+    message: "Showing a pasted " + info.name + " report. Editing or changing frequency returns to " + live + "." }],
+    answers: { [answer.band]: answer }, fresh: true, busy: false, stability: null, failure: null, unfit: {}, dialog: null,
+    ...(get().pinned?.word === "dipole" ? { pinned: null } : {}) });
 }
 
 /** A dead port won't answer pending requests and mustn't receive any more. */
@@ -141,6 +159,10 @@ export function startSolver() {
     connect(wanted);
   });
   useApp.subscribe((s, was) => {
+    if (s.engine?.id === "manual" && (s.project !== was.project || s.band !== was.band || s.focus !== was.focus)) {
+      connect(wanted);
+      return;
+    }
     if (s.project !== was.project) tried.project = null; // the results of the other bands went with the change, and don't come back when it is undone
     if (s.project !== was.project || s.band !== was.band || s.focus !== was.focus || s.dragging !== was.dragging) next();
   });

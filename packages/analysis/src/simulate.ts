@@ -273,7 +273,7 @@ export class Simulator {
       const { c, m, key } = this.prepare(project, band, quality), f = focusPoint(band, focus);
       if (!m) return null;
       const known = this.recall(key), have = known.get(f);
-      if (!have?.fields || have.rough) {
+      if (!(have?.fields ?? have?.power) || have.rough) {
         await this.engine.run({ mesh: m, frequencies: [f], patterns: [f] }, (r) => known.set(r.f, r), signal);
       }
       const r = known.get(f), s = r && solveFeed(c.parts, c.ports, r.y, f), pattern = s && combine(r, s.ports, s.powerIn);
@@ -319,7 +319,7 @@ function assemble(c: Compiled, m: Mesh, known: Known, wanted: number[], focus: n
   }
   const pattern = at && combine(at.r, at.s.ports, at.s.powerIn), currents = at && currentsOf(m, at.r, at.s.ports, focus);
   return {
-    band: q.band, quality: q.quality, points, expected: wanted.length, whole, z0: source?.z0 ?? 50, segments: m.segments, engineSeconds,
+    band: q.band, quality: q.quality, points, expected: wanted.length, whole, z0: source?.z0 ?? 50, segments: currents?.amps.length ?? m.segments, engineSeconds,
     focus: at && pattern ? {
       f: focus, z: at.s.z, swr: at.s.swr, pattern, parts: at.s.parts, power: at.s.powerIn,
       ...powerOf(c, at.s, figures(pattern), c.aperture ? 0 : currents?.lost ?? null, m.ground.kind === "real"),
@@ -356,7 +356,7 @@ export function balance(c: Compiled, s: FeedSolution, f: PatternFigures, wire = 
 /** The current in each segment, and the power lost in the resistance of all of them. */
 export function currentsOf(m: Mesh, r: FrequencyResult, volts: Cx[], f: number) {
   if (!r.currents) return null;
-  const n = m.segments, ends = new Float32Array(n * 6), amps = new Float32Array(n), ohms = new Float64Array(n), blocks: string[] = Array.from({ length: n }, () => "");
+  const n = r.samples ? r.samples.length / 7 : m.segments, ends = new Float32Array(n * 6), amps = new Float32Array(n), ohms = new Float64Array(n), blocks: string[] = Array.from({ length: n }, () => "");
   let k = 0;
   const put = (w: Mesh["wires"][number], turn: number) => {
     const cos = Math.cos(turn), sin = Math.sin(turn);
@@ -371,9 +371,16 @@ export function currentsOf(m: Mesh, r: FrequencyResult, volts: Cx[], f: number) 
     }
   };
   // Same order as the engine: every copy of the ring in turn, then the rest.
-  const sector = m.symmetry?.sector ?? 0;
-  for (let c = 0; c < (m.symmetry?.copies ?? 0); c++) for (let i = 0; i < sector; i++) put(m.wires[i], (2 * Math.PI * c) / m.symmetry!.copies);
-  for (let i = sector; i < m.wires.length; i++) put(m.wires[i], 0);
+  if (r.samples) {
+    const a = r.samples;
+    for (let j = 0; j < a.length; j += 7) {
+      put({ ...m.wires[a[j]], a: [a[j+1], a[j+2], a[j+3]], b: [a[j+4], a[j+5], a[j+6]], segments: 1 }, 0);
+    }
+  } else {
+    const sector = m.symmetry?.sector ?? 0;
+    for (let c = 0; c < (m.symmetry?.copies ?? 0); c++) for (let i = 0; i < sector; i++) put(m.wires[i], (2 * Math.PI * c) / m.symmetry!.copies);
+    for (let i = sector; i < m.wires.length; i++) put(m.wires[i], 0);
+  }
   let lost = 0;
   for (let s = 0; s < n; s++) {
     let re = 0, im = 0;

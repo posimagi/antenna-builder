@@ -43,7 +43,7 @@ export const MENUS: Menu[] = [
     { items: [{ label: "New…", keys: web ? undefined : "Ctrl+N", always: true, run: newAntenna }, { label: "Open…", keys: "Ctrl+O", always: true, run: () => void openProject() }] },
     ...(web ? [{ items: [{ label: "Recent files and drafts…", run: () => openDialog("local") }] }] : []),
     { items: [{ label: "Save", keys: "Ctrl+S", always: true, run: () => void saveProject(), off: (s) => s.path !== null && !isUnsaved(s) }, { label: "Save as…", keys: "Ctrl+Shift+S", always: true, run: () => void saveProject(true) }] },
-    { items: [{ label: "Engine input…", run: () => openDialog("deck"), off: (s) => !s.compiled.ok || !s.compiled.ports.length, hint: "What the engine is given, to look at or to save for another program" }] },
+    { items: [{ label: "Engine input…", run: () => openDialog("deck"), off: (s) => !s.compiled.ok || !s.compiled.ports.length || s.engine?.id === "manual", hint: "What the engine is given, to look at or to save for another program" }] },
     ...desktop({ items: [{ label: mac ? "Quit" : "Exit", keys: mac ? "Ctrl+Q" : "Alt+F4", run: () => window.app.exit() }] }),
   ] },
   { label: "Edit", sections: [
@@ -64,7 +64,7 @@ export const MENUS: Menu[] = [
   { label: "Config", sections: [
     { title: "Units", items: [choice("units", "Metric", "metric"), choice("units", "Feet and inches", "feet")] },
     { title: "Band plan", items: [choice("region", "US", "us", "Hides the bands that aren't amateur bands in the US"), choice("region", "Global", "global", "All amateur bands of the three ITU regions")] },
-    ...desktop({ items: [{ label: "Engines…", run: showEngines }] }),
+    { items: [{ label: "Engines…", run: showEngines }] },
   ] },
   { label: "Help", sections: [
     { items: [{ label: "Keyboard shortcuts", keys: "?", run: () => openDialog("keys") }] },

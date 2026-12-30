@@ -30,7 +30,7 @@ export type FromSolver =
   /** `stopped`: it was cut short by something else, so there is no answer. */
   | { t: "reply"; id: number; value?: unknown; error?: string; stopped?: boolean };
 
-/** An engine in the list. The name and version are what it said about itself when it last worked. `included` is NEC-2, which comes with the app. */
+/** An engine in the list. The name and version are what it said about itself when it last worked. `included` is set for the built-in engines. */
 export interface KnownEngine { path: string; name: string; version: string | null; included?: true }
 
 /** How large the user made the panes, as shares of the window. The ones that are missing have their default size. */
@@ -59,6 +59,12 @@ export interface LocalFile {
 
 /** What the preload script offers the interface. */
 export interface Bridge {
+  /** Prepare a local run in a separate worker. The external program never connects to this page. */
+  external?(kind: "NEC-5" | "NEC-4.2", q: SolveRequest): {
+    deck: Promise<string>;
+    read(text: string): Promise<{ answer: Answer; info: EngineInfo; issues: PlainIssue[] }>;
+    close(): void;
+  };
   settings(): Promise<Settings>;
   saveSettings(patch: Partial<Settings>): Promise<void>;
   browseEngine(): Promise<string | null>;

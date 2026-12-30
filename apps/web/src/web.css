@@ -1,5 +1,6 @@
 /* Use the whole tab. On smaller screens the workspace buttons switch the central pane. */
 html body .app[data-layout] { height:100dvh }
+.engine-controls { display:flex; align-items:center; gap:14px; margin-left:auto; max-width:100% }
 .desktop-download { display:inline-flex; align-items:center; gap:5px; padding:5px 9px; border:1px solid var(--line); border-radius:6px; font-size:13px; font-weight:600; color:var(--elec); text-decoration:none; white-space:nowrap }
 .desktop-download:hover, .desktop-download:focus-visible { border-color:currentColor }
 .app[data-layout] .drop { max-height:calc(100dvh - 54px); overflow:auto }
@@ -15,6 +16,20 @@ html body .app[data-layout] { height:100dvh }
 .app[data-layout] :is(.legal, .deck) pre { white-space:pre-wrap }
 .app[data-layout] .legal { max-height:60dvh }
 .app[data-layout] .keys { width:100% }
+
+.menu .pick svg { vertical-align:-0.16em }
+.exchange { width:100%; resize:vertical; padding:7px; white-space:pre; font:12px/1.4 monospace; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px }
+.app[data-layout] .menu { max-height:80dvh; overflow:auto; max-width:calc(100vw - 18px) }
+@supports not (top:anchor(bottom)) {
+  .app[data-layout] .menu { position:fixed; inset:0; margin:auto }
+}
+@media (max-width:620px) {
+  .app[data-layout] .menu { position:fixed; inset:0; margin:auto }
+  .engine-controls { gap:8px }
+  .desktop-download { font-size:12px; padding:4px 6px; white-space:normal }
+  .desktop-download svg { flex:none }
+  .engines .engine { font-size:12px; padding-inline:5px }
+}
 
 /* Keep the panes from running off the edge after resizing a customized window. */
 @media (min-width:1000px) {

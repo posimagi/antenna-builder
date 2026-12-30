@@ -10,7 +10,7 @@ import { web } from "./platform.ts";
 import type { Update } from "./updates.ts";
 
 export type Pane = "blocks" | "view" | "results";
-export type Dialog = "deck" | "add" | "keys" | "report" | "reset" | "detail" | "about" | "updates" | "disclaimer" | "license" | "others" | "local" | null;
+export type Dialog = "NEC-5" | "NEC-4.2" | "deck" | "add" | "keys" | "report" | "reset" | "detail" | "about" | "updates" | "disclaimer" | "license" | "others" | "local" | null;
 
 /** What people answer when something could be lost. */
 export type Reply = "save" | "leave" | "replace" | "as" | "stay";

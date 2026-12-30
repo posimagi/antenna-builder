@@ -1,7 +1,7 @@
 // Static files with relative paths so the same folder can be served at any depth.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build, preview } from "vite";
 import react from "@vitejs/plugin-react";
@@ -37,6 +37,7 @@ const html = await readFile(index, "utf8");
 // The entry page names the hashed assets. Even local builds of the same commit can differ.
 const id = createHash("sha256").update(html).update(list).digest("hex").slice(0, 16);
 await writeFile(new URL(`./dist/assets/licenses-${id}.json`, import.meta.url), list);
+await copyFile(new URL("../../vendor/galerkin/COPYRIGHT-library.html.gz", import.meta.url), new URL("./dist/COPYRIGHT-library.html.gz", import.meta.url));
 await writeFile(index, html.replace("WEB_BUILD_ID", id));
 await writeFile(new URL("./dist/version.json", import.meta.url), JSON.stringify({ version, commit, id }) + "\n");
 

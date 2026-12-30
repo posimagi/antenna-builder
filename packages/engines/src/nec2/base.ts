@@ -1,8 +1,10 @@
 // The NEC-2 model and worker pool are the same on desktop and in the browser.
 import { type Compiled, dist, type Ground, type Issue, liftFor, LIGHT, type Mesh, type MeshRules, type Piece, soilWavelength, type Strand, type UnitSystem, type Vec3 } from "@app/core";
-import { Cancelled, type Currents, type Engine, EngineError, type EngineInfo, EngineLost, type FrequencyResult, type Job, type RunStats } from "../types.ts";
+import { Cancelled, type Currents, type Engine, type EngineInfo, type FrequencyResult, type Job, type RunStats } from "../types.ts";
 import { type Nec2Point, plan, writeNec2 } from "./deck.ts";
 import { parseNec2 } from "./parse.ts";
+import { Pool } from "../pool.ts";
+export type { Runner } from "../pool.ts";
 
 /**
  * NEC-2 wants a source segment with neighbors of the same length, and segments much longer than they are thick, so little is shortened by itself.
@@ -14,31 +16,16 @@ const BIG = 300; // segments, where a full pattern takes long enough to show a r
 /** How long one frequency may take, in milliseconds. 2,900 segments took 20 s on the development PC with nothing else going on. */
 const patience = (segments: number) => 30_000 + 270_000 * Math.min(1, segments / 3000) ** 3;
 
-export interface Runner {
-  postMessage(deck: string): void;
-  terminate(): void | Promise<number>;
-  ref?(): void;
-  unref?(): void;
-}
-
 export interface Reply { text: string; code: number; said: string; lost?: string }
-interface Task { deck: string; signal: AbortSignal; limit: number; resolve: (r: Reply) => void; reject: (e: Error) => void; stop: () => void; worker?: Runner; timer?: ReturnType<typeof setTimeout> }
-
-export abstract class Nec2Base implements Engine {
+export abstract class Nec2Base extends Pool<string, Reply> implements Engine {
+  protected name = "NEC-2";
   readonly id = "nec2";
   readonly rules = NEC2_RULES;
   readonly leaks = true as const;
   readonly capabilities = { buriedWires: false, sourceAt: "segment-center" as const, maxSegments: 3000 };
-  private parallel: number;
-  private idle: Runner[] = [];
-  private busy = new Map<Runner, Task>();
-  private waiting: Task[] = [];
-  private closed = false;
-
   private limit: (segments: number) => number;
-  constructor(parallel: number, limit = patience) { this.parallel = parallel; this.limit = limit; }
+  constructor(parallel: number, limit = patience) { super(parallel); this.limit = limit; }
   abstract detect(): Promise<EngineInfo>;
-  protected abstract spawn(reply: (result: Reply) => void, died: (why: string) => void): Runner;
 
   review(c: Compiled, m: Mesh, ground: Ground, mhz: number, units?: UnitSystem): Issue[] {
     const out: Issue[] = [], name = (b: string) => c.names[b] ?? b;
@@ -94,62 +81,6 @@ export abstract class Nec2Base implements Engine {
     return { runs: points.length, seconds: (performance.now() - t0) / 1000 };
   }
 
-  /** Stop everything that is running. The engine can't be used after this. */
-  async dispose() {
-    this.closed = true;
-    for (const t of [...this.waiting, ...this.busy.values()]) t.reject(new Cancelled());
-    const all = [...this.idle, ...this.busy.keys()];
-    this.waiting = []; this.idle = []; this.busy.clear();
-    await Promise.all(all.map((w) => w.terminate()));
-  }
-
-  // ---------- workers ----------
-
-  protected ask(deck: string, signal: AbortSignal, limit = 30_000): Promise<Reply> {
-    if (signal.aborted || this.closed) return Promise.reject(new Cancelled());
-    return new Promise<Reply>((resolve, reject) => {
-      const over = () => { clearTimeout(t.timer); signal.removeEventListener("abort", t.stop); };
-      const t: Task = {
-        deck, signal, limit, resolve: (r) => { over(); resolve(r); }, reject: (e) => { over(); reject(e); },
-        stop: () => {
-          this.waiting = this.waiting.filter((x) => x !== t);
-          if (t.worker) this.drop(t.worker); // it can't be interrupted, only ended
-          t.reject(new Cancelled());
-          this.next();
-        },
-      };
-      signal.addEventListener("abort", t.stop, { once: true });
-      this.waiting.push(t);
-      this.next();
-    });
-  }
-  private drop(w: Runner) { this.busy.delete(w); this.idle = this.idle.filter((x) => x !== w); void w.terminate(); }
-  private next() {
-    while (this.waiting.length && !this.closed && (this.idle.length || this.busy.size < this.parallel)) {
-      const t = this.waiting.shift()!;
-      if (t.signal.aborted) continue; // its own turn to stop comes next
-      const w = this.idle.pop() ?? this.start();
-      t.worker = w;
-      this.busy.set(w, t);
-      w.ref?.(); // the process may end while it is idle, but not while it calculates
-      t.timer = setTimeout(() => { this.drop(w); t.reject(new EngineError(`The engine was still busy after ${Math.round(t.limit / 1000)} seconds, so it was stopped.`)); this.next(); }, t.limit);
-      w.postMessage(t.deck);
-    }
-  }
-  private start(): Runner {
-    const w = this.spawn((r) => {
-      const t = this.busy.get(w);
-      if (!t) return; // canceled after it had answered, so it is about to end
-      if (r.lost) { this.drop(w); t.reject(new EngineLost("NEC-2 couldn't be started.", r.lost)); } else { this.busy.delete(w); this.idle.push(w); w.unref?.(); t.resolve(r); }
-      this.next();
-    }, (why) => {
-      const t = this.busy.get(w);
-      this.drop(w);
-      t?.reject(new EngineError("NEC-2 stopped while it was calculating.", why));
-      this.next();
-    });
-    return w;
-  }
 }
 
 /** A place where conductors of different diameters meet, the thinner one first. `far` is set where NEC-2 can be wrong by a lot. */

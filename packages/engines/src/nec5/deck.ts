@@ -1,7 +1,10 @@
 // Writes NEC-5 input. Only conductors and driven terminal pairs go in: lines, transformers, and loads are solved in our code.
 
-import { dist, type Ground, type Mesh, type MeshPort, type Vec3 } from "@app/core";
+import { dist, type Ground, type Mesh, type MeshRules, type MeshPort, type Vec3 } from "@app/core";
 import { boomLoads, gridFor, insulated, n, ohmsPerMeter } from "../cards.ts";
+
+/** Short segments near open ends and feedpoints matter most where voltage is high. */
+export const NEC5_RULES: MeshRules = { density: 50, tips: 1 / 32, feeds: 1 / 8, ends: 1 / 8, loads: null, shortest: 1, reach: 1.5, joins: 1e-4 };
 
 /** Wires of different strands or sizes get their own tag. Copies made by symmetry share their original's tag. */
 const tagOf = (wire: number) => wire + 1;

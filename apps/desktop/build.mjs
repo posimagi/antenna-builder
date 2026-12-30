@@ -25,7 +25,10 @@ await copyFile(join(here, "../../vendor", archive), join(out, "nec2", archive));
 
 /** Everything that was built, to find out what is in it. */
 const made = [];
-for (const [name, input] of [["main", "src/main/main.ts"], ["updater", "src/main/updater.ts"], ["preload", "src/preload/preload.ts"], ["solver", "src/solver/solver.ts"]]) {
+await mkdir(join(out, "wires"));
+for (const file of ["galerkin.wasm", "COPYRIGHT-library.html.gz"])
+  await copyFile(join(here, "../../vendor/galerkin", file), join(out, "wires", file));
+for (const [name, input] of [["main", "src/main/main.ts"], ["updater", "src/main/updater.ts"], ["preload", "src/preload/preload.ts"], ["solver", "src/solver/solver.ts"], ["wires/worker", "src/solver/wire-worker.ts"]]) {
   const b = await rolldown({ input: join(here, input), platform: "node", external: ["electron", /^node:/] });
   made.push(await b.write({ file: join(out, `${name}.cjs`), format: "cjs", codeSplitting: false }));
   await b.close();

@@ -1,0 +1,4 @@
+vendor/sommerwire/engine.js text eol=lf
+vendor/galerkin/bridge.rs text eol=lf
+vendor/galerkin/*.gz binary
+vendor/galerkin/*.wasm binary

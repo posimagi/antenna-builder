@@ -454,7 +454,7 @@ test("the interface can't have a program started that nobody chose", async ({ pa
     port.postMessage({ t: "look", id: 987, path: "C:\\Windows\\System32\\where.exe" });
     return { engines: s.engines.map((e) => e.name), engine: s.engine, error: (await answer).error };
   });
-  expect(said.error).toBe("This program wasn't chosen as an engine."); expect(said.engines).toEqual(["NEC-2"]); expect(said.engine).not.toContain("where.exe");
+  expect(said.error).toBe("This program wasn't chosen as an engine."); expect(said.engines).toEqual(["NEC-2", "Galerkin", "Sommerwire"]); expect(said.engine).not.toContain("where.exe");
 });
 
 test("the drawing can be made larger, moved, and worked in at any size", async ({ page }) => {
@@ -1434,7 +1434,7 @@ test.describe("on the first launch", () => {
     await app.evaluate(({ dialog }) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: ["C:\\Windows\\System32\\where.exe"] })) as never; });
     await menu(page).getByRole("button", { name: "Add another engine" }).click();
     await expect(menu(page)).toContainText("where.exe wasn't added.");
-    expect((await page.evaluate(() => window.app.settings())).engines).toMatchObject([{ name: "NEC-2" }]);
+    expect((await page.evaluate(() => window.app.settings())).engines).toMatchObject([{ name: "NEC-2" }, { name: "Galerkin" }, { name: "Sommerwire" }]);
     await page.keyboard.press("Escape");
     await expect(box).toBeVisible();
 
@@ -1514,7 +1514,7 @@ test.describe("with an engine that comes and goes", () => {
     await expect(selector(page)).toHaveClass(/ok/); await expect(selector(page)).toContainText("NEC-2"); // it takes over
     await settled(page);
     await expect(page.locator(".add-engine")).toHaveCount(0);
-    expect((await page.evaluate(() => window.app.settings())).engines).toMatchObject([{ name: "NEC-2" }]);
+    expect((await page.evaluate(() => window.app.settings())).engines).toMatchObject([{ name: "NEC-2" }, { name: "Galerkin" }, { name: "Sommerwire" }]);
   });
 });
 

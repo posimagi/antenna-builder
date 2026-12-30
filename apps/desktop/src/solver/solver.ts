@@ -1,5 +1,8 @@
 // Runs in its own process, so that neither the interface nor the window ever waits for the engine or the arithmetic.
 
+import { join, sep } from "node:path";
+import { Worker } from "node:worker_threads";
+import { WireEngine, isWire } from "@app/engines/shared";
 import type { MessagePortMain } from "electron";
 import { calculate } from "./calculate.ts";
 import { Simulator } from "@app/analysis";
@@ -22,10 +25,23 @@ async function allowed(path: string): Promise<void> {
   if (!yes) throw new EngineError("This program wasn't chosen as an engine.");
 }
 
+async function identify(path: string) {
+  if (!isWire(path)) return recognize(path, cacheDir);
+  const engine = new WireEngine(path, (reply, died) => {
+    const file = join(__dirname, "wires", "worker.cjs").replace(`app.asar${sep}`, `app.asar.unpacked${sep}`);
+    const worker = new Worker(file);
+    worker.on("message", reply);
+    worker.on("error", e => died(String(e)));
+    worker.on("exit", code => died("Worker stopped (" + code + ")."));
+    return worker;
+  });
+  return { engine, info: await engine.detect() };
+}
+
 /** Connects to the engine at this path, or to none. */
 async function useEngine(path?: string) {
   if (path) await allowed(path);
-  const next = path ? await recognize(path, cacheDir) : null;
+  const next = path ? await identify(path) : null;
   await engine?.dispose();
   engine = next?.engine ?? null;
   info = next?.info ?? null;
@@ -37,7 +53,7 @@ async function look(path?: string): Promise<EngineInfo | null> {
   const at = path ?? (await findNec5());
   if (!at) return null;
   if (path) await allowed(path); else process.parentPort.postMessage({ t: "found", path: at });
-  const other = await recognize(at, cacheDir);
+  const other = await identify(at);
   await other.engine.dispose();
   return other.info;
 }

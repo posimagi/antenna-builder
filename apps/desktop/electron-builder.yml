@@ -6,7 +6,7 @@ artifactName: antenna-builder-${version}-${os}-${arch}.${ext}
 extraMetadata: { name: antenna-builder, homepage: "https://github.com/posimagi/antenna-builder", desktopName: antenna-builder.desktop }
 directories: { output: release, buildResources: icons }
 files: [dist/**, package.json, "!node_modules"] # dist has everything in it
-asarUnpack: [dist/nec2/**] # the threads that run NEC-2 can't read from the archive
+asarUnpack: [dist/nec2/**, dist/wires/**] # worker threads can't read from the archive
 extraResources: [{ from: ../../LICENSE, to: LICENSE.txt }]
 publish: { provider: github, owner: posimagi, repo: antenna-builder }
 toolsets: { appimage: "1.0.3" } # the usual one needs libfuse2, which new versions of Ubuntu don't have
