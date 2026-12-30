@@ -65,8 +65,8 @@ Use the engine selector in the top right. Hover over the information icon for a 
 ### Included engines
 
 - **NEC-2** is the default and works well for many antennas above ground. It cannot model buried wires.
-- **Galerkin** (beta) can model buried wires, several antenna ports, and metal boom corrections. It can take longer, particularly with many radials.
 - **Sommerwire** (beta) uses automatic segment spacing by default. It supports a single antenna port and one type of insulation per model. Use Galerkin when a metal boom correction is needed.
+- **Galerkin** (beta) can model buried wires, several antenna ports, and metal boom corrections. It can take longer, particularly with many radials.
 
 Both beta engines use lossy soil when solving for currents. Results for wires touching, very near, or below the surface can be sensitive to segment lengths, height, and insulation. Vary the calculation detail and check against another engine or measurements.
 

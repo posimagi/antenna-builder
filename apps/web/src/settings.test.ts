@@ -8,7 +8,7 @@ it("restores built-in engines and ignores desktop programs, stale update setting
     const saved = restore(initial, JSON.stringify({ engine, autoUpdate: true }));
     expect(saved.engine).toBe(["sommerwire", "galerkin"].includes(engine) ? engine : "nec2");
     expect(saved.autoUpdate).toBe(false);
-    expect(saved.engines.map(e => e.path)).toEqual(["nec2", "galerkin", "sommerwire"]);
+    expect(saved.engines.map(e => e.path)).toEqual(["nec2", "sommerwire", "galerkin"]);
   }
 });
 

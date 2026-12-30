@@ -23,6 +23,7 @@ node_modules/
 dist/
 dist-test/
 apps/desktop/release/
+/web-artifacts/
 out/
 .venv/
 __pycache__/

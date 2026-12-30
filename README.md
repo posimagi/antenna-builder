@@ -8,11 +8,11 @@ Model amateur radio antennas on your desktop or in a browser. Put together eleme
 
 [INSTALL.md](INSTALL.md) says which file to take, how to open it the first time, and how to build the app from source.
 
-Both apps run calculations locally. NEC-2 is the default. The latest source also includes **Galerkin** and **Sommerwire** as beta options in the top-right engine selector. Both can model buried radials. Check results near ground against another engine or measurements. The app calculates dishes and feedhorns itself.
+Both apps run calculations locally. NEC-2 is the default. **Sommerwire** and **Galerkin** are beta options in the top-right engine selector. Both can model buried radials. Check results near ground against another engine or measurements. The app calculates dishes and feedhorns itself.
 
 **Why download the desktop app?** If you have a separately licensed copy of NEC-5 or NEC-4.2, the desktop app can run it directly after every edit. The browser version uses copy and paste to exchange input and results with those programs. NEC-4.2 support is experimental. Neither licensed engine is included.
 
-Use **Download desktop app** beside the web engine selector to see the [available releases](https://github.com/posimagi/antenna-builder/releases). Desktop version 0.2.0 predates the two beta engines.
+Use **Download desktop app** beside the web engine selector to see the [available releases](https://github.com/posimagi/antenna-builder/releases).
 
 ## Files
 

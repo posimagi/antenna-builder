@@ -12,6 +12,12 @@ const label = (e: Pick<KnownEngine, "name" | "version">) => `${e.name} ${e.versi
 const same = (a: string, b?: string) => a.toLowerCase() === b?.toLowerCase();
 const chosen = (s: Settings) => s.engines.find((e) => same(e.path, engineOf(s)));
 
+const guidance: Record<string, string> = {
+  "NEC-2": "Fastest. Decent accuracy when no elements are near the ground.",
+  Sommerwire: "Typically more accurate than NEC-2 when no elements are near the ground.",
+  Galerkin: "Typically more accurate for elements near, on, or below ground.",
+};
+
 /** Why there are no results while the chosen engine can't be used. */
 export function lostEngine(s: Settings, problem = ""): string {
   const e = chosen(s);
@@ -47,6 +53,7 @@ function remove(path: string) {
 export function Engines() {
   const engine = useApp((s) => s.engine), settings = useApp((s) => s.settings), busy = useApp((s) => s.dialog !== null), { engines } = settings;
   const menu = useRef<HTMLDivElement>(null), [open, setOpen] = useState(false);
+  const [tip, setTip] = useState<string | null>(null);
   /** The file being tried, and what was wrong with the last one. */
   const [trying, setTrying] = useState<string | null>(null), [problem, setProblem] = useState("");
   /** The one in the usual places. Undefined until that has been looked at. */
@@ -91,11 +98,25 @@ export function Engines() {
           <div className="actions">{found ? <button className="primary" onClick={() => add(found)}>Use {label(found)}</button> : <button className="primary" onClick={() => void browse()}>Connect it</button>}<button onClick={() => choose(own.path)}>Keep NEC-2</button></div></div>
       </div>}
 
-      <div id="engines" popover="auto" ref={menu} className="menu" role="group" aria-label="Engines" onToggle={(e) => { setOpen(e.newState === "open"); if (e.newState === "open") setProblem(""); }}>
+      <div id="engines" popover="auto" ref={menu} className="menu" role="group" aria-label="Engines" onToggle={(e) => { setTip(null); setOpen(e.newState === "open"); if (e.newState === "open") setProblem(""); }}>
         <ul>{engines.map((e) => (
           <li key={e.path}>
             <button className="pick" aria-pressed={e === known} title={e === known && engine?.ok ? "" : e === known ? "Try again" : "Use this engine"} onClick={() => { if (e === known && engine?.ok) menu.current?.hidePopover(); else choose(e.path); }}>
               <b>{label(e)}</b> <span className={state(e) === "not connected" ? "wrong" : "muted"}>{state(e)}</span><span className="path">{e.included ? "Included" : e.path}</span></button>
+            {e.included && guidance[e.name] && <>
+              <button className="engine-info" aria-label={"About " + e.name} aria-describedby={"tip-" + e.name}
+                onPointerEnter={event => { if (event.pointerType === "mouse") setTip(e.name); }}
+                onPointerLeave={event => { if (event.pointerType === "mouse" && !event.currentTarget.matches(":focus-visible")) setTip(null); }}
+                onFocus={event => { if (event.currentTarget.matches(":focus-visible")) setTip(e.name); }}
+                onBlur={() => setTip(null)}
+                onClick={() => setTip(e.name)}
+                onKeyDown={event => { if (event.key === "Escape" && tip) { event.preventDefault(); event.stopPropagation(); setTip(null); } }}>
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+                  <circle cx="10" cy="10" r="8" /><path d="M10 9v5" /><circle cx="10" cy="6" r="1" fill="currentColor" stroke="none" />
+                </svg>
+              </button>
+              <span className="engine-tip" role="tooltip" id={"tip-" + e.name} hidden={tip !== e.name}>{guidance[e.name]}</span>
+            </>}
             {!e.included && <button className="x" aria-label={`Remove ${label(e)} from the list`} title="Remove from the list. The program isn't deleted." onClick={() => remove(e.path)}>×</button>}
           </li>))}
         {web && (["NEC-5", "NEC-4.2"] as const).map(kind => (

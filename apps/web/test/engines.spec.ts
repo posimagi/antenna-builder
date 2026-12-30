@@ -8,6 +8,27 @@ async function pick(page: Page, name: string) {
   await expect(engine(page)).toContainText(name);
 }
 
+test("the three built-in engines explain their uses without switching engines", async ({ page }) => {
+  await page.goto("./");
+  await engine(page).click();
+  const menu = page.locator("#engines");
+  await expect(menu.locator(".pick b")).toHaveText(["NEC-2", "Sommerwire beta", "Galerkin beta", "NEC-5", "NEC-4.2"]);
+  const tip = menu.getByRole("tooltip");
+  const about = (name: string) => menu.getByRole("button", { name: "About " + name });
+  await about("NEC-2").hover();
+  await expect(tip).toContainText("Fastest");
+  await menu.locator(".pick").first().hover();
+  await expect(tip).toHaveCount(0);
+  await menu.locator(".pick").nth(1).focus();
+  await page.keyboard.press("Tab");
+  await expect(tip).toContainText("no elements are near the ground");
+  await page.keyboard.press("Escape");
+  await expect(tip).toHaveCount(0);
+  await about("Galerkin").click();
+  await expect(tip).toContainText("near, on, or below ground");
+  await expect(engine(page)).toContainText("NEC-2");
+});
+
 test("the download link precedes the engine picker, and engine choices persist", async ({ page }) => {
   await page.goto("./");
   await dipole(page);

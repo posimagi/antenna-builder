@@ -6,8 +6,8 @@ import { Pool, type Runner } from "./pool.ts";
 import { Cancelled, type Engine, EngineError, type EngineInfo, type FrequencyResult, type Grid, type Job } from "./types.ts";
 
 export const WIRES = [
-  { path: "galerkin", name: "Galerkin", version: "beta", included: true },
   { path: "sommerwire", name: "Sommerwire", version: "beta", included: true },
+  { path: "galerkin", name: "Galerkin", version: "beta", included: true },
 ] as const;
 export type WireId = typeof WIRES[number]["path"];
 export const isWire = (path?: string): path is WireId => WIRES.some(w => w.path === path);
