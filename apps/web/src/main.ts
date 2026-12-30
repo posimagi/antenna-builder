@@ -3,7 +3,7 @@ import { BrowserFiles, download, type Pickers } from "./files.ts";
 import { Connection } from "./connection.ts";
 import { Preferences } from "./settings.ts";
 import { LocalFiles } from "./storage.ts";
-import { check, licenses, reload, watchForUpdates } from "./updates.ts";
+
 import "./web.css";
 
 const scope = "antenna-builder:" + new URL(".", location.href).pathname;
@@ -42,11 +42,16 @@ window.app = {
   saveFile: files.save,
   exportText: download,
   setTitle(title, unsaved) { document.title = (unsaved ? "• " : "") + title; },
-  licenses,
+  async licenses() {
+    const running = document.querySelector<HTMLMetaElement>('meta[name="antenna-builder"]')!.content;
+    const response = await fetch("./assets/licenses-" + running + ".json");
+    if (!response.ok) throw new Error("Try again when connected.");
+    return response.json();
+  },
   onSolverGone: solver.onSolverGone,
   connectSolver: solver.connect,
-  checkUpdates: check, getUpdate: reload, onUpdate() {},
-  // The browser owns the window. There is only one built-in engine.
+  checkUpdates: async () => ({ state: "none" }), async getUpdate() {}, onUpdate() {},
+  // The browser owns the window.
   resetWindow() {}, onClosing() {}, closeNow() {}, exit() {},
   browseEngine: async () => null, openChromiumLicenses: async () => {},
 };
@@ -57,7 +62,6 @@ window.addEventListener("beforeunload", e => {
 try {
   await import("../../desktop/src/renderer/main.tsx");
   localFiles.watch();
-  watchForUpdates();
 } catch (error) {
   const status = document.querySelector(".loading p");
   if (status) status.textContent = "The editor couldn't load. Try a fresh copy of the page in an up-to-date browser.";

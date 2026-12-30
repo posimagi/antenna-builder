@@ -7,6 +7,6 @@ it("only restores valid browser preferences from storage", () => {
   expect(restore(initial, "{")).toEqual(restore(initial, null));
   expect(restore(initial, JSON.stringify({
     panes: { left: -1, right: 120, view: 0.4, unseen: 0.7 }, units: "feet", region: "global", started: true,
-    engine: "unknown", engines: [{}], theme: "blue", autoUpdate: 0, zoom: 12, folder: "folder", keepLocal: true,
-  }))).toEqual({ ...initial, units: "feet", region: "global", started: true, engine: "nec2", autoUpdate: true, keepLocal: false, panes: { view: 0.4 } });
+    engine: "unknown", engines: [{}], theme: "blue", autoUpdate: true, zoom: 12, folder: "folder", keepLocal: true,
+  }))).toEqual({ ...initial, units: "feet", region: "global", started: true, engine: "nec2", autoUpdate: false, keepLocal: false, panes: { view: 0.4 } });
 });

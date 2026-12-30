@@ -68,7 +68,7 @@ export const MENUS: Menu[] = [
   ] },
   { label: "Help", sections: [
     { items: [{ label: "Keyboard shortcuts", keys: "?", run: () => openDialog("keys") }] },
-    { items: [{ label: "Check for updates", run: () => openDialog("updates") }, { label: "Check for updates automatically", toggle: true, on: (s) => s.settings.autoUpdate, run: () => void changeSettings({ autoUpdate: !useApp.getState().settings.autoUpdate }) }] },
+    ...desktop({ items: [{ label: "Check for updates", run: () => openDialog("updates") }, { label: "Check for updates automatically", toggle: true, on: (s) => s.settings.autoUpdate, run: () => void changeSettings({ autoUpdate: !useApp.getState().settings.autoUpdate }) }] }),
     { items: [{ label: "Report an issue…", run: () => openDialog("report") }] },
     { items: [{ label: "About", run: () => openDialog("about") }] },
   ] },

@@ -1,5 +1,7 @@
 /* Use the whole tab. On smaller screens the workspace buttons switch the central pane. */
 html body .app[data-layout] { height:100dvh }
+.desktop-download { display:inline-flex; align-items:center; gap:5px; padding:5px 9px; border:1px solid var(--line); border-radius:6px; font-size:13px; font-weight:600; color:var(--elec); text-decoration:none; white-space:nowrap }
+.desktop-download:hover, .desktop-download:focus-visible { border-color:currentColor }
 .app[data-layout] .drop { max-height:calc(100dvh - 54px); overflow:auto }
 .app[data-layout] .list { max-width:calc(100vw - 16px); position-try-fallbacks:flip-inline }
 @supports not (top:anchor(bottom)) {
