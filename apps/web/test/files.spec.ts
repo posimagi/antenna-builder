@@ -41,7 +41,6 @@ test("a local calculation survives a round trip through the browser's downloads"
 
 test("direct saves prompt before replacing external edits and keep changes on cancel", async ({ page }) => {
   await direct(page);
-  await page.goto("./");
   await dipole(page);
   const title = page.getByLabel("Project name");
   await title.fill("First");

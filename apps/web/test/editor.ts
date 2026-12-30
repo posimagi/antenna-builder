@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 export async function menu(page: Page, top: string, item: string) {
   await page.getByRole("menuitem", { name: top, exact: true }).click();
@@ -28,4 +28,14 @@ export async function direct(page: Page) {
     const pick = async () => (await navigator.storage.getDirectory()).getFileHandle("test.yaml", { create: true });
     Object.assign(window, { showOpenFilePicker: async () => [await pick()], showSaveFilePicker: pick });
   });
+  await page.goto("./");
+  // Some WebKit builds expose getDirectory but reject it in a private browsing context.
+  // They still run the ordinary download and upload tests.
+  if (page.context().browser()?.browserType().name() === "webkit") {
+    const supported = await page.evaluate(async () => {
+      try { await navigator.storage.getDirectory(); return true; }
+      catch { return false; }
+    });
+    test.skip(!supported, "WebKit's private context has no file system for picker fixtures.");
+  }
 }

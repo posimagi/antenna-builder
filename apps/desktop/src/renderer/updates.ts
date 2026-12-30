@@ -13,7 +13,8 @@ export async function checkUpdates(quiet = false): Promise<void> {
   if (now === "checking" || now === "loading" || now === "ready") return;
   if (!quiet) put({ state: "checking" });
   const r = await window.app.checkUpdates().catch((e: Error): UpdateCheck => ({ state: "failed", why: e.message }));
-  if (!quiet || r.state === "available") put(r);
+  // A site can roll back a deployment while the tab is open.
+  if (!quiet || r.state === "available" || (web && now === "available" && r.state === "none")) put(r);
 }
 
 let listening = false;

@@ -4,6 +4,20 @@ import { copies, dipole, menu } from "./editor.ts";
 const metadata = "**/version.json?*";
 const newId = "0123456789abcdef";
 
+test("returning to the tab clears an update notice after a rollback", async ({ page }) => {
+  await page.route(metadata, route => route.fulfill({ json: { id: newId, version: "0.2.0" } }));
+  await page.goto("./");
+  const notice = page.getByRole("button", { name: "Update available" });
+  await expect(notice).toBeVisible();
+  await page.unroute(metadata);
+  await page.evaluate(() => {
+    const now = Date.now() + 6 * 60_000;
+    Date.now = () => now;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(notice).toHaveCount(0);
+});
+
 test("the running build, source and license list work at a nested URL", async ({ page }) => {
   await page.goto("./");
   const response = await page.request.get("./version.json");
