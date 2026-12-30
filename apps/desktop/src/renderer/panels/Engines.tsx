@@ -98,7 +98,8 @@ export function Engines() {
           <div className="actions">{found ? <button className="primary" onClick={() => add(found)}>Use {label(found)}</button> : <button className="primary" onClick={() => void browse()}>Connect it</button>}<button onClick={() => choose(own.path)}>Keep NEC-2</button></div></div>
       </div>}
 
-      <div id="engines" popover="auto" ref={menu} className="menu" role="group" aria-label="Engines" onToggle={(e) => { setTip(null); setOpen(e.newState === "open"); if (e.newState === "open") setProblem(""); }}>
+      <div id="engines" popover="auto" ref={menu} className="menu" role="group" aria-labelledby="engines-heading" onToggle={(e) => { setTip(null); setOpen(e.newState === "open"); if (e.newState === "open") setProblem(""); }}>
+        <h2 id="engines-heading">Engines</h2>
         <ul>{engines.map((e) => (
           <li key={e.path}>
             <button className="pick" aria-pressed={e === known} title={e === known && engine?.ok ? "" : e === known ? "Try again" : "Use this engine"} onClick={() => { if (e === known && engine?.ok) menu.current?.hidePopover(); else choose(e.path); }}>

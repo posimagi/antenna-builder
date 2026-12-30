@@ -83,6 +83,7 @@ header label select{color:var(--ink)}header label:has(.soil){display:inline-flex
 .engine.bad,.engine.bad:hover{background:var(--alarm);border-color:var(--alarm);color:#fff;font-weight:600}
 .menu{position-anchor:--engine;inset:auto;top:anchor(bottom);right:anchor(right);margin:6px 0 0;width:min(480px,94vw);padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 10px 30px rgb(0 0 0/.25)}
 .menu:popover-open{display:flex;flex-direction:column;gap:10px}.menu ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}.menu li{display:flex;align-items:center;gap:4px}.menu .actions{margin:0}.menu .path{display:block}
+.app .menu h2{padding:0 2px;font-size:14px;color:var(--ink)}
 .menu li:has(.engine-info){position:relative}
 .menu li:has(.engine-info) .pick{padding-right:48px}
 .engine-info{position:absolute;right:6px;display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:50%;padding:0;background:transparent;color:var(--elec)}

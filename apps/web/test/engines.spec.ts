@@ -11,7 +11,8 @@ async function pick(page: Page, name: string) {
 test("the three built-in engines explain their uses without switching engines", async ({ page }) => {
   await page.goto("./");
   await engine(page).click();
-  const menu = page.locator("#engines");
+  const menu = page.getByRole("group", { name: "Engines" });
+  await expect(menu.getByRole("heading", { name: "Engines" })).toBeVisible();
   await expect(menu.locator(".pick b")).toHaveText(["NEC-2", "Sommerwire beta", "Galerkin beta", "NEC-5", "NEC-4.2"]);
   const tip = menu.getByRole("tooltip");
   const about = (name: string) => menu.getByRole("button", { name: "About " + name });
