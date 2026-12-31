@@ -10,8 +10,10 @@ async function pick(page: Page, name: string) {
 
 test("the three built-in engines explain their uses without switching engines", async ({ page }) => {
   await page.goto("./");
-  await engine(page).click();
+  // The button shrinks when "Connecting to NEC-2…" changes to "NEC-2".
+  await page.getByRole("button", { name: "NEC-2", exact: true }).click();
   const menu = page.getByRole("group", { name: "Engines" });
+  await expect(menu).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(page.locator(".new")).toBeVisible();
