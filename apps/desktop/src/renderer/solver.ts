@@ -160,7 +160,8 @@ export function startSolver() {
     disconnectSolver();
     port = e.ports[0];
     port.onmessage = (x) => hear(x.data as FromSolver);
-    connect(wanted);
+    // Keep the pasted result until the user changes the project, band, frequency, or engine.
+    if (get().engine?.id !== "manual") connect(wanted);
   });
   useApp.subscribe((s, was) => {
     if (s.engine?.id === "manual" && (s.project !== was.project || s.band !== was.band || s.focus !== was.focus)) {

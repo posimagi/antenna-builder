@@ -111,12 +111,7 @@ function sampleReport(deck: string) {
   return rows.join("\r\n");
 }
 
-test("an edit after a pasted report reconnects a stopped solver", async ({ page }) => {
-  await page.route("**/assets/solver-*.js", route => route.abort());
-  await page.goto("./");
-  await dipole(page);
-  await expect(page.getByRole("button", { name: "Restart calculations" })).toBeVisible();
-  await page.unroute("**/assets/solver-*.js");
+async function pasteWhileConnecting(page: Page) {
   await engine(page).click();
   await page.getByRole("button", { name: "NEC-4.2 External, copy and paste" }).click();
   const dialog = page.getByRole("dialog");
@@ -125,10 +120,54 @@ test("an edit after a pasted report reconnects a stopped solver", async ({ page 
   await dialog.getByText("Paste report", { exact: true }).click();
   await expect(engine(page)).toContainText("NEC-4.2 pasted");
   expect(await swr(page)).toBeCloseTo(1, 2);
-  await page.getByLabel("Project name").fill("Reconnected");
-  await expect(engine(page)).toContainText("NEC-2", { timeout: 4000 });
-  expect(await swr(page)).toBeCloseTo(1.42, 1);
-});
+}
+
+for (const state of ["stopped", "late", "failed"] as const) {
+  test(`a pasted report survives a ${state} solver until the next edit`, async ({ page }) => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let requests = 0;
+    const solver = "**/assets/solver-*.js";
+    if (state === "failed") await page.addInitScript(() => {
+      let failures = 0;
+      window.Worker = class extends Worker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          if (String(url).includes("/solver-")) this.addEventListener("error", () => {
+            document.body.dataset.failures = String(++failures);
+          });
+        }
+      };
+    });
+    await page.route(solver, async route => {
+      requests++;
+      if (state !== "stopped") await gate;
+      if (state === "late") await route.continue();
+      else await route.abort();
+    });
+    await page.goto("./");
+    await dipole(page);
+    await expect.poll(() => requests).toBeGreaterThan(0);
+    if (state === "stopped") await expect(page.getByRole("button", { name: "Restart calculations" })).toBeVisible();
+    await pasteWhileConnecting(page);
+    if (state === "late") {
+      await page.evaluate(() => {
+        window.addEventListener("message", e => {
+          if (e.data === "solver-port") document.body.dataset.connected = "yes";
+        });
+      });
+    }
+    release();
+    if (state === "late") await expect(page.locator("body")).toHaveAttribute("data-connected", "yes");
+    if (state === "failed") await expect(page.locator("body")).toHaveAttribute("data-failures", "2");
+    await page.unrouteAll({ behavior: "wait" });
+    await expect(engine(page)).toContainText("NEC-4.2 pasted");
+    expect(await swr(page)).toBeCloseTo(1, 2);
+    await page.getByLabel("Project name").fill("Reconnected");
+    await expect(engine(page)).toContainText("NEC-2", { timeout: 4000 });
+    expect(await swr(page)).toBeCloseTo(1.42, 1);
+  });
+}
 
 test("a matching pasted result is shown until the next edit even without clipboard permission", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));

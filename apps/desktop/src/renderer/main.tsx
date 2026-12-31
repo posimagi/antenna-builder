@@ -19,6 +19,7 @@ useApp.subscribe((s, before) => { if (s.settings.theme !== before.settings.theme
 window.app.onClosing(() => { void mayLeave().then((ok) => { if (ok) window.app.closeNow(); }); });
 window.app.onSolverGone(() => {
   disconnectSolver();
+  if (useApp.getState().engine?.id === "manual") return;
   useApp.setState({ engine: null, busy: false, fresh: false, answers: {}, engineIssues: [], unfit: {}, stability: null,
     failure: { message: "The part of the app that runs the calculations keeps stopping. Save your work and start the app again.", raw: "" } });
 });
