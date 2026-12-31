@@ -23,7 +23,7 @@ function keys(e: KeyboardEvent) {
   if (useApp.getState().dialog || useApp.getState().question) return;
   const el = e.target as HTMLElement;
   // A popover can leave focus on its trigger. Escape should close only the popover.
-  if (el.closest("[popover]") || document.querySelector("[popover=auto]:popover-open")) return;
+  if (el.closest("[popover]") || (e.key === "Escape" && document.querySelector("[popover=auto]:popover-open"))) return;
   // A text field keeps its keys while something is being typed. Otherwise, it only needs those without Ctrl, and so does a list.
   const text = el.matches("textarea,input:not([type=checkbox],[type=radio])");
   const field = text && (el.hasAttribute("data-draft") || useApp.getState().gesture) ? "typing" : text || el.tagName === "SELECT" ? "idle" : null;

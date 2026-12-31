@@ -120,9 +120,13 @@ export function connect(path?: string) {
   wanted = path;
   asked.main = asked.back = checking = null;
   waiting = false;
-  const manual = get().engine?.id === "manual";
+  const engine = get().engine;
+  const manual = engine?.id === "manual";
   set({ engine: undefined, engineIssues: [], stability: null, ...(manual ? { answers: {}, fresh: false } : {}), ...(dipole ? { pinned: null } : {}) });
-  send({ t: "engine", path });
+  // A report can be read even when the solver worker failed to start.
+  // A new port will connect to the latest wanted engine when it arrives.
+  if (!port && (manual || engine === null)) window.app.connectSolver();
+  else send({ t: "engine", path });
 }
 
 /** A pasted calculation stays on screen until the model, band, frequency, or engine changes. */

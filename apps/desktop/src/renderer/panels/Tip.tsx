@@ -36,8 +36,10 @@ function touchHelp(open: (target: Element, touch: boolean) => void) {
     held = undefined;
     skipClick = false;
     if (e.pointerType !== "touch" || !e.isPrimary || !(e.target instanceof Element)) return;
+    if (e.target.closest("input, select, textarea, a, dialog, .diagram")) return;
     const target = e.target.closest("[title], [aria-description]");
-    if (!target || target.closest("input, select, textarea, a, dialog, .diagram")) return;
+    const button = e.target.closest("button");
+    if (!target || (button && target !== button)) return;
     if (!target.matches("button, .tile, .field label, output, .losses tr, .losses td, .all-bands small")) return;
     held = { target, id: e.pointerId, x: e.clientX, y: e.clientY, start: e.timeStamp };
   }, options);

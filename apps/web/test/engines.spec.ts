@@ -111,6 +111,25 @@ function sampleReport(deck: string) {
   return rows.join("\r\n");
 }
 
+test("an edit after a pasted report reconnects a stopped solver", async ({ page }) => {
+  await page.route("**/assets/solver-*.js", route => route.abort());
+  await page.goto("./");
+  await dipole(page);
+  await expect(page.getByRole("button", { name: "Restart calculations" })).toBeVisible();
+  await page.unroute("**/assets/solver-*.js");
+  await engine(page).click();
+  await page.getByRole("button", { name: "NEC-4.2 External, copy and paste" }).click();
+  const dialog = page.getByRole("dialog");
+  const text = sampleReport(await dialog.getByLabel("Engine input").inputValue());
+  await page.evaluate(value => Object.defineProperty(navigator, "clipboard", { value: { readText: async () => value } }), text);
+  await dialog.getByText("Paste report", { exact: true }).click();
+  await expect(engine(page)).toContainText("NEC-4.2 pasted");
+  expect(await swr(page)).toBeCloseTo(1, 2);
+  await page.getByLabel("Project name").fill("Reconnected");
+  await expect(engine(page)).toContainText("NEC-2", { timeout: 4000 });
+  expect(await swr(page)).toBeCloseTo(1.42, 1);
+});
+
 test("a matching pasted result is shown until the next edit even without clipboard permission", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
   await page.goto("./");

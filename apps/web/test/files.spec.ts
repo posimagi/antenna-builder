@@ -29,6 +29,10 @@ test("a local calculation survives a round trip through the browser's downloads"
   expect(buffer.toString()).toContain("9.4 m");
   await page.getByText("Keep editing").click();
   await expect(page.locator(".unsaved")).toBeVisible();
+  const picker = page.locator("header .engine");
+  await picker.click();
+  await expect(page.locator("#engines")).toBeVisible();
+  await picker.focus();
   await page.keyboard.press("Control+s");
   await page.getByText("Yes, it's saved").click();
   await expect(page.locator(".unsaved")).toHaveCount(0);

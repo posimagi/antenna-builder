@@ -27,5 +27,5 @@ test("the running build, source, and license list work at a nested URL", async (
   expect(await page.getByText("Source code", { exact: true }).getAttribute("href")).toContain("/tree/" + commit);
   await page.getByText("Read their licenses").click();
   await expect(page.locator(".legal")).toContainText("nec2c-wasm");
-  for (const name of ["react", "galerkin", "sommerwire"]) await expect(page.locator(".legal")).toContainText(name);
+  for (const name of ["react", "galerkin", "sommerwire", "complex-bessel", "rayon"]) await expect(page.locator(".legal")).toContainText(name);
 });

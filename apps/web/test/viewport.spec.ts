@@ -95,6 +95,12 @@ test.describe("touch", () => {
     await expect(pane(page, "Blocks")).toHaveAttribute("aria-pressed", "true");
     await pane(page, "Settings").tap();
     await expect(page.locator(".inspector .name")).toBeVisible();
+    const field = page.locator(".inspector .field label[title]").first();
+    await field.tap();
+    await expect(page.locator(".tip-box")).toBeVisible();
+    await page.locator(".inspector .field input").first().tap();
+    await expect(page.locator(".tip-box")).toBeHidden();
+    await expect(page.locator(".inspector .field input").first()).toBeFocused();
     await page.getByRole("button", { name: "Bands", exact: true }).tap();
     await page.locator("#band-list").getByText("40 m · 7 MHz", { exact: true }).tap();
     await expect(page.locator(".band.on button").first()).toHaveText("40 m");
