@@ -64,16 +64,15 @@ test("a phone can edit, see results and switch views without losing the project"
   expect(errors).toEqual([]);
 });
 
-test("View zoom scales the editor and leaves the browser shortcuts available", async ({ page }) => {
+test("View offers only Reset interface and leaves browser zoom shortcuts available", async ({ page }) => {
   await page.goto("./");
-  const title = page.getByLabel("Project name");
-  const width = async () => (await title.boundingBox())!.width;
-  const original = await width();
-  await menu(page, "View", "Zoom in");
-  await expect.poll(width).toBeGreaterThan(original);
-  await fits(page);
-  await menu(page, "View", "Zoom out");
-  await expect.poll(width).toBeCloseTo(original, 0);
+  await page.getByRole("menuitem", { name: "View", exact: true }).click();
+  const view = page.getByRole("menu", { name: "View" });
+  await expect(view.getByRole("menuitem")).toHaveText(["Reset interface…"]);
+  await view.getByRole("menuitem").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
   await dipole(page);
   const drawing = page.locator("svg.diagram");
   await expect(drawing).toBeVisible();
@@ -83,13 +82,11 @@ test("View zoom scales the editor and leaves the browser shortcuts available", a
   ]);
   expect(prevented).toEqual([false, false, false, false]);
   await expect(drawing).not.toHaveClass(/zoomed/);
-  for (let i = 0; i < 5; i++) await menu(page, "View", "Zoom in");
-  await expect(pane(page, "Blocks")).toBeInViewport();
-  await expect(page.getByRole("button", { name: "Theme" })).toBeInViewport();
-  await fits(page);
-  await menu(page, "View", "Reset zoom");
-  await expect.poll(width).toBeCloseTo(original, 0);
-  await expect(drawing).toBeVisible();
+  const controls = page.getByRole("group", { name: "Zoom of the drawing" });
+  await controls.getByRole("button", { name: "Zoom in" }).click();
+  await expect(drawing).toHaveClass(/zoomed/);
+  await controls.getByRole("button", { name: "Fit" }).click();
+  await expect(drawing).not.toHaveClass(/zoomed/);
 });
 
 test("the issue form sends both fields to a GitHub draft", async ({ page }) => {

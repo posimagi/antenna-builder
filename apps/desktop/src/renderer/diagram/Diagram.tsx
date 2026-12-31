@@ -4,7 +4,7 @@ import { areasOf, type BlockType, cableAt, canConnect, connect, endIds, format, 
 import { addPart, type Between, duplicatePart, mountOn, type PartId, partOf, removePart } from "@app/parts";
 import { someWatts } from "../charts/scale.ts";
 import { web } from "../platform.ts";
-import { beginGesture, edit, endGesture, mostZoom, pageScale, select, selectLine, units, useApp } from "../store.ts";
+import { beginGesture, edit, endGesture, mostZoom, select, selectLine, units, useApp } from "../store.ts";
 import { type Bar, BOX, brief, curve, type End, layout, PAIR, type Pin, type Plug, pointOf, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
 
 /** While something is being dragged, Esc puts it back, and other keys do nothing. */
@@ -207,7 +207,7 @@ export function Diagram() {
     if (!d) return;
     if (!(e.buttons & 1)) { cancel(); return; } // the button was let go while another program had the mouse
     if (d.t === "pan") {
-      const s = view.zoom * share * pageScale(), x = e.clientX - d.from.x, y = e.clientY - d.from.y;
+      const s = view.zoom * share, x = e.clientX - d.from.x, y = e.clientY - d.from.y;
       if (d.moved || Math.hypot(x, y) > 3) { d.moved = true; goTo({ x: d.mid.x - x / s, y: d.mid.y - y / s }); }
       return;
     }

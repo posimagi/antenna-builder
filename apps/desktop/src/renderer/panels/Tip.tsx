@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { web } from "../platform.ts";
-import { pageScale } from "../store.ts";
 
 /** Native tooltips cover the mouse. Show the same help for keyboard focus and touch. */
 export function Tip() {
@@ -16,9 +15,8 @@ export function Tip() {
       el.textContent = about;
       el.showPopover();
       const at = (around ?? t).getBoundingClientRect(), { offsetWidth: w, offsetHeight: h } = el;
-      const scale = pageScale(), left = at.left / scale, bottom = at.bottom / scale;
-      el.style.left = `${Math.max(8, Math.min(left, innerWidth / scale - w - 8))}px`;
-      el.style.top = `${bottom + 6 + h < innerHeight / scale ? bottom + 6 : Math.max(8, at.top / scale - h - 6)}px`;
+      el.style.left = `${Math.max(8, Math.min(at.left, innerWidth - w - 8))}px`;
+      el.style.top = `${at.bottom + 6 + h < innerHeight ? at.bottom + 6 : Math.max(8, at.top - h - 6)}px`;
     };
     const key = (e: KeyboardEvent) => { clicked = false; if (e.key === "Escape") hide(); }, press = () => { clicked = true; hide(); }, leave = () => { away = document.activeElement !== null && document.activeElement !== document.body; hide(); };
     addEventListener("focusin", show); addEventListener("focusout", hide); addEventListener("keydown", key, true); addEventListener("scroll", hide, true); addEventListener("pointerdown", press, true); addEventListener("input", hide, true); addEventListener("blur", leave);

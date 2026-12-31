@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { type Part, PARTS } from "@app/parts";
 import { dropZone, insertPart, useEsc } from "../diagram/Diagram.tsx";
-import { openDialog, pageScale, showDrawing } from "../store.ts";
+import { openDialog, showDrawing } from "../store.ts";
 
 /** Two columns of about the same height, so that the list fits above the settings without scrolling. */
 const COLUMNS = [["Supports", "Antenna"], ["On the antenna", "Feedline", "Shack"]] as const;
@@ -26,8 +26,7 @@ export function Palette() {
                 f.moved = dragged.current = true;
                 showDrawing();
                 dropZone.find?.(e.clientX, e.clientY, p.id);
-                const scale = pageScale();
-                setGhost({ part: p, x: e.clientX / scale, y: e.clientY / scale });
+                setGhost({ part: p, x: e.clientX, y: e.clientY });
               }}
               onPointerUp={(e) => {
                 const f = from.current;

@@ -1,12 +1,5 @@
 /* Use the whole tab. On smaller screens the workspace buttons switch the central pane. */
-#root {
-  zoom:var(--page-zoom,1);
-  height:calc(100dvh / var(--page-zoom,1));
-  container:workspace / size;
-  min-width:250px;
-  min-height:310px;
-}
-html body .app[data-layout] { height:100% }
+html body .app[data-layout] { height:100dvh }
 .engine-controls { display:flex; align-items:center; gap:12px; margin-left:auto; max-width:100% }
 .theme-toggle { anchor-name:--theme; display:grid; place-items:center; width:34px; height:34px; padding:0; border-radius:50% }
 .theme-toggle:is(:hover,[aria-expanded=true]) { background:var(--hover); border-color:var(--accent) }
@@ -31,32 +24,31 @@ html body .app[data-layout] { height:100% }
 }
 .desktop-download { display:inline-flex; align-items:center; gap:5px; padding:5px 9px; border:1px solid var(--line); border-radius:6px; font-size:13px; font-weight:600; color:var(--accent); text-decoration:none; white-space:nowrap }
 .desktop-download:hover, .desktop-download:focus-visible { color:var(--accent-strong); border-color:currentColor }
-.app[data-layout] .drop { max-height:calc(100cqh - 54px); overflow:auto }
-.app[data-layout] .list { max-width:calc(100cqw - 16px); position-try-fallbacks:flip-inline }
+.app[data-layout] .drop { max-height:calc(100dvh - 54px); overflow:auto }
+.app[data-layout] .list { max-width:calc(100vw - 16px); position-try-fallbacks:flip-inline }
 @supports not (top:anchor(bottom)) {
   .app[data-layout] .list { position:fixed; inset:0; margin:auto }
 }
 .app[data-layout] header .bands { max-height:84px; overflow:auto }
 .app[data-layout] .band { flex:none }
 .app[data-layout] .local-file { overflow-wrap:anywhere }
-.app[data-layout] dialog { width:min(560px,92cqw); max-height:90cqh; overflow:auto }
-.app[data-layout] dialog.wide { width:min(820px,94cqw) }
+.app[data-layout] dialog { max-height:90dvh; overflow:auto }
 .app[data-layout] .sheet { overflow-wrap:anywhere }
 .app[data-layout] :is(.legal, .deck) pre { white-space:pre-wrap }
-.app[data-layout] .legal { max-height:60cqh }
+.app[data-layout] .legal { max-height:60dvh }
 .app[data-layout] .keys { width:100% }
 
 .menu .pick svg { vertical-align:-0.16em }
 .exchange { width:100%; resize:vertical; padding:7px; white-space:pre; font:12px/1.4 monospace; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px }
-.app[data-layout] .menu { width:min(480px,94cqw); max-height:80cqh; overflow:auto; max-width:calc(100cqw - 18px) }
+.app[data-layout] .menu { max-height:80dvh; overflow:auto; max-width:calc(100vw - 18px) }
 @supports not (top:anchor(bottom)) {
   .app[data-layout] .menu { position:fixed; inset:0; margin:auto }
 }
-@container workspace (max-width:620px) {
+@media (max-width:620px) {
   .app[data-layout] .menu { position:fixed; inset:0; margin:auto }
   .engine-controls { gap:6px }
   .engine-controls .engines { min-width:0 }
-  .theme-menu { top:calc(anchor(bottom, 90px) + 5px); max-height:calc(100cqh - 108px); overflow:auto }
+  .theme-menu { top:calc(anchor(bottom, 90px) + 5px); max-height:calc(100dvh - 108px); overflow:auto }
   .desktop-download { flex:none; max-width:43%; font-size:12px; padding:4px 6px; white-space:normal }
   .desktop-download svg { flex:none }
   .engines .engine { font-size:12px; padding-inline:5px; overflow-wrap:anywhere }
@@ -70,20 +62,10 @@ html body .app[data-layout] { height:100% }
   .menu li:has(.engine-info) .pick { padding-right:54px }
   .engine-tip { top:calc(50% + 23px) }
 }
-.app[data-layout] .tip-box { max-width:min(300px,100cqw - 16px); overflow-wrap:anywhere }
+.app[data-layout] .tip-box { max-width:min(300px,100vw - 16px); overflow-wrap:anywhere }
 
 /* Keep the panes from running off the edge after resizing a customized window. */
 .app[data-layout=wide] { --middle:320px; --below:180px }
-@container workspace (max-width:1240px) {
-  .app[data-layout=wide] { grid-template-columns:var(--left,270px) minmax(360px,1.3fr) var(--right,minmax(320px,1fr)) }
-}
-@container workspace (max-height:860px) {
-  .app[data-layout=wide] { grid-template-rows:auto var(--view,minmax(150px,1fr)) minmax(200px,1.7fr) var(--checks,auto) }
-}
-@container workspace (max-height:740px) {
-  .app[data-layout=wide] > .results { overflow-y:auto }
-  .app[data-layout=wide] .results .body { min-height:140px }
-}
 body .app[data-pane][data-layout] {
   grid-template-columns:clamp(270px,34%,315px) minmax(0,1fr);
   grid-template-rows:auto auto minmax(0,1fr) auto;
@@ -94,7 +76,7 @@ body .app[data-pane][data-layout] {
 .app[data-pane]:not([data-pane=blocks]) > .blocks,
 .app[data-pane]:not([data-pane=view]) > .view,
 .app[data-pane]:not([data-pane=results]) > .results { display:none }
-.app[data-pane] .checks { max-height:clamp(52px,12cqh,130px) }
+.app[data-pane] .checks { max-height:clamp(52px,12dvh,130px) }
 .app[data-pane] .check { overflow-wrap:anywhere }
 .app[data-pane] .new { overflow:auto }
 .app[data-pane] .choices { min-height:115px; flex-grow:1 }
@@ -132,12 +114,12 @@ body .app[data-layout=phone][data-pane] {
 .app[data-layout=phone] .menubar { position:relative; flex:1 0 250px; max-width:360px }
 .app[data-layout=phone] .entry { position:static; flex:1 }
 .app[data-layout=phone] .top { width:100%; padding:5px 4px }
-.app[data-layout=phone] .drop { width:100%; max-width:calc(100cqw - 8px); min-width:0 }
+.app[data-layout=phone] .drop { width:100%; max-width:calc(100vw - 8px); min-width:0 }
 .app[data-layout=phone] .drop kbd { margin-left:8px }
-.app[data-layout=phone] .list { position:fixed; inset:0; margin:auto; max-height:76cqh }
+.app[data-layout=phone] .list { position:fixed; inset:0; margin:auto; max-height:76dvh }
 .app[data-layout=phone] .list label { padding-block:8px }
 .app[data-layout=phone] .sheet { padding:12px 14px }
-@container workspace (max-width:530px) {
+@media (max-width:530px) {
   .app[data-layout=phone] .menubar { flex-basis:100%; max-width:none }
   .app[data-layout=phone] header .row + .row { display:grid; grid-template-columns:auto minmax(0,1fr) auto }
   .app[data-layout=phone] header .bands { flex-wrap:nowrap; overflow-x:auto }
@@ -148,28 +130,28 @@ body .app[data-layout=phone][data-pane] {
   .app[data-layout=phone] .check { padding:3px; gap:5px }
   .app[data-layout=phone] .chart figcaption { flex-wrap:wrap }
 }
-@container workspace (max-width:360px) {
+@media (max-width:360px) {
   .app .pane-nav button { font-size:12px }
   .app[data-pane] h2 { gap:4px }
   .app[data-pane] .tiles { padding-inline:6px; gap:4px }
   .app[data-pane] .tile span { font-size:11.5px }
   .app[data-pane] .keys kbd { font-size:11px; white-space:normal; overflow-wrap:anywhere }
 }
-@container workspace (max-width:300px) {
+@media (max-width:300px) {
   .app[data-layout=phone] .menubar { min-width:0 }
   .app[data-layout=phone] .top { padding-inline:2px }
   .app[data-layout=phone] .desktop-download { font-size:0; gap:0 }
   .app[data-layout=phone] .engine-controls { flex-wrap:wrap; justify-content:flex-end }
   .app[data-layout=phone] .pane-nav button { padding-inline:2px }
 }
-@container workspace (max-height:480px) {
+@media (max-height:480px) {
   .app[data-pane] .new .top-row button, .app[data-pane] .go { padding-block:4px }
   .app[data-pane] .new { gap:4px; padding:4px 8px }
   .app[data-pane] .choices { min-height:86px }
   .app[data-pane] .check { padding:0 4px }
   .app[data-pane] .checks { padding:4px }
 }
-@container workspace (max-height:480px) and (min-width:600px) {
+@media (max-height:480px) and (min-width:600px) {
   .app[data-layout=phone] .new {
     width:min(780px,100%); display:grid; grid-template-columns:174px minmax(0,1fr);
     grid-template-rows:auto auto minmax(42px,1fr) auto; gap:4px 14px;

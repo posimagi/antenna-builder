@@ -92,8 +92,6 @@ export const useApp = create<State>(() => ({
 
 const get = useApp.getState, set = useApp.setState;
 export const units = () => get().settings.units;
-// Convert pointer coordinates to editor pixels. Electron handles scaling outside the page.
-export const pageScale = () => web ? get().settings.zoom : 1;
 
 /** Swap in a project and everything that follows from it. */
 function show(p: Project, more: Partial<State> = {}) {
@@ -174,7 +172,7 @@ export async function changeSettings(patch: Partial<Settings>) {
 /** The panes, the window, and the interface scaling as they are for someone who starts the app for the first time. */
 export async function resetInterface() {
   set({ big: null, dialog: null });
-  await changeSettings({ panes: undefined, zoom: 1 });
+  await changeSettings(web ? { panes: undefined } : { panes: undefined, zoom: 1 });
   window.app.resetWindow();
 }
 
