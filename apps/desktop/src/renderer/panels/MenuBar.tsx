@@ -11,11 +11,14 @@ const blocked = () => { const s = useApp.getState(); return !!s.dialog || !!s.qu
 
 export function MenuBar() {
   const bar = useRef<HTMLDivElement>(null), before = useRef<HTMLElement | SVGElement | null>(null);
+  // A click that follows the pointer into another menu should leave that menu open.
+  const followed = useRef<number | null>(null);
   const [open, setOpen] = useState<number | null>(null), [letters, setLetters] = useState(false);
   const tops = () => [...bar.current!.querySelectorAll<HTMLButtonElement>(".top")];
   /** Where the focus was, unless that is a field: going back there would start another round of typing. */
   const remember = () => { const el = document.activeElement; if (!bar.current?.contains(el)) before.current = el && !/^(INPUT|TEXTAREA|SELECT|BODY)$/.test(el.tagName) ? (el as HTMLElement) : null; };
   const close = (back = true) => {
+    followed.current = null;
     setOpen(null); setLetters(false);
     if (!back) return;
     if (before.current?.isConnected) before.current.focus({ preventScroll: true }); else (document.activeElement as HTMLElement | null)?.blur();
@@ -70,9 +73,20 @@ export function MenuBar() {
   return (
     <div className={`menubar ${letters ? "letters" : ""}`} role="menubar" aria-label="Menus" ref={bar} onKeyDown={keys}>
       {MENUS.map((m, i) => (
-        <div key={m.label} className="entry" onPointerEnter={e => { if (e.pointerType === "mouse" && open !== null && open !== i) { setOpen(i); tops()[i].focus(); } }}>
+        <div key={m.label} className="entry" onPointerEnter={e => {
+          if (e.pointerType === "mouse" && open !== null && open !== i) {
+            followed.current = i;
+            setOpen(i);
+            tops()[i].focus();
+          }
+        }} onPointerLeave={() => { followed.current = null; }}>
           <button className="top" role="menuitem" data-label={m.label} aria-haspopup="menu" aria-expanded={open === i} tabIndex={i ? -1 : 0} onPointerDown={remember}
-            onClick={(e) => { if (open === i) close(); else if (e.detail === 0) show(i); else setOpen(i); }}><span>{m.label[0]}</span>{m.label.slice(1)}</button>
+            onClick={e => {
+              const justOpened = e.detail > 0 && followed.current === i;
+              followed.current = null;
+              if (justOpened) return;
+              if (open === i) close(); else if (e.detail === 0) show(i); else setOpen(i);
+            }}><span>{m.label[0]}</span>{m.label.slice(1)}</button>
           {open === i && <Drop menu={m} choose={choose} />}
         </div>
       ))}

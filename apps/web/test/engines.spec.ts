@@ -12,6 +12,10 @@ test("the three built-in engines explain their uses without switching engines", 
   await page.goto("./");
   await engine(page).click();
   const menu = page.getByRole("group", { name: "Engines" });
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(page.locator(".new")).toBeVisible();
+  await engine(page).click();
   await expect(menu.getByRole("heading", { name: "Engines" })).toBeVisible();
   await expect(menu.locator(".pick b")).toHaveText(["NEC-2", "Sommerwire beta", "Galerkin beta", "NEC-5", "NEC-4.2"]);
   const tip = menu.getByRole("tooltip");
@@ -122,10 +126,12 @@ test("a matching pasted result is shown until the next edit even without clipboa
   await dialog.getByText("Paste report", { exact: true }).click();
   const report = dialog.getByLabel("Engine report");
   await expect(report).toBeFocused();
-  await report.fill(text.replace(/AB-[A-F0-9]+/, "other"));
+  // Use the browser's text input path for a large, multiline paste.
+  await page.keyboard.insertText(text.replace(/AB-[A-F0-9]+/, "other"));
   await dialog.getByText("Show results").click();
   await expect(dialog.getByRole("alert")).toContainText("different run");
-  await report.fill(text);
+  await report.selectText();
+  await page.keyboard.insertText(text);
   await dialog.getByText("Show results").click();
   await expect(engine(page)).toContainText("NEC-4.2 pasted");
   expect(await swr(page)).toBeCloseTo(1, 2);

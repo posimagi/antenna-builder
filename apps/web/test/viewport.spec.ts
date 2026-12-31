@@ -33,6 +33,7 @@ test("a phone can edit, see results and switch views without losing the project"
   await expect.poll(() => swr(page)).toBeCloseTo(5, 1);
   await page.getByRole("tab", { name: "Power", exact: true }).click();
   await expect(page.locator(".losses")).toBeVisible();
+  await expect.poll(() => page.locator(".body.power").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await fits(page);
   await pane(page, "3D view").click();
   await page.getByRole("tab", { name: "Dimensions" }).click();
@@ -50,6 +51,11 @@ test("a phone can edit, see results and switch views without losing the project"
   await fits(page);
   await page.setViewportSize({ width: 844, height: 390 });
   await fits(page);
+  await page.getByRole("menuitem", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Help", exact: true }).click();
+  await expect(page.getByRole("menu", { name: "Help" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Help", exact: true }).click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await menu(page, "Help", "Keyboard shortcuts");
   await expect(page.getByRole("dialog")).toBeInViewport();
   expect(errors).toEqual([]);

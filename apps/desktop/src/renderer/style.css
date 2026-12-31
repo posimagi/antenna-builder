@@ -167,6 +167,10 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 .tabs button[aria-selected=true]{position:relative;margin-bottom:-1px;padding-bottom:7px;color:var(--ink);background:var(--panel);font-weight:600;box-shadow:inset 0 3px var(--now)}
 .legend:empty{display:none}.legend{display:flex;gap:14px;padding:6px 12px 0;font-size:12.5px;color:var(--muted)}.legend i{display:inline-block;width:16px;border-top:2.5px solid var(--now);vertical-align:middle;margin-right:6px}.legend i.pinned{border-color:var(--pinned)}
 .body{flex:1;min-height:0;overflow-y:auto;padding:6px 10px 10px}
+@media (max-height:740px){
+  .app>.results{overflow-y:auto}
+  .results .body{min-height:140px}
+}
 .chart{display:flex;flex-direction:column;height:100%}.chart .room{flex:1;min-height:130px}.chart svg{display:block;width:100%;cursor:crosshair}.chart figcaption{display:flex;align-items:start;gap:10px;margin-bottom:6px;font-size:13px;color:var(--muted)}.chart figcaption span{flex:1}.chart .swap{margin:0}
 .grid{stroke:var(--grid);fill:none;stroke-width:1}.limit{stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 4}
 .series,.grid,.limit,.cross{vector-effect:non-scaling-stroke}.series{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.series.now{stroke:var(--now)}.series.pinned{stroke:var(--pinned)}.series.untuned{stroke:var(--muted);stroke-dasharray:4 4}.series.wash{fill:var(--now);fill-opacity:.1}
@@ -181,7 +185,11 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
 caption,.about{text-align:left;color:var(--muted);padding:6px 0 3px}.about{position:sticky;left:0;margin:0}
 th,td{text-align:right;padding:2px 6px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-weight:600;color:var(--muted)}th:first-child,td:first-child{text-align:left}tr.on{background:var(--metal-fill)}
-.losses :is(th,td){padding:5px 6px}.losses th{color:inherit;font-weight:400}.losses .bar{width:36%}@container (max-width:359px){.losses .bar{display:none}}.losses i{display:block;height:9px;min-width:1px;background:var(--support)}.losses td span{display:inline-block;width:2.4em;padding-left:.35em;text-align:left}
+.losses :is(th,td){padding:5px 6px}.losses th{color:inherit;font-weight:400}.losses .bar{width:36%}@container (max-width:359px){
+  .losses .bar{display:none}
+  .losses :is(th,td){padding-inline:3px}
+  .losses th{white-space:normal;overflow-wrap:anywhere}
+}.losses i{display:block;height:9px;min-width:1px;background:var(--support)}.losses td span{display:inline-block;width:2.4em;padding-left:.35em;text-align:left}
 .losses .from-output i{background:none;box-shadow:inset 0 0 0 1px var(--support)}.losses .from-radiated i{background:var(--now)}.losses .from-radiated :is(th,td){border-top:2px solid var(--ink);border-bottom:0;font-weight:600}
 
 summary{cursor:pointer;color:var(--muted)}.scroll{overflow:auto;max-height:170px}.scroll:is(.coords,.room){flex:1;max-height:none}.scroll.coords{min-height:0;margin:0 10px 6px}.scroll thead{position:sticky;top:0;background:var(--panel)}.coords thead th[colspan]{text-align:center}.coords th span{display:block;font-weight:400}.coords :is(th,td){padding:2px 4px}.coords tr+tr th{text-align:right}

@@ -71,14 +71,15 @@ test("turning storage off removes this tab's draft without erasing other recover
 });
 
 test("storage recovers after a failed open and after the database is deleted", async ({ page }) => {
-  await page.goto("./");
-  await page.evaluate(() => {
-    const original = indexedDB.open;
-    indexedDB.open = () => {
-      indexedDB.open = original;
+  // Install the one-shot failure in the page's own JavaScript context.
+  await page.addInitScript(() => {
+    const original = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = () => {
+      IDBFactory.prototype.open = original;
       throw new DOMException("Temporarily blocked", "SecurityError");
     };
   });
+  await page.goto("./");
   await recent(page).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await page.getByText("Done", { exact: true }).click();

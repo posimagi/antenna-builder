@@ -3,6 +3,9 @@
 
 import { z } from "zod";
 
+// The renderer forbids dynamic JavaScript. Skip Zod's probe for runtime code generation there.
+if (typeof window !== "undefined") z.config({ jitless: true });
+
 export const BLOCK_TYPES = [
   "mast", "tree", "building", "anchor", "boom", "element", "wire", "radials", "counterpoise", "dish", "horn", "load", "gamma", "stub", "network", "tuner", "transformer", "feedline", "choke", "radio",
 ] as const;
