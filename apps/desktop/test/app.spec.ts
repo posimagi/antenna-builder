@@ -1307,19 +1307,24 @@ test("parts between the antenna and the radio show the SWR on both sides", async
 test("an issue is reported in the browser, with what the app knows about itself", async ({ app, page }) => {
   await open(page, "Dipole");
   await app.evaluate(({ shell }) => { shell.openExternal = (async (url: string) => { process.env.APP_TEST_URL = url; }) as never; });
-  const opened = () => app.evaluate(() => process.env.APP_TEST_URL ?? ""), form = page.locator("dialog", { hasText: "Report an issue" }), send = form.getByRole("button", { name: "Continue on GitHub" });
+  const opened = () => app.evaluate(() => process.env.APP_TEST_URL ?? ""), form = page.locator("dialog", { hasText: "Report an issue" }), send = form.getByRole("button", { name: "Submit" });
   await pick(page, "Help", "Report an issue…");
-  expect(await form.locator("option:not([disabled])").allTextContents()).toContain("Other");
+  expect((await form.locator("option:not([disabled])").allTextContents()).slice(-2)).toEqual(["Feature Request", "Other"]);
   await expect(send).toBeDisabled();
-  await form.getByLabel("What is it about?").selectOption("Block drawing"); await form.getByRole("textbox").fill("The coax is on the wrong side.\nIt should be on the left.");
+  await form.getByLabel("Category").selectOption("Block drawing");
+  await form.getByLabel("Observed behavior").fill("The coax is on the wrong side.");
+  await expect(send).toBeDisabled();
+  await form.getByLabel("Expected behavior").fill("It should be on the left.");
   await page.keyboard.press("Escape"); await expect(form).toBeHidden();
-  await pick(page, "Help", "Report an issue…"); await expect(form.getByRole("textbox")).toHaveValue(/wrong side/); // closing it loses nothing
+  await pick(page, "Help", "Report an issue…"); await expect(form.getByLabel("Observed behavior")).toHaveValue(/wrong side/);
+  await expect(form.getByLabel("Expected behavior")).toHaveValue(/on the left/);
   await shot(page, "report");
   await send.click();
-  await expect(form.getByRole("status")).toContainText("open in your browser");
+  await expect(form).toBeHidden();
+  await expect.poll(opened).toContain("/issues/new");
   const url = new URL(await opened());
   expect(url.origin + url.pathname).toBe("https://github.com/posimagi/antenna-builder/issues/new"); expect(url.searchParams.get("title")).toBe("Block drawing: The coax is on the wrong side.");
-  expect(url.searchParams.get("body")).toMatch(/It should be on the left\.[^]*Component: Block drawing\nVersion [\d.]+, NEC-5.*, Windows$/);
+  expect(url.searchParams.get("body")).toMatch(/It should be on the left\.[^]*Category: Block drawing\nVersion [\d.]+, NEC-5.*, Windows$/);
 });
 
 test("bands are ticked in a list, which has those of other countries with the global band plan", async ({ page }) => {

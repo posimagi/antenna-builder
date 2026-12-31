@@ -4,9 +4,13 @@ import type { Panes, Settings } from "../../desktop/src/shared/protocol.ts";
 // The site stores its picker choice under this name across all paths on the origin.
 export const themeKey = "k9eo-theme";
 
+function themeCookie() {
+  try { return document.cookie.match(/(?:^|;\s*)k9eo-theme=([^;]*)/)?.[1] ?? null; }
+  catch { return null; }
+}
+
 export function siteTheme(): Settings["theme"] {
-  let choice: string | null = null;
-  try { choice = document.cookie.match(/(?:^|;\s*)k9eo-theme=([^;]*)/)?.[1] ?? null; } catch { /* Cookies can be blocked. */ }
+  let choice = themeCookie();
   if (choice === null) {
     try { choice = localStorage.getItem(themeKey); } catch { /* Storage is optional. */ }
   }
@@ -56,7 +60,13 @@ export class Preferences {
   }
 
   save(patch: Partial<Settings>) {
-    const { keepLocal, ...rest } = patch;
+    const { keepLocal, theme, ...rest } = patch;
+    if (theme) {
+      // The website reads local storage. Clear a legacy cookie so it cannot mask later changes there.
+      if (themeCookie() !== null) document.cookie = `${themeKey}=; Path=/; Max-Age=0`;
+      if (theme === "system") localStorage.removeItem(themeKey);
+      else localStorage.setItem(themeKey, "classic-" + theme);
+    }
     if (keepLocal !== undefined) {
       if (keepLocal) localStorage.setItem(this.consent, "yes");
       else localStorage.removeItem(this.consent);

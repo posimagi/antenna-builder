@@ -1,22 +1,30 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { web } from "../platform.ts";
-import { type Pane, useApp } from "../store.ts";
+import { type Pane, pageScale, useApp } from "../store.ts";
 
 type Page = Pane | "parts" | "inspector";
-const layout = () => !web || (innerWidth >= 1000 && innerHeight >= 560) ? "wide" : innerWidth >= 720 && innerHeight >= 500 ? "tablet" : "phone";
+function layout() {
+  if (!web) return "wide";
+  const zoom = pageScale();
+  const width = innerWidth / zoom, height = innerHeight / zoom;
+  return width >= 1000 && height >= 560 ? "wide" : width >= 720 && height >= 500 ? "tablet" : "phone";
+}
 
 /** The same panes stay mounted as the browser changes size, keeping the camera, chart and edits. */
 export function useWorkspace() {
   const [size, setSize] = useState(layout), [page, setPage] = useState<Page>("blocks");
+  const zoom = useApp(s => s.settings.zoom);
   const choosing = useApp(s => s.choosing), selected = useApp(s => !!s.selected || s.line !== null);
   const compact = size !== "wide", phone = size === "phone";
   const pane = !phone && (page === "parts" || page === "inspector") ? "blocks" : page;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!web) return;
+    document.documentElement.style.setProperty("--page-zoom", String(zoom));
     const resize = () => setSize(layout());
+    resize();
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
-  }, []);
+  }, [zoom]);
   useEffect(() => {
     if (!compact) return;
     useApp.setState({ big: null });

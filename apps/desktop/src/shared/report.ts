@@ -3,19 +3,23 @@
 
 import { REPOSITORY } from "./name.ts";
 
-export const COMPONENTS = ["Block drawing", "Part settings", "Results and charts", "3D view", "Engines", "Opening and saving files", "Installing, starting, and updating", "Other"] as const;
-export type Component = (typeof COMPONENTS)[number];
+export const CATEGORIES = ["Block drawing", "Part settings", "Results and charts", "3D view", "Engines", "Opening and saving files", "Installing, starting, and updating", "Feature Request", "Other"] as const;
+export type Category = (typeof CATEGORIES)[number];
 
-export interface Report { component: Component; text: string; /** What the app adds about itself. */ about: string }
+export interface Report { category: Category; observed: string; expected: string; about: string }
 
 /** Windows opens addresses of up to 2,081 characters. */
 const LONGEST = 2000;
-const PASTE = "(The description was too long to come along. It is on the clipboard: paste it here.)";
+const PASTE = "Paste the report from your clipboard here.";
 
 /** `whole` is false if the text didn't fit. Then `body` has to go another way. */
 export function issueFor(r: Report): { url: string; body: string; whole: boolean } {
-  const text = r.text.trim(), first = text.split(/\r?\n/)[0].trim(), letters = [...first], title = `${r.component}: ${letters.length > 70 ? `${letters.slice(0, 69).join("").trimEnd()}…` : first}`;
-  const foot = `\n\n---\nComponent: ${r.component}\n${r.about}`, url = (body: string) => `${REPOSITORY}/issues/new?${new URLSearchParams({ title, body })}`;
+  const observed = r.observed.trim(), expected = r.expected.trim();
+  const first = observed.split(/\r?\n/)[0].trim(), letters = [...first];
+  const title = `${r.category}: ${letters.length > 70 ? `${letters.slice(0, 69).join("").trimEnd()}…` : first}`;
+  const text = `### Observed behavior\n\n${observed}\n\n### Expected behavior\n\n${expected}`;
+  const foot = `\n\n---\nCategory: ${r.category}\n${r.about}`;
+  const url = (body: string) => `${REPOSITORY}/issues/new?${new URLSearchParams({ title, body })}`;
   const all = url(text + foot), whole = all.length <= LONGEST;
   return { url: whole ? all : url(PASTE + foot), body: text, whole };
 }

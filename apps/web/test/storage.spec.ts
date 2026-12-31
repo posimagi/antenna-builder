@@ -145,6 +145,38 @@ test("the website theme overrides the system and old app preferences", async ({ 
   await expect(html).toHaveCSS("color-scheme", "light");
 });
 
+test("the theme picker shares the site's choices and can return to System", async ({ page, context }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("./");
+  const toggle = page.getByRole("button", { name: "Theme", exact: true });
+  const choices = page.getByRole("menu", { name: "Theme" }).getByRole("menuitemradio");
+  await toggle.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(choices).toHaveText(["System", "Light", "Dark"]);
+  await expect(choices.first()).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(await page.evaluate(() => localStorage.getItem("k9eo-theme"))).toBe("classic-dark");
+  await page.reload();
+  await toggle.click();
+  await expect(choices.last()).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".new")).toBeVisible();
+  await context.addCookies([{ name: "k9eo-theme", value: "dark", url: new URL("/", page.url()).href }]);
+  await toggle.click();
+  await choices.nth(1).click();
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
+  await page.reload();
+  await toggle.click();
+  await expect(choices.nth(1)).toHaveAttribute("aria-checked", "true");
+  await choices.first().click();
+  expect(await page.evaluate(() => localStorage.getItem("k9eo-theme"))).toBeNull();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+});
+
 test("the site cookie takes precedence and app settings stay independent", async ({ page, context }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("./");

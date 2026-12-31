@@ -64,11 +64,72 @@ test("a phone can edit, see results and switch views without losing the project"
   expect(errors).toEqual([]);
 });
 
+test("View zoom scales the editor and leaves the browser shortcuts available", async ({ page }) => {
+  await page.goto("./");
+  const title = page.getByLabel("Project name");
+  const width = async () => (await title.boundingBox())!.width;
+  const original = await width();
+  await menu(page, "View", "Zoom in");
+  await expect.poll(width).toBeGreaterThan(original);
+  await fits(page);
+  await menu(page, "View", "Zoom out");
+  await expect.poll(width).toBeCloseTo(original, 0);
+  await dipole(page);
+  const drawing = page.locator("svg.diagram");
+  await expect(drawing).toBeVisible();
+  const prevented = await drawing.evaluate(el => [
+    ...["+", "-", "0"].map(key => !el.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true }))),
+    !el.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true })),
+  ]);
+  expect(prevented).toEqual([false, false, false, false]);
+  await expect(drawing).not.toHaveClass(/zoomed/);
+  for (let i = 0; i < 5; i++) await menu(page, "View", "Zoom in");
+  await expect(pane(page, "Blocks")).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Theme" })).toBeInViewport();
+  await fits(page);
+  await menu(page, "View", "Reset zoom");
+  await expect.poll(width).toBeCloseTo(original, 0);
+  await expect(drawing).toBeVisible();
+});
+
+test("the issue form sends both fields to a GitHub draft", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.open = url => {
+      document.body.dataset.issue = String(url);
+      return window;
+    };
+  });
+  await page.goto("./");
+  await menu(page, "Help", "Report an issue…");
+  const dialog = page.getByRole("dialog", { name: "Report an issue" });
+  await expect(dialog.locator("label")).toHaveText([/Category/, "Observed behavior", "Expected behavior"]);
+  await expect(dialog.locator("form p")).toHaveCount(0);
+  await expect(dialog.locator(".actions button")).toHaveText(["Submit", "Cancel"]);
+  const submit = dialog.getByRole("button", { name: "Submit" });
+  await dialog.getByLabel("Category").selectOption("Feature Request");
+  await dialog.getByLabel("Observed behavior").fill("The chart is fixed.");
+  await expect(submit).toBeDisabled();
+  await dialog.getByLabel("Expected behavior").fill("Let me resize it.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await menu(page, "Help", "Report an issue…");
+  await submit.click();
+  await expect(dialog).toBeHidden();
+  const issue = new URL((await page.locator("body").getAttribute("data-issue"))!);
+  expect(issue.pathname).toBe("/posimagi/antenna-builder/issues/new");
+  expect(issue.searchParams.get("title")).toBe("Feature Request: The chart is fixed.");
+  expect(issue.searchParams.get("body")).toContain("### Observed behavior\n\nThe chart is fixed.\n\n### Expected behavior\n\nLet me resize it.");
+});
+
 test.describe("touch", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
   test("tap for engine guidance, result explanations, and chart readings", async ({ page }) => {
     await page.goto("./");
-    await page.locator("header .engine").tap();
+    await page.getByRole("button", { name: "Theme", exact: true }).tap();
+    await expect(page.getByRole("menu", { name: "Theme" })).toBeInViewport();
+    await page.getByRole("menuitemradio", { name: "Dark" }).tap();
+    await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+    await page.getByRole("button", { name: "NEC-2", exact: true }).tap();
     await page.getByRole("button", { name: "About Galerkin" }).tap();
     await expect(page.getByRole("tooltip")).toContainText("below ground");
     await expect(page.locator("header .engine")).toContainText("NEC-2");

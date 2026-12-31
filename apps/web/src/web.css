@@ -1,34 +1,65 @@
 /* Use the whole tab. On smaller screens the workspace buttons switch the central pane. */
-html body .app[data-layout] { height:100dvh }
-.engine-controls { display:flex; align-items:center; gap:14px; margin-left:auto; max-width:100% }
+#root {
+  zoom:var(--page-zoom,1);
+  height:calc(100dvh / var(--page-zoom,1));
+  container:workspace / size;
+  min-width:250px;
+  min-height:310px;
+}
+html body .app[data-layout] { height:100% }
+.engine-controls { display:flex; align-items:center; gap:12px; margin-left:auto; max-width:100% }
+.theme-toggle { anchor-name:--theme; display:grid; place-items:center; width:34px; height:34px; padding:0; border-radius:50% }
+.theme-toggle:is(:hover,[aria-expanded=true]) { background:var(--hover); border-color:var(--accent) }
+.grayline { width:23px; height:23px }
+.gl-globe, .gl-term { fill:none; stroke:var(--accent); stroke-width:1.6; stroke-linecap:round }
+.gl-day { fill:#d7d4de }
+.gl-night { fill:#454250 }
+.theme-menu {
+  position-anchor:--theme; inset:50px 12px auto auto; margin:0; padding:5px; min-width:150px;
+  color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 30px rgb(0 0 0/.25);
+}
+@supports (top:anchor(bottom)) {
+  .theme-menu { top:calc(anchor(bottom) + 5px); right:anchor(right) }
+}
+.theme-menu button { display:flex; align-items:center; gap:9px; width:100%; border:0; padding:7px 10px; text-align:left }
+.theme-menu button:focus-visible { outline-offset:-2px; background:var(--hover) }
+.theme-swatch { width:16px; height:16px; border:1px solid var(--line); border-radius:50%; background:linear-gradient(135deg,#f6f5f2 50%,#15141a 50%) }
+[data-theme-choice=light] .theme-swatch { background:linear-gradient(135deg,#f6f5f2 50%,#58219a 50%) }
+[data-theme-choice=dark] .theme-swatch { background:linear-gradient(135deg,#15141a 50%,#a374f2 50%) }
+.theme-menu button[aria-checked=true]::after {
+  content:""; width:5px; height:10px; margin:0 3px 3px auto; border:solid var(--accent); border-width:0 2px 2px 0; transform:rotate(45deg);
+}
 .desktop-download { display:inline-flex; align-items:center; gap:5px; padding:5px 9px; border:1px solid var(--line); border-radius:6px; font-size:13px; font-weight:600; color:var(--accent); text-decoration:none; white-space:nowrap }
 .desktop-download:hover, .desktop-download:focus-visible { color:var(--accent-strong); border-color:currentColor }
-.app[data-layout] .drop { max-height:calc(100dvh - 54px); overflow:auto }
-.app[data-layout] .list { max-width:calc(100vw - 16px); position-try-fallbacks:flip-inline }
+.app[data-layout] .drop { max-height:calc(100cqh - 54px); overflow:auto }
+.app[data-layout] .list { max-width:calc(100cqw - 16px); position-try-fallbacks:flip-inline }
 @supports not (top:anchor(bottom)) {
   .app[data-layout] .list { position:fixed; inset:0; margin:auto }
 }
 .app[data-layout] header .bands { max-height:84px; overflow:auto }
 .app[data-layout] .band { flex:none }
 .app[data-layout] .local-file { overflow-wrap:anywhere }
-.app[data-layout] dialog { max-height:90dvh; overflow:auto }
+.app[data-layout] dialog { width:min(560px,92cqw); max-height:90cqh; overflow:auto }
+.app[data-layout] dialog.wide { width:min(820px,94cqw) }
 .app[data-layout] .sheet { overflow-wrap:anywhere }
 .app[data-layout] :is(.legal, .deck) pre { white-space:pre-wrap }
-.app[data-layout] .legal { max-height:60dvh }
+.app[data-layout] .legal { max-height:60cqh }
 .app[data-layout] .keys { width:100% }
 
 .menu .pick svg { vertical-align:-0.16em }
 .exchange { width:100%; resize:vertical; padding:7px; white-space:pre; font:12px/1.4 monospace; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px }
-.app[data-layout] .menu { max-height:80dvh; overflow:auto; max-width:calc(100vw - 18px) }
+.app[data-layout] .menu { width:min(480px,94cqw); max-height:80cqh; overflow:auto; max-width:calc(100cqw - 18px) }
 @supports not (top:anchor(bottom)) {
   .app[data-layout] .menu { position:fixed; inset:0; margin:auto }
 }
-@media (max-width:620px) {
+@container workspace (max-width:620px) {
   .app[data-layout] .menu { position:fixed; inset:0; margin:auto }
-  .engine-controls { gap:8px }
-  .desktop-download { font-size:12px; padding:4px 6px; white-space:normal }
+  .engine-controls { gap:6px }
+  .engine-controls .engines { min-width:0 }
+  .theme-menu { top:calc(anchor(bottom, 90px) + 5px); max-height:calc(100cqh - 108px); overflow:auto }
+  .desktop-download { flex:none; max-width:43%; font-size:12px; padding:4px 6px; white-space:normal }
   .desktop-download svg { flex:none }
-  .engines .engine { font-size:12px; padding-inline:5px }
+  .engines .engine { font-size:12px; padding-inline:5px; overflow-wrap:anywhere }
 }
 
 .touch-hint { display:none }
@@ -39,15 +70,23 @@ html body .app[data-layout] { height:100dvh }
   .menu li:has(.engine-info) .pick { padding-right:54px }
   .engine-tip { top:calc(50% + 23px) }
 }
-.app[data-layout] .tip-box { max-width:min(300px,100vw - 16px); overflow-wrap:anywhere }
+.app[data-layout] .tip-box { max-width:min(300px,100cqw - 16px); overflow-wrap:anywhere }
 
 /* Keep the panes from running off the edge after resizing a customized window. */
-@media (min-width:1000px) {
-  .app[data-layout=wide] { --middle:320px; --below:180px }
+.app[data-layout=wide] { --middle:320px; --below:180px }
+@container workspace (max-width:1240px) {
+  .app[data-layout=wide] { grid-template-columns:var(--left,270px) minmax(360px,1.3fr) var(--right,minmax(320px,1fr)) }
+}
+@container workspace (max-height:860px) {
+  .app[data-layout=wide] { grid-template-rows:auto var(--view,minmax(150px,1fr)) minmax(200px,1.7fr) var(--checks,auto) }
+}
+@container workspace (max-height:740px) {
+  .app[data-layout=wide] > .results { overflow-y:auto }
+  .app[data-layout=wide] .results .body { min-height:140px }
 }
 body .app[data-pane][data-layout] {
   grid-template-columns:clamp(270px,34%,315px) minmax(0,1fr);
-  grid-template-rows:auto auto minmax(290px,1fr) auto;
+  grid-template-rows:auto auto minmax(0,1fr) auto;
   grid-template-areas:"head head" "left nav" "left work" "left checks";
 }
 .app[data-pane][data-layout] .left { grid-template-rows:minmax(120px,1fr) minmax(160px,1fr) }
@@ -55,7 +94,7 @@ body .app[data-pane][data-layout] {
 .app[data-pane]:not([data-pane=blocks]) > .blocks,
 .app[data-pane]:not([data-pane=view]) > .view,
 .app[data-pane]:not([data-pane=results]) > .results { display:none }
-.app[data-pane] .checks { max-height:clamp(52px,12dvh,130px) }
+.app[data-pane] .checks { max-height:clamp(52px,12cqh,130px) }
 .app[data-pane] .check { overflow-wrap:anywhere }
 .app[data-pane] .new { overflow:auto }
 .app[data-pane] .choices { min-height:115px; flex-grow:1 }
@@ -69,7 +108,7 @@ body .app[data-pane][data-layout] {
 .app[data-pane] .results { overflow-y:auto }
 .app[data-pane] .results .body { min-height:140px }
 .app[data-pane] .polars { max-width:820px; margin:0 auto }
-.pane-nav { grid-area:nav; display:flex; padding:3px; background:var(--panel); border:1px solid var(--line); border-radius:9px }
+.pane-nav { grid-area:nav; display:flex; overflow-x:auto; padding:3px; background:var(--panel); border:1px solid var(--line); border-radius:9px }
 .app .pane-nav button { flex:1 0 auto; border:0; font-weight:600; padding:6px 3px; font-size:13px }
 body .app[data-layout=phone][data-pane] {
   grid-template-columns:minmax(0,1fr);
@@ -93,12 +132,12 @@ body .app[data-layout=phone][data-pane] {
 .app[data-layout=phone] .menubar { position:relative; flex:1 0 250px; max-width:360px }
 .app[data-layout=phone] .entry { position:static; flex:1 }
 .app[data-layout=phone] .top { width:100%; padding:5px 4px }
-.app[data-layout=phone] .drop { width:100%; max-width:calc(100vw - 8px); min-width:0 }
+.app[data-layout=phone] .drop { width:100%; max-width:calc(100cqw - 8px); min-width:0 }
 .app[data-layout=phone] .drop kbd { margin-left:8px }
-.app[data-layout=phone] .list { position:fixed; inset:0; margin:auto; max-height:76dvh }
+.app[data-layout=phone] .list { position:fixed; inset:0; margin:auto; max-height:76cqh }
 .app[data-layout=phone] .list label { padding-block:8px }
 .app[data-layout=phone] .sheet { padding:12px 14px }
-@media (max-width:530px) {
+@container workspace (max-width:530px) {
   .app[data-layout=phone] .menubar { flex-basis:100%; max-width:none }
   .app[data-layout=phone] header .row + .row { display:grid; grid-template-columns:auto minmax(0,1fr) auto }
   .app[data-layout=phone] header .bands { flex-wrap:nowrap; overflow-x:auto }
@@ -109,22 +148,28 @@ body .app[data-layout=phone][data-pane] {
   .app[data-layout=phone] .check { padding:3px; gap:5px }
   .app[data-layout=phone] .chart figcaption { flex-wrap:wrap }
 }
-@media (max-width:360px) {
+@container workspace (max-width:360px) {
   .app .pane-nav button { font-size:12px }
   .app[data-pane] h2 { gap:4px }
   .app[data-pane] .tiles { padding-inline:6px; gap:4px }
   .app[data-pane] .tile span { font-size:11.5px }
   .app[data-pane] .keys kbd { font-size:11px; white-space:normal; overflow-wrap:anywhere }
 }
-@media (max-height:480px) {
-  body .app[data-pane][data-layout] { grid-template-rows:auto auto minmax(220px,1fr) auto }
+@container workspace (max-width:300px) {
+  .app[data-layout=phone] .menubar { min-width:0 }
+  .app[data-layout=phone] .top { padding-inline:2px }
+  .app[data-layout=phone] .desktop-download { font-size:0; gap:0 }
+  .app[data-layout=phone] .engine-controls { flex-wrap:wrap; justify-content:flex-end }
+  .app[data-layout=phone] .pane-nav button { padding-inline:2px }
+}
+@container workspace (max-height:480px) {
   .app[data-pane] .new .top-row button, .app[data-pane] .go { padding-block:4px }
   .app[data-pane] .new { gap:4px; padding:4px 8px }
   .app[data-pane] .choices { min-height:86px }
   .app[data-pane] .check { padding:0 4px }
   .app[data-pane] .checks { padding:4px }
 }
-@media (max-height:480px) and (min-width:600px) {
+@container workspace (max-height:480px) and (min-width:600px) {
   .app[data-layout=phone] .new {
     width:min(780px,100%); display:grid; grid-template-columns:174px minmax(0,1fr);
     grid-template-rows:auto auto minmax(42px,1fr) auto; gap:4px 14px;

@@ -11,6 +11,7 @@ import { useWhole } from "../charts/useWhole.ts";
 import { shown } from "../commands.ts";
 import { Engines } from "./Engines.tsx";
 import { MenuBar } from "./MenuBar.tsx";
+import { ThemePicker } from "./ThemePicker.tsx";
 
 /** What the ground is made of now, as a starting point for custom numbers. */
 const soilNumbers = (p: Project) => { const g = groundOf(p); return g.kind === "real" ? { er: g.er, sigma: g.sigma } : { er: 13, sigma: 0.005 }; };
@@ -91,6 +92,7 @@ export function Header() {
         {web ? <div className="engine-controls">
           <a className="desktop-download" href={REPOSITORY + "/releases"} target="_blank" rel="noopener noreferrer" title="Download for Windows, macOS, or Linux. The desktop app can run your installed NEC-5 or NEC-4.2 directly."><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 2v8m-3-3 3 3 3-3M2 10v3h12v-3" /></svg>Download desktop app</a>
           <Engines />
+          <ThemePicker />
         </div> : <Engines />}
       </div>
       <div className="row"><Bands /><Ground /></div>

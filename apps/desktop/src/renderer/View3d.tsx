@@ -9,6 +9,7 @@ import type { Focus } from "@app/analysis";
 import type { Compiled, Vec3 } from "@app/core";
 import { facing, format } from "@app/core";
 import { standing } from "./posts.ts";
+import { web } from "./platform.ts";
 import { groundOf } from "@app/parts";
 import { logRadius } from "./charts/scale.ts";
 import { Guard } from "./panels/Guard.tsx";
@@ -134,7 +135,11 @@ function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] 
       const ahead = c.target.clone().sub(eye.position).normalize(), far = new THREE.Vector3(...about.current).sub(eye.position).dot(ahead);
       if (far > 0) c.target.copy(eye.position).addScaledVector(ahead, far);
     };
-    gl.domElement.addEventListener("wheel", aim, { capture: true, passive: true });
+    const wheel = (e: WheelEvent) => {
+      if (web && (e.ctrlKey || e.metaKey)) e.stopPropagation(); // Leave browser zoom to the browser.
+      else aim();
+    };
+    gl.domElement.addEventListener("wheel", wheel, { capture: true, passive: true });
     controls.current = c;
     fitted.current = 0;
     /** The arrow keys turn the view, plus and minus go closer and back, and 0 starts afresh. */
@@ -149,7 +154,7 @@ function Rig({ center, radius, subject, small, outline, opened, front: [fx, fy] 
       c.update(); invalidate();
       return true;
     };
-    return () => { camera.current = null; gl.domElement.removeEventListener("wheel", aim, { capture: true }); c.dispose(); };
+    return () => { camera.current = null; gl.domElement.removeEventListener("wheel", wheel, { capture: true }); c.dispose(); };
   }, [eye, gl, invalidate]);
   useEffect(() => {
     const c = controls.current;

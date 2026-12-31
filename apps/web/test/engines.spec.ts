@@ -53,6 +53,7 @@ test("the download link precedes the engine picker, and engine choices persist",
   await page.setViewportSize({ width: 320, height: 568 });
   const group = page.locator("header .engine-controls");
   await expect(group).toBeInViewport();
+  await expect(group.getByRole("button", { name: "Theme" })).toBeInViewport();
   expect(await group.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await pick(page, "NEC-2");
 });

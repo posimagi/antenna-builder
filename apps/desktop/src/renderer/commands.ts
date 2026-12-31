@@ -38,6 +38,24 @@ export const mac = navigator.platform.startsWith("Mac");
 
 const desktop = (section: Section) => web ? [] : [section];
 
+// Browser shortcuts belong to the browser. The View menu scales the whole editor.
+const pageScales = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+function zoomPage(step: number) {
+  const { settings } = useApp.getState();
+  const zoom = step ? pageScales[pageScales.indexOf(settings.zoom) + step] : 1;
+  useApp.setState({ settings: { ...settings, zoom } });
+}
+
+const zoomCommands: Command[] = web ? [
+  { label: "Zoom in", run: () => zoomPage(1), off: s => s.settings.zoom >= pageScales[pageScales.length - 1] },
+  { label: "Zoom out", run: () => zoomPage(-1), off: s => s.settings.zoom <= pageScales[0] },
+  { label: "Reset zoom", run: () => zoomPage(0), off: s => s.settings.zoom === 1 },
+] : [
+  { label: "Zoom in", keys: "Ctrl+Plus", also: ["Ctrl+Shift+Plus", "Ctrl+="], always: true, aside: true, run: () => zoomDrawing(ZOOM_STEP), off: s => !drawing(s) || s.view.zoom >= s.most, hint: `Makes the drawing larger. ${mac ? "⌘" : "Ctrl"} and the mouse wheel do the same` },
+  { label: "Zoom out", keys: "Ctrl+Minus", always: true, aside: true, run: () => zoomDrawing(1 / ZOOM_STEP), off: s => !drawing(s) || s.view.zoom <= 1 },
+  { label: "Reset zoom", keys: "Ctrl+0", always: true, aside: true, run: () => zoomDrawing(0), off: s => !drawing(s) || s.view.zoom <= 1, hint: "Shows all of it" },
+];
+
 export const MENUS: Menu[] = [
   { label: "File", sections: [
     { items: [{ label: "New…", keys: web ? undefined : "Ctrl+N", always: true, run: newAntenna }, { label: "Open…", keys: "Ctrl+O", always: true, run: () => void openProject() }] },
@@ -54,11 +72,7 @@ export const MENUS: Menu[] = [
       { label: "Delete", keys: "Delete", also: ["Backspace"], run: deleteSelection, off: (s) => !s.selected && s.line === null, hint: "Removes the selected part or line" },
     ] },
   ] },
-  { label: "View", sections: [{ items: [
-    { label: "Zoom in", keys: web ? undefined : "Ctrl+Plus", also: web ? undefined : ["Ctrl+Shift+Plus", "Ctrl+="], always: true, aside: true, run: () => zoomDrawing(ZOOM_STEP), off: (s) => !drawing(s) || s.view.zoom >= s.most, hint: `Makes the drawing larger. ${mac ? "⌘" : "Ctrl"} and the mouse wheel do the same` },
-    { label: "Zoom out", keys: web ? undefined : "Ctrl+Minus", always: true, aside: true, run: () => zoomDrawing(1 / ZOOM_STEP), off: (s) => !drawing(s) || s.view.zoom <= 1 },
-    { label: "Reset zoom", keys: web ? undefined : "Ctrl+0", always: true, aside: true, run: () => zoomDrawing(0), off: (s) => !drawing(s) || s.view.zoom <= 1, hint: "Shows all of it" },
-  ] }, ...desktop({ title: "Interface scaling", items: [0.8, 1, 1.25, 1.5, 2].map((z) => choice("zoom", `${z * 100}%`, z)) }),
+  { label: "View", sections: [{ items: zoomCommands }, ...desktop({ title: "Interface scaling", items: [0.8, 1, 1.25, 1.5, 2].map((z) => choice("zoom", `${z * 100}%`, z)) }),
     ...desktop({ title: "Theme", items: [choice("theme", "System", "system", "Follows the system setting"), choice("theme", "Light", "light"), choice("theme", "Dark", "dark")] }),
     { items: [{ label: "Reset interface…", run: () => openDialog("reset"), hint: web ? "Restore the original pane sizes" : "The panes, the window, and the interface scaling" }] }] },
   { label: "Config", sections: [

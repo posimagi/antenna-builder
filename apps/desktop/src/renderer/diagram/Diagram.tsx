@@ -3,7 +3,8 @@ import type { Loss, Side as SideReading } from "@app/analysis";
 import { areasOf, type BlockType, cableAt, canConnect, connect, endIds, format, isPost, isUpright, isWired, mateOf, type Project, references, SPECS, terminalsAt, toInput, updateBlock } from "@app/core";
 import { addPart, type Between, duplicatePart, mountOn, type PartId, partOf, removePart } from "@app/parts";
 import { someWatts } from "../charts/scale.ts";
-import { beginGesture, edit, endGesture, mostZoom, select, selectLine, units, useApp } from "../store.ts";
+import { web } from "../platform.ts";
+import { beginGesture, edit, endGesture, mostZoom, pageScale, select, selectLine, units, useApp } from "../store.ts";
 import { type Bar, BOX, brief, curve, type End, layout, PAIR, type Pin, type Plug, pointOf, project as nearest, type Pt, type Scene, type Side, tapered } from "./layout.ts";
 
 /** While something is being dragged, Esc puts it back, and other keys do nothing. */
@@ -122,7 +123,7 @@ export function Diagram() {
   };
   const wheel = useRef<(e: WheelEvent) => void>(() => {});
   wheel.current = (e) => {
-    if (!e.ctrlKey && !e.metaKey) return; // Ctrl, or ⌘ on a Mac. Pinching on a touchpad arrives as Ctrl with many small steps, and one notch of a wheel as a large one
+    if (web || (!e.ctrlKey && !e.metaKey)) return; // The browser owns modified wheel events on the web.
     e.preventDefault();
     if (drag.current?.t === "pan" || drag.current?.t === "box") return;
     const p = at(e), zoom = clamp(view.zoom * Math.exp(clamp(-(e.deltaMode ? e.deltaY * 33 : e.deltaY) * 0.01, -0.22, 0.22)), 1, most), k = view.zoom / zoom;
@@ -206,7 +207,7 @@ export function Diagram() {
     if (!d) return;
     if (!(e.buttons & 1)) { cancel(); return; } // the button was let go while another program had the mouse
     if (d.t === "pan") {
-      const s = view.zoom * share, x = e.clientX - d.from.x, y = e.clientY - d.from.y;
+      const s = view.zoom * share * pageScale(), x = e.clientX - d.from.x, y = e.clientY - d.from.y;
       if (d.moved || Math.hypot(x, y) > 3) { d.moved = true; goTo({ x: d.mid.x - x / s, y: d.mid.y - y / s }); }
       return;
     }

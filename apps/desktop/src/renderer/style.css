@@ -237,7 +237,7 @@ pre{font:12px/1.4 "Cascadia Mono",Consolas,monospace;white-space:pre-wrap;margin
 .check.error{background:var(--bad-fill)}.check.error b{color:var(--bad)}.check.warn{background:var(--warn-fill)}.check.warn b{color:var(--warn)}.check.info b,.check.ok{color:var(--muted)}
 
 dialog{border:1px solid var(--line);border-radius:10px;padding:0;background:var(--panel);color:var(--ink);width:min(560px,92vw);max-height:88vh}dialog.wide{width:min(820px,94vw)}
-.report{display:grid;gap:12px}.report label{display:grid;gap:5px;justify-items:start}.report textarea{width:100%;font:inherit;color:inherit;resize:vertical;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:6px 8px}.report p{margin:0}.report [role=status]:empty{display:none}
+.report{display:grid;gap:12px}.report .actions{margin-top:0}.report select{width:100%}.report label{display:grid;gap:5px;justify-items:start}.report textarea{width:100%;font:inherit;color:inherit;resize:vertical;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:6px 8px}.report p{margin:0}.report [role=status]:empty{display:none}
 dialog::backdrop{background:rgb(0 0 0/.35)}.sheet{padding:16px 20px 20px;display:flex;flex-direction:column;gap:10px}
 .sheet h1{font-size:18px;display:flex;justify-content:space-between}.app .sheet h2{display:block;padding:0;font-size:14px;color:var(--ink);margin-top:6px}.path{font-size:12.5px;color:var(--muted);word-break:break-all}
 

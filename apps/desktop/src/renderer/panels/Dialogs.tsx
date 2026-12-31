@@ -12,7 +12,7 @@ import { showEngines } from "./Engines.tsx";
 import { NumberInput } from "./Header.tsx";
 import { APP_NAME, REPOSITORY } from "../../shared/name.ts";
 import type { Bridge, License, LocalFile } from "../../shared/protocol.ts";
-import { type Component, COMPONENTS, issueFor } from "../../shared/report.ts";
+import { type Category, CATEGORIES, issueFor } from "../../shared/report.ts";
 import { version } from "../../../package.json";
 import disclaimer from "../../../../../DISCLAIMER.md?raw";
 import license from "../../../../../LICENSE?raw";
@@ -219,28 +219,38 @@ function About({ checking = false }) {
 }
 
 /** Kept while the app runs, so that closing the window by accident loses nothing. */
-let draft: { component: Component | ""; text: string } = { component: "", text: "" };
+const emptyReport = { category: "" as Category | "", observed: "", expected: "" };
+let draft = emptyReport;
 const system = () => /Windows|Mac OS|Linux/.exec(navigator.userAgent)?.[0].replace("Mac OS", "macOS") ?? "unknown system";
 
 function ReportIssue() {
-  const [r, setR] = useState(draft), [said, setSaid] = useState(""), engine = useApp((s) => s.engine), ready = r.component !== "" && r.text.trim() !== "";
-  const about = `Version ${version}${web ? " web " + String(import.meta.env.WEB_COMMIT).slice(0, 8) : ""}, ${engine ? `${engine.name}${engine.version ? ` ${engine.version}` : ""}` : "no engine"}, ${system()}`;
-  const put = (patch: Partial<typeof draft>) => { draft = { ...r, ...patch }; setR(draft); setSaid(""); };
+  const [r, setR] = useState(draft), [error, setError] = useState(""), engine = useApp(s => s.engine);
+  const ready = r.category !== "" && r.observed.trim() !== "" && r.expected.trim() !== "";
+  const put = (patch: Partial<typeof draft>) => { draft = { ...r, ...patch }; setR(draft); setError(""); };
   const go = async () => {
-    if (!ready) return;
-    const issue = issueFor({ component: r.component as Component, text: r.text, about });
-    if (!issue.whole) await navigator.clipboard.writeText(issue.body);
-    window.open(issue.url);
-    draft = { component: "", text: "" }; // the next one starts empty
-    setSaid(issue.whole ? "The issue is open in your browser. Send it from there." : "The issue is open in your browser. Your description is too long to send along, so it was copied: paste it there.");
+    if (!ready || !r.category) return;
+    const about = `Version ${version}${web ? " web " + String(import.meta.env.WEB_COMMIT).slice(0, 8) : ""}, ${engine ? `${engine.name}${engine.version ? ` ${engine.version}` : ""}` : "no engine"}, ${system()}`;
+    const issue = issueFor({ ...r, category: r.category, about });
+    if (!issue.whole) {
+      try { await navigator.clipboard.writeText(issue.body); }
+      catch { setError("Allow clipboard access or shorten the report."); return; }
+    }
+    const tab = window.open(issue.url);
+    if (web && !tab) { setError("Allow pop-ups to open the issue on GitHub."); return; }
+    if (tab) tab.opener = null;
+    draft = emptyReport;
+    openDialog(null);
   };
   return <Shell title="Report an issue">
-    <form className="report" onSubmit={(e) => { e.preventDefault(); void go(); }}>
-      <label>What is it about?<select required value={r.component} onChange={(e) => put({ component: e.target.value as Component })}><option value="" disabled>Choose one</option>{COMPONENTS.map((c) => <option key={c}>{c}</option>)}</select></label>
-      <label>What happened, and what did you expect?<textarea required rows={8} maxLength={20_000} value={r.text} onChange={(e) => put({ text: e.target.value })} /></label>
-      <p className="help">This opens an issue on GitHub in your browser, filled in. You can add pictures there before you send it, and you need a GitHub account. Everyone can read it. The app adds this line: {about}.</p>
-      <div className="actions"><button type="submit" className="primary" disabled={!ready}>Continue on GitHub</button><button type="button" onClick={() => openDialog(null)}>Close</button></div>
-      <p role="status">{said}</p>
+    <form className="report" onSubmit={e => { e.preventDefault(); void go(); }}>
+      {error && <p className="wrong" role="alert">{error}</p>}
+      <label>Category<select required value={r.category} onChange={e => put({ category: e.target.value as Category })}>
+        <option value="" disabled>Choose one</option>
+        {CATEGORIES.map(c => <option key={c}>{c}</option>)}
+      </select></label>
+      <label>Observed behavior<textarea required rows={4} maxLength={20_000} value={r.observed} onChange={e => put({ observed: e.target.value })} /></label>
+      <label>Expected behavior<textarea required rows={4} maxLength={20_000} value={r.expected} onChange={e => put({ expected: e.target.value })} /></label>
+      <div className="actions"><button type="submit" className="primary" disabled={!ready}>Submit</button><button type="button" onClick={() => openDialog(null)}>Cancel</button></div>
     </form>
   </Shell>;
 }
