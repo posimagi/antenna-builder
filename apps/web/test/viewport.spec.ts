@@ -16,7 +16,10 @@ test("a phone can edit, see results and switch views without losing the project"
   await page.goto("./");
   await expect(pane(page, "New")).toBeVisible();
   const bands = page.locator(".pick-bands");
-  await expect(bands.locator("label").first()).toHaveText("2200 m · 135.7 kHz");
+  await expect(bands.locator("label").first()).toHaveText("2200 m · 136 kHz");
+  await expect(bands.getByText("17 m · 18.1 MHz", { exact: true })).toHaveCount(1);
+  await expect(bands.getByText("5 cm · 5.7 GHz", { exact: true })).toHaveCount(1);
+  await expect(bands.getByText("2.5 mm · 122 GHz", { exact: true })).toHaveCount(1);
   await expect(bands.locator("label").last()).toHaveText("1 mm · 241 GHz");
   await expect(bands.locator("label").filter({ hasNotText: " · " })).toHaveCount(0);
   await fits(page);
@@ -102,7 +105,9 @@ test.describe("touch", () => {
     await expect(page.locator(".tip-box")).toBeHidden();
     await expect(page.locator(".inspector .field input").first()).toBeFocused();
     await page.getByRole("button", { name: "Bands", exact: true }).tap();
-    await page.locator("#band-list").getByText("40 m · 7 MHz", { exact: true }).tap();
+    const bands = page.locator("#band-list");
+    await expect(bands.getByText("2200 m · 136 kHz", { exact: true })).toHaveCount(1);
+    await bands.getByText("40 m · 7 MHz", { exact: true }).tap();
     await expect(page.locator(".band.on button").first()).toHaveText("40 m");
     await page.locator(".title").tap();
     await page.getByRole("button", { name: /Ground:/ }).tap();
