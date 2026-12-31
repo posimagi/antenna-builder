@@ -1,7 +1,7 @@
 import { isUnsaved, openProject, useApp } from "../../desktop/src/renderer/store.ts";
 import { BrowserFiles, download, type Pickers } from "./files.ts";
 import { Connection } from "./connection.ts";
-import { Preferences } from "./settings.ts";
+import { Preferences, siteTheme, themeKey } from "./settings.ts";
 import { LocalFiles } from "./storage.ts";
 
 import "./web.css";
@@ -10,6 +10,18 @@ const scope = "antenna-builder:" + new URL(".", location.href).pathname;
 const prefs = new Preferences(scope);
 const files = new BrowserFiles(window as Pickers, handle => { void localFiles.remember(handle); });
 const localFiles = new LocalFiles(scope, prefs, files);
+
+// Follow changes made in another tab, including a return to System.
+function followTheme() {
+  const { settings } = useApp.getState(), theme = siteTheme();
+  if (theme !== settings.theme) useApp.setState({ settings: { ...settings, theme } });
+}
+window.addEventListener("storage", e => { if (e.key === themeKey || e.key === null) followTheme(); });
+window.cookieStore?.addEventListener("change", e => {
+  if ([...e.changed, ...e.deleted].some(c => c.name === themeKey)) followTheme();
+});
+window.addEventListener("focus", followTheme);
+window.addEventListener("pageshow", followTheme);
 
 window.addEventListener("dragover", e => {
   if (e.dataTransfer?.types.includes("Files")) e.preventDefault();

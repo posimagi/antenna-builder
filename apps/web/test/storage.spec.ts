@@ -113,23 +113,58 @@ test("recent handles persist across reloads and saved projects lose their draft"
   await expect(page.locator(".unsaved")).toHaveCount(0);
 });
 
-test("theme and units follow local preferences when available", async ({ page }) => {
+test("the website theme overrides the system and old app preferences", async ({ page, context }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("./");
-  await menu(page, "View", "Dark");
-  await menu(page, "Config", "Feet and inches");
+  await page.evaluate(() => {
+    const path = new URL(".", location.href).pathname;
+    localStorage.setItem("antenna-builder:" + path + ".settings", JSON.stringify({ theme: "dark", units: "feet" }));
+  });
+  await page.reload();
+  const html = page.locator("html");
+  await expect(html).toHaveCSS("color-scheme", "light");
+  await expect(page.locator(".new").getByLabel("Feet and inches")).toBeChecked();
+  await page.getByRole("menuitem", { name: "View" }).click();
+  await expect(page.getByRole("menu", { name: "View" })).not.toContainText("Theme");
+  await page.keyboard.press("Escape");
+
+  const site = await context.newPage();
+  await site.goto("./");
+  await site.evaluate(() => localStorage.setItem("k9eo-theme", "classic-dark"));
+  await expect(html).toHaveCSS("color-scheme", "dark");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(21, 20, 26)");
+  await page.reload();
+  await expect(html).toHaveCSS("color-scheme", "dark");
+  await site.evaluate(() => localStorage.setItem("k9eo-theme", "classic-light"));
+  await expect(html).toHaveCSS("color-scheme", "light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(246, 245, 242)");
+  await site.evaluate(() => localStorage.removeItem("k9eo-theme"));
+  await expect(html).toHaveCSS("color-scheme", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(html).toHaveCSS("color-scheme", "light");
+});
+
+test("the site cookie takes precedence and app settings stay independent", async ({ page, context }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("./");
+  await page.evaluate(() => localStorage.setItem("k9eo-theme", "classic-light"));
+  await context.addCookies([{ name: "k9eo-theme", value: "dark", url: new URL("/", page.url()).href }]);
   await page.reload();
   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  await menu(page, "Config", "Feet and inches");
+  await page.reload();
   await expect(page.locator(".new").getByLabel("Feet and inches")).toBeChecked();
-  await menu(page, "View", "System");
-  await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
-  await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  await context.clearCookies({ name: "k9eo-theme" });
+  await page.reload();
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
 });
 
 test("blocking site storage still allows editing and saving a copy", async ({ page }) => {
   await copies(page);
   await page.addInitScript(() => {
+    Object.defineProperty(document, "cookie", { get() { throw new DOMException("Blocked", "SecurityError"); } });
     for (const key of ["localStorage", "indexedDB"]) Object.defineProperty(window, key, { get() { throw new DOMException("Blocked", "SecurityError"); } });
   });
   await page.goto("./");

@@ -207,7 +207,7 @@ function createWindow() {
   const w = new BrowserWindow({
     ...place, minWidth: LEAST.width, minHeight: LEAST.height, show: false, title: APP_NAME, icon: ICON,
     ...(testing ? { x: -4000, y: 0, skipTaskbar: true } : {}),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#151a18" : "#f3f4f1",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#15141a" : "#f6f5f2",
     webPreferences: { preload: join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, ...(testing ? { backgroundThrottling: false } : {}) },
   });
   win = w;

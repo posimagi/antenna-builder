@@ -1390,7 +1390,7 @@ test("unsaved work is never lost without a question, asked in the colors of the 
   await name.fill("Mine");
   await open(page, "Inverted V");
   await expect(ask).toContainText("“Mine” has changes");
-  expect(await ask.evaluate((d) => getComputedStyle(d).backgroundColor)).toBe("rgb(30, 37, 34)");
+  expect(await ask.evaluate((d) => getComputedStyle(d).backgroundColor)).toBe("rgb(29, 27, 36)");
   await shot(page, "leave");
   await page.keyboard.press("Escape");
   await expect(ask).toHaveCount(0); await expect(name).toHaveValue("Mine"); // staying changes nothing

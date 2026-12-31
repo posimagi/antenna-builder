@@ -59,7 +59,7 @@ export const MENUS: Menu[] = [
     { label: "Zoom out", keys: web ? undefined : "Ctrl+Minus", always: true, aside: true, run: () => zoomDrawing(1 / ZOOM_STEP), off: (s) => !drawing(s) || s.view.zoom <= 1 },
     { label: "Reset zoom", keys: web ? undefined : "Ctrl+0", always: true, aside: true, run: () => zoomDrawing(0), off: (s) => !drawing(s) || s.view.zoom <= 1, hint: "Shows all of it" },
   ] }, ...desktop({ title: "Interface scaling", items: [0.8, 1, 1.25, 1.5, 2].map((z) => choice("zoom", `${z * 100}%`, z)) }),
-    { title: "Theme", items: [choice("theme", "System", "system", "Follows the system setting"), choice("theme", "Light", "light"), choice("theme", "Dark", "dark")] },
+    ...desktop({ title: "Theme", items: [choice("theme", "System", "system", "Follows the system setting"), choice("theme", "Light", "light"), choice("theme", "Dark", "dark")] }),
     { items: [{ label: "Reset interface…", run: () => openDialog("reset"), hint: web ? "Restore the original pane sizes" : "The panes, the window, and the interface scaling" }] }] },
   { label: "Config", sections: [
     { title: "Units", items: [choice("units", "Metric", "metric"), choice("units", "Feet and inches", "feet")] },

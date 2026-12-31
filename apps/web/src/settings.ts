@@ -1,15 +1,28 @@
 import { isWire, WIRES } from "@app/engines/shared";
 import type { Panes, Settings } from "../../desktop/src/shared/protocol.ts";
 
+// The site stores its picker choice under this name across all paths on the origin.
+export const themeKey = "k9eo-theme";
+
+export function siteTheme(): Settings["theme"] {
+  let choice: string | null = null;
+  try { choice = document.cookie.match(/(?:^|;\s*)k9eo-theme=([^;]*)/)?.[1] ?? null; } catch { /* Cookies can be blocked. */ }
+  if (choice === null) {
+    try { choice = localStorage.getItem(themeKey); } catch { /* Storage is optional. */ }
+  }
+  if (choice === "classic-dark" || choice === "dark" || choice === "mocha") return "dark";
+  if (choice === "classic-light" || choice === "light" || choice === "latte") return "light";
+  return "system";
+}
+
 // Only remember the settings that work in a browser.
 export function restore(first: Settings, value: string | null): Settings {
   const settings: Settings = { ...first, engines: [{ path: "nec2", name: "NEC-2", version: "", included: true }, ...WIRES], engine: "nec2", started: false, autoUpdate: false, keepLocal: false };
   try {
-    const { engine, units, region, theme, started, panes } = JSON.parse(value ?? "{}");
+    const { engine, units, region, started, panes } = JSON.parse(value ?? "{}");
     if (isWire(engine)) settings.engine = engine;
     if (units === "metric" || units === "feet") settings.units = units;
     if (region === "us" || region === "global") settings.region = region;
-    if (theme === "system" || theme === "light" || theme === "dark") settings.theme = theme;
     if (typeof started === "boolean") settings.started = started;
     if (panes) {
       const valid: Panes = {};
@@ -39,7 +52,7 @@ export class Preferences {
   read(first: Settings) {
     let value = null;
     try { value = localStorage.getItem(this.key); } catch { /* Storage is optional. */ }
-    return { ...restore(first, value), keepLocal: this.allowed() };
+    return { ...restore(first, value), theme: siteTheme(), keepLocal: this.allowed() };
   }
 
   save(patch: Partial<Settings>) {
@@ -51,8 +64,8 @@ export class Preferences {
     if (Object.keys(rest).length) {
       let previous;
       try { previous = JSON.parse(localStorage.getItem(this.key) ?? "{}"); } catch { /* Replace unreadable settings. */ }
-      const { engine, units, theme, region, started, panes } = { ...previous, ...rest };
-      localStorage.setItem(this.key, JSON.stringify({ engine, units, theme, region, started, panes }));
+      const { engine, units, region, started, panes } = { ...previous, ...rest };
+      localStorage.setItem(this.key, JSON.stringify({ engine, units, region, started, panes }));
     }
   }
 }

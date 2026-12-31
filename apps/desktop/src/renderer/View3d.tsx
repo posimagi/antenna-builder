@@ -18,7 +18,7 @@ import { select, useApp } from "./store.ts";
 function useColors() {
   const read = () => {
     const s = getComputedStyle(document.documentElement), c = (n: string) => new THREE.Color(s.getPropertyValue(n).trim() || "#888");
-    return { support: c("--support"), metal: c("--metal"), quiet: c("--metal-quiet"), hot: c("--metal-hot"), sel: c("--sel"), line: c("--line"), now: c("--now"), north: c("--muted") };
+    return { support: c("--support"), metal: c("--metal"), quiet: c("--metal-quiet"), hot: c("--metal-hot"), sel: c("--sel"), line: c("--grid"), now: c("--now"), north: c("--muted") };
   };
   const [colors, set] = useState(read);
   useEffect(() => {
