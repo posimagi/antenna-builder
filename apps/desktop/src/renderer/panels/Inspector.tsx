@@ -70,7 +70,7 @@ function Field({ label, value, kind, help, computed, step, put, check, places, e
         }} />
   );
   return (
-    <div className={`field${kind === "text" ? " roomy" : ""}`}>
+    <div className="field">
       <label htmlFor={id} title={help}>{label}</label>
       {places?.length ? <span className="combo">{input}<select aria-label={`Usual places for ${label.toLowerCase()}`} value={places.includes(value) ? value : ""}
         onChange={(e) => { if (apply(e.target.value)) setDraft(null); endGesture(); }}>{!places.includes(value) && <option value="" hidden />}{places.map((p) => <option key={p} value={p}>{placeName(p) ?? p}</option>)}</select></span> : input}
@@ -283,7 +283,7 @@ function Target({ at: { band: own, f, go }, word, onBad }: { at: ReturnType<type
     const to = [own, ...bands].find((x) => frequencyIn(bandOf(x), draft) !== null);
     if (to) pick(to, frequencyIn(bandOf(to), draft)!); else mark(true);
   };
-  const quick = [...sectionsOf(band, region).map((s) => ({ label: s.label, f: middleOf(s), about: `The middle of the ${s.label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} section, ${mhz(s.from)} to ${mhz(s.to)} MHz` })), { label: "Mid-band", f: middleOf(band), about: `The middle of the ${band.label} band` }].sort((a, b) => a.f - b.f);
+  const quick = [...sectionsOf(band, region).map((s) => ({ label: s.label, f: middleOf(s), about: `The middle of the ${s.label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} section, ${mhz(s.from)} to ${mhz(s.to)} MHz` })), { label: "Mid-Band", f: middleOf(band), about: `The middle of the ${band.label} band` }].sort((a, b) => a.f - b.f);
   return <>
     <div className="field"><label htmlFor={id}>{word} for</label>
       <input id={id} value={draft ?? `${mhz(f)} MHz`} data-draft={draft === null ? undefined : ""} autoComplete="off" spellCheck={false} aria-invalid={wrong} aria-describedby={wrong ? `${id}h` : undefined}
@@ -391,15 +391,15 @@ export function Inspector() {
   const b = useApp((s) => s.project.blocks.find((x) => x.id === s.selected)), names = useApp((s) => s.compiled.names), line = useApp((s) => s.line);
   const drop = <button className="link danger" title={`Delete (${shown("Delete")})`} onClick={deleteSelection}>Delete</button>;
   if (!b) {
-    return <section className="inspector" aria-label={line === null ? "Selected part" : "Selected line"}><h2>{line === null ? "Selected part" : <>Selected line<span className="grow" />{drop}</>}</h2>
+    return <section className="inspector" aria-label={line === null ? "Selected Part" : "Selected line"}><h2>{line === null ? "Selected Part" : <>Selected line<span className="grow" />{drop}</>}</h2>
       {line === null ? <div className="empty"><p>Select a part to see its settings.</p></div> : <Line index={line} />}</section>;
   }
   const { project, compiled } = useApp.getState(), spec = SPECS[b.type], name = names[b.id] ?? b.id;
   /** What it is, for a part whose own name may not say so. */
   const what = b.name ? blockNames({ ...project, blocks: project.blocks.map((x) => (x.id === b.id ? { ...x, name: undefined } : x)) }, compiled.along, compiled.rails)[b.id] : undefined;
   return (
-    <section className="inspector" aria-label="Selected part" key={b.id} onKeyDown={(e) => { if (e.key === "Escape") leave(e, b.id); }}>
-      <h2>Selected part<span className="grow" /><button className="link" title={`Duplicate (${shown("Ctrl+D")})`} disabled={b.type === "radio"} onClick={duplicateSelection}>Duplicate</button>{drop}</h2>
+    <section className="inspector" aria-label="Selected Part" key={b.id} onKeyDown={(e) => { if (e.key === "Escape") leave(e, b.id); }}>
+      <h2>Selected Part<span className="grow" /><button className="link" title={`Duplicate (${shown("Ctrl+D")})`} disabled={b.type === "radio"} onClick={duplicateSelection}>Duplicate</button>{drop}</h2>
       <div className="fields">
         <input className="name" aria-label="Name" title={`${spec.about} In formulas, it is called ${b.id}.`} maxLength={80} value={b.name ?? ""} placeholder={name} onBlur={() => endGesture()}
           onChange={(e) => { const t = e.target.value; beginGesture(false); edit((p) => updateBlock(p, b.id, { name: t.trim() ? t : undefined })); }}

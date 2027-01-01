@@ -38,7 +38,7 @@ test("a phone can edit, see results and switch views without losing the project"
   await expect(page.locator(".losses")).toBeVisible();
   await expect.poll(() => page.locator(".body.power").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await fits(page);
-  await pane(page, "3D view").click();
+  await pane(page, "3D View").click();
   await page.getByRole("tab", { name: "Dimensions" }).click();
   await expect(page.locator(".coords")).toBeVisible();
   await fits(page);

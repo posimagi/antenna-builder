@@ -196,6 +196,12 @@ export const match = (block: string) => {
 };
 export const deck = () => { const { project, band, focus } = get(); return ask<string>((id) => ({ t: "deck", id, project, band, focus })); };
 
+/** Read a band's figures at a second frequency without moving the active chart. */
+export async function bandFigures(project: Project, band: string, focus: number) {
+  const answer = await ask<Answer | null>((id) => ({ t: "answer", id, q: { project, band, focus, quality: "fine", units: get().settings.units } }));
+  return answer?.focus?.figures;
+}
+
 /** Puts a dipole on the charts that hangs as high as the top of this antenna and faces the way this antenna radiates best. */
 export async function compareWithDipole() {
   const s = get(), dish = s.compiled.aperture, tops = dish ? [dish.at[2]] : s.compiled.strands.flatMap((x) => x.pieces.flatMap((q) => [q.a[2], q.b[2]]));

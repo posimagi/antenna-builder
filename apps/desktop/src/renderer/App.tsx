@@ -70,7 +70,7 @@ export function App() {
       {choosing ? <main className="blocks" aria-label="New antenna"><h2>New antenna<span className="grow" />{!empty && <button className="link" onClick={showDrawing}>Cancel</button>}</h2><NewAntenna /></main>
         : <main className="blocks" aria-label="Blocks" ref={main} tabIndex={-1}><h2>Blocks <span className="key"><span><i className="support" />Support</span><span><i className="metal" />Conductor</span><span><i className="elec" />Feed system</span></span><span className="grow" />{editPart}<Zoom what="the drawing" zoom={zoom} more={() => zoomDrawing(ZOOM_STEP)} less={() => zoomDrawing(1 / ZOOM_STEP)} fit={() => zoomDrawing(0)} />{enlarge("blocks", "the blocks")}</h2><Drawing /></main>}
       <section className="view" role={big === "view" || (compact && pane === "view") ? "main" : undefined} aria-label="3D view and dimensions"><div className="tab-row">
-        <Tabs label="Antenna" panel="view-panel" now={shape} onPick={setShape} all={[["view", "3D view"], ["dimensions", "Dimensions"]]} /><span className="grow" />
+        <Tabs label="Antenna" panel="view-panel" now={shape} onPick={setShape} all={[["view", "3D View"], ["dimensions", "Dimensions"]]} /><span className="grow" />
         {shape === "view" && <Zoom what="the 3D view" more={() => camera.current?.("+")} less={() => camera.current?.("-")} fit={() => camera.current?.("0")} />}{enlarge("view", shape === "view" ? "the 3D view" : "the dimensions")}</div>
         <div className="panel" role="tabpanel" id="view-panel" aria-labelledby={`tab-${shape}`}><View3d hidden={shape !== "view"} />{shape === "dimensions" && <Dimensions />}</div></section>
       <Results main={big === "results" || (compact && pane === "results")} tools={enlarge("results", "the results")} />

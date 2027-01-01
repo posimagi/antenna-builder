@@ -1,6 +1,6 @@
 // Shared arithmetic for the charts and the tables beside them.
 
-import type { Loss } from "@app/analysis";
+import type { Loss, SweepPoint } from "@app/analysis";
 import { mhz } from "@app/parts";
 
 /** An angle in degrees, to one decimal, and to the first digit that counts right above the horizon. */
@@ -44,9 +44,16 @@ export function powerTable(power: number, losses: Loss[]): PowerRow[] {
   })];
 }
 
-export interface SwrSummary { best: { f: number; swr: number }; usable: [number, number] | null }
+export interface SwrSummary<T = { f: number; swr: number }> { best: T; usable: [number, number] | null }
+
+export const closestTo = (points: SweepPoint[], f: number) => points.reduce((b, p) => (Math.abs(p.f - f) < Math.abs(b.f - f) ? p : b), points[0]);
+
+export function impedance({ re, im }: { re: number; im: number }) {
+  const x = +im.toFixed(1);
+  return `${+re.toFixed(1)} ${x < 0 ? "−" : "+"} j${Math.abs(x)}`;
+}
 /** Lowest point, and the stretch around it below a limit, with edges read between the calculated points. */
-export function summarize(points: { f: number; swr: number }[], limit = 2): SwrSummary | null {
+export function summarize<T extends { f: number; swr: number }>(points: T[], limit = 2): SwrSummary<T> | null {
   if (!points.length) return null;
   const i = points.reduce((b, p, k) => (p.swr < points[b].swr ? k : b), 0);
   if (points[i].swr > limit) return { best: points[i], usable: null };
@@ -59,9 +66,9 @@ export function summarize(points: { f: number; swr: number }[], limit = 2): SwrS
   return { best: points[i], usable: [edge(-1), edge(1)] };
 }
 
-/** Where the SWR crosses 2:1. That lies between two calculated points, so 1 kHz is as fine as it gets, or 1 MHz on microwaves. */
+/** Where the SWR crosses the limit. That lies between two calculated points, so 1 kHz is as fine as it gets, or 1 MHz on microwaves. */
 const crossing = (f: number) => mhz(f < 1 ? f : f >= 1000 ? Math.round(f) : Math.round(f * 1000) / 1000);
-/** The range under 2:1. An edge that is a calculated point, such as the edge of the band, is known exactly. Rounding never leaves the best frequency outside. */
+/** An edge that is a calculated point, such as the edge of the band, is known exactly. Rounding never leaves the best frequency outside. */
 export function rangeOf(points: { f: number }[], best: number, [from, to]: [number, number]): string {
   const known = (f: number) => points.some((p) => Math.abs(p.f - f) < 1e-9), text = (f: number, out: boolean) => (known(f) || out ? mhz(f) : crossing(f));
   return `${text(from, +crossing(from) > best)} to ${text(to, +crossing(to) < best)}`;

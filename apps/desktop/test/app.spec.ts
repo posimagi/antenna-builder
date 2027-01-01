@@ -46,7 +46,7 @@ test("every starter opens and gives results", async ({ page }) => {
     await settled(page);
     expect(await number(page, "SWR"), name).toBeLessThan(name === "Off-center-fed dipole" ? 4 : 2); // shown on its lowest band, where it is never close to 50 ohms
     await expect(page.locator(".check.error, .check.warn")).toHaveCount(0);
-    if (file === "remote-tuner") await expect(page.locator(".chart figcaption span")).toHaveText("SWR 1.00 across the whole band. The dashed line is the SWR on the antenna side of the tuner.");
+    if (file === "remote-tuner") await expect(page.locator(".chart .series.untuned")).toBeVisible();
     await page.waitForTimeout(300);
     await shot(page, file);
   }
@@ -58,7 +58,7 @@ test("every starter opens and gives results", async ({ page }) => {
 });
 
 test("a dish shows its beamwidth, fits its feedhorn, and says when it is too small", async ({ page }) => {
-  const field = (name: string) => page.getByRole("region", { name: "Selected part" }).getByLabel(name, { exact: true });
+  const field = (name: string) => page.getByRole("region", { name: "Selected Part" }).getByLabel(name, { exact: true });
   await page.getByRole("checkbox", { name: "20 m · 14 MHz", exact: true }).check(); await expect(page.getByRole("radio", { name: "Dish with feedhorn" })).toBeDisabled(); // not for shortwave
   await page.getByRole("checkbox", { name: "20 m · 14 MHz", exact: true }).uncheck();
   await open(page, "Dish with feedhorn", ["3cm"]); await settled(page);
@@ -109,16 +109,16 @@ test("the 3D view starts with the antenna and its pattern, and the dimensions ar
   await zoom.getByRole("button", { name: "Fit" }).click(); await zoom.getByRole("button", { name: "Fit" }).blur(); expect(await apart(await picture(), both)).toBeLessThan(10);
 
   const tab = (name: string) => view.getByRole("tab", { name, exact: true });
-  await expect(view.getByRole("tab")).toHaveText(["3D view", "Dimensions"]); await expect(tab("3D view")).toHaveAttribute("aria-selected", "true");
+  await expect(view.getByRole("tab")).toHaveText(["3D View", "Dimensions"]); await expect(tab("3D View")).toHaveAttribute("aria-selected", "true");
   await tab("Dimensions").click(); await expect(view.getByRole("tabpanel", { name: "Dimensions" })).toBeVisible(); await expect(view.getByRole("group", { name: "Zoom of the 3D view" })).toHaveCount(0);
   await expect(view.locator("canvas")).toBeHidden(); await expect(view.getByRole("table")).toBeVisible(); await expect(view.getByRole("cell", { name: "Reflector" }).first()).toBeVisible();
   await shot(page, "view-dimensions");
-  await page.keyboard.press("ArrowLeft"); await expect(tab("3D view")).toBeFocused();
-  await expect(view.getByRole("table")).toHaveCount(0); await tab("3D view").blur(); expect(await apart(await picture(), both)).toBeLessThan(10); // seen from the same side as before
+  await page.keyboard.press("ArrowLeft"); await expect(tab("3D View")).toBeFocused();
+  await expect(view.getByRole("table")).toHaveCount(0); await tab("3D View").blur(); expect(await apart(await picture(), both)).toBeLessThan(10); // seen from the same side as before
 });
 
 test("the drawing says which way is to the right, and shows supports on their own side", async ({ page }) => {
-  const way = page.locator(".diagram .way"), side = page.getByRole("region", { name: "Selected part" }), x = async (name: string) => (await page.locator(`.bar[data-block="${name}"]`).boundingBox())!.x;
+  const way = page.locator(".diagram .way"), side = page.getByRole("region", { name: "Selected Part" }), x = async (name: string) => (await page.locator(`.bar[data-block="${name}"]`).boundingBox())!.x;
   await open(page, "Dipole"); await settled(page); await expect(way).toContainText("East →"); await expect(way.locator("title")).toHaveText("This direction is to the right in the drawing, and in the 3D view when it opens.");
   await page.locator(".palette").getByRole("button", { name: "Building", exact: true }).click(); await expect(page.locator('.bar[data-block="building"]')).toBeVisible(); expect(await x("building")).toBeGreaterThan(await x("mast"));
   await side.getByLabel("West", { exact: true }).fill("8 m"); await expect.poll(async () => (await x("building")) < (await x("mast"))).toBe(true);
@@ -126,7 +126,7 @@ test("the drawing says which way is to the right, and shows supports on their ow
 });
 
 test("the direction in the drawing follows the front of a beam", async ({ page }) => {
-  const way = page.locator(".diagram .way"), side = page.getByRole("region", { name: "Selected part" });
+  const way = page.locator(".diagram .way"), side = page.getByRole("region", { name: "Selected Part" });
   await open(page, "Three-element Yagi"); await settled(page); await expect(way).toContainText("North →");
   await page.locator('.bar[data-block="boom"]').focus(); await page.keyboard.press("Enter"); await side.getByLabel("Points toward", { exact: true }).fill("30"); await expect(way).toContainText("Toward 30° →");
 });
@@ -176,17 +176,31 @@ test("results are compared with a dipole, rated, and listed for all bands", asyn
   await page.getByRole("tab", { name: "Pattern" }).click(); await page.locator(".polar").first().hover({ position: { x: 130, y: 60 } }); await expect(page.locator(".readout").first()).toContainText(/, dipole −?\d/);
   await page.locator(".menubar .top", { hasText: "Config" }).click(); await page.locator('.drop [data-label="Feet and inches"]').click(); await expect(page.locator(".legend")).toContainText("Dipole at 26' 3\"");
   await page.locator(".menubar .top", { hasText: "Config" }).click(); await page.locator('.drop [data-label="Metric"]').click(); await expect(page.locator(".legend")).toContainText("Dipole at 8.00 m");
-  await page.getByRole("tab", { name: "All bands" }).click();
+  await page.getByRole("tab", { name: "All Bands" }).click();
   await expect(page.locator(".all-bands tbody tr")).toHaveCount(3);
   await expect(page.locator(".all-bands")).not.toContainText("Calculating");
   await shot(page, "all-bands");
   await page.locator(".all-bands").getByRole("button", { name: "20 m" }).click();
   await expect(page.locator(".band.on")).toContainText("20 m");
   await settled(page);
-  await expect(page.locator("#bands-about")).toHaveText("Frequencies in MHz. Gain, angle, and radiated power are for the middle of each band.");
+  const target = page.getByRole("slider", { name: "Target frequency" });
+  const row = page.locator(".all-bands tr.on");
+  await expect(target).toHaveAttribute("aria-valuetext", "Mid-Band");
+  await expect(row).toContainText("14.175");
+  await expect(row).toContainText("under 3:1");
+  const widths = () => page.locator(".all-bands th").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
+  const before = await widths();
+  await page.getByRole("switch", { name: "10:1 SWR limit" }).click();
+  await expect(row).toContainText("under 10:1");
+  await target.press("ArrowLeft");
+  await expect(target).toHaveAttribute("aria-valuetext", "CW/Digital");
+  await expect(row).toContainText("14.075");
+  await expect(row).not.toContainText("Calculating");
+  expect(await widths()).toEqual(before);
+  await target.press("ArrowRight");
   await page.getByRole("tab", { name: "SWR", exact: true }).click(); await page.getByRole("button", { name: "SWR table" }).click(); await page.getByRole("button", { name: "14.000", exact: true }).click(); await settled(page);
   await expect(page.locator(".legend")).toContainText("The dipole's gain and pattern are for 14.175 MHz."); await page.getByRole("button", { name: "SWR chart" }).click();
-  await page.getByRole("tab", { name: "All bands" }).click(); await expect(page.locator("#bands-about")).toContainText("for the middle of each band, except for 14.000 MHz on 20 m.");
+  await page.getByRole("tab", { name: "All Bands" }).click(); await expect(row).toContainText("14.175");
   await page.getByRole("button", { name: /^Unpin/ }).click();
   await expect(page.locator(".legend")).toHaveCount(0);
 });
@@ -508,7 +522,7 @@ connections:
   await settled(page);
   // The band that works isn't bothered by the other one.
   await expect(chips.nth(0)).toContainText("lowest SWR"); await expect(chips.nth(1)).toHaveText("5 cmtoo large"); await expect(checks).toContainText("No issues found.");
-  await page.getByRole("tab", { name: "All bands" }).click(); await expect(page.locator(".all-bands")).toContainText("Too large"); await expect(page.locator(".all-bands")).not.toContainText("Calculating"); await page.getByRole("tab", { name: "SWR" }).click();
+  await page.getByRole("tab", { name: "All Bands" }).click(); await expect(page.locator(".all-bands")).toContainText("Too large"); await expect(page.locator(".all-bands")).not.toContainText("Calculating"); await page.getByRole("tab", { name: "SWR" }).click();
   await chips.nth(1).click();
   await expect(checks).toContainText("too large to calculate on 5 cm"); await expect(page.locator(".results")).toContainText("20 m still works"); await expect(chips.nth(0)).toContainText("lowest SWR");
   await shot(page, "too-large");
@@ -532,7 +546,7 @@ test("the chip of a band says when its results take a while", async ({ page }) =
   expect(during).toMatchObject({ caption: expect.not.stringContaining("MHz"), chip: "calculating…" });
   // The number from before a change doesn't stay either.
   await expect(chip).toContainText("lowest SWR", { timeout: 60_000 }); await page.locator('.bar[data-block="tower"]').focus(); await page.keyboard.press("Enter");
-  const height = page.getByRole("region", { name: "Selected part" }).getByLabel("Height", { exact: true }); await height.fill("2.2 m"); await height.press("Enter"); await expect(chip.locator("small")).toHaveText("calculating…"); await expect(page.locator(".results")).toHaveClass(/stale/);
+  const height = page.getByRole("region", { name: "Selected Part" }).getByLabel("Height", { exact: true }); await height.fill("2.2 m"); await height.press("Enter"); await expect(chip.locator("small")).toHaveText("calculating…"); await expect(page.locator(".results")).toHaveClass(/stale/);
   await others.getByRole("button").first().click(); await expect(page.locator(".results figcaption")).toContainText("Lowest");
   await chip.getByRole("button", { name: "Remove 2 m" }).click(); await expect(chip).toHaveCount(0); await expect(others).toContainText("lowest SWR");
 });
@@ -667,7 +681,7 @@ test("settings are checked as they are typed, take formulas, and change with the
   await settled(page);
   expect(await number(page, "SWR")).toBeLessThan(longer);
   const target = page.getByLabel("Trim for", { exact: true }), quick = page.getByRole("group", { name: "Frequencies to trim for" });
-  await expect(quick.getByRole("button")).toHaveText([/CW\/digital.*14\.075/, /Mid-band.*14\.175/, /Voice.*14\.250/]);
+  await expect(quick.getByRole("button")).toHaveText([/CW\/Digital.*14\.075/, /Mid-Band.*14\.175/, /Voice.*14\.250/]);
   await quick.getByRole("button", { name: /CW/ }).click();
   await expect(target).toHaveValue("14.075 MHz");
   await settled(page);
@@ -695,7 +709,7 @@ test("settings are checked as they are typed, take formulas, and change with the
 
 test("every setting of every part is on one line, in one column, with its explanation in a tooltip", async ({ page }) => {
   await open(page, "Yagi"); await settled(page);
-  const side = page.getByRole("region", { name: "Selected part" });
+  const side = page.getByRole("region", { name: "Selected Part" });
   const look = () => side.evaluate((el) => {
     const out: string[] = [], pen = document.createElement("canvas").getContext("2d")!, column = new Set<string>();
     for (const f of el.querySelectorAll(".field")) {
@@ -729,7 +743,7 @@ test("every setting of every part is on one line, in one column, with its explan
 
 test("the keyboard goes from a part to its settings and back, and Esc takes back what was typed", async ({ app, page }) => {
   await open(page, "Yagi"); await settled(page);
-  const driven = page.locator('.bar[data-block="driven"]'), side = page.getByRole("region", { name: "Selected part" }), length = side.getByLabel("Length", { exact: true }), name = side.getByLabel("Name", { exact: true });
+  const driven = page.locator('.bar[data-block="driven"]'), side = page.getByRole("region", { name: "Selected Part" }), length = side.getByLabel("Length", { exact: true }), name = side.getByLabel("Name", { exact: true });
   await driven.focus(); await page.keyboard.press("Enter"); await expect(name).toBeVisible(); await expect(driven).toBeFocused();
   await page.keyboard.press("Enter"); await expect(length).toBeFocused();
   const was = await length.inputValue(), readable = page.locator(".tip-box:popover-open");

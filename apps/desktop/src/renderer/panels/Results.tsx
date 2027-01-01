@@ -1,21 +1,23 @@
 import { web } from "../platform.ts";
 import { type ReactNode, useEffect, useState } from "react";
 import { azimuthCut, elevationCut, gainAt, REACH, reach } from "@app/analysis/pattern";
+import { focusPoint } from "@app/analysis";
 import { format } from "@app/core";
-import { bandOf, mhz, middleOf } from "@app/parts";
-import { angle, percent, powerTable, rangeOf, summarize, swrAt } from "../charts/scale.ts";
+import { bandOf, mhz, middleOf, sectionsOf } from "@app/parts";
+import { angle, impedance, percent, powerTable, rangeOf, summarize, swrAt } from "../charts/scale.ts";
 import { brief } from "../diagram/layout.ts";
 import { PolarChart } from "../charts/PolarChart.tsx";
+import { Smith } from "../charts/SmithChart.tsx";
 import { Swr } from "../charts/SwrChart.tsx";
 import { swrText } from "../diagram/Diagram.tsx";
 import { lostEngine, showEngines } from "./Engines.tsx";
-import { compareWithDipole } from "../solver.ts";
+import { bandFigures, compareWithDipole } from "../solver.ts";
 import { openDialog, setBand, setFocus, useApp } from "../store.ts";
 import { Tabs } from "./Tabs.tsx";
 
 /** A gain, or "none" where next to nothing goes. */
 const db = (n: number, unit = "") => (n <= -60 ? "none" : `${n < -0.05 ? "−" : ""}${Math.abs(n).toFixed(1)}${unit}`);
-type Tab = "swr" | "pattern" | "power" | "bands";
+type Tab = "smith" | "swr" | "pattern" | "power" | "bands";
 const Tile = ({ label, value, note, about, good }: { label: string; value: string; note?: string; about: string; good?: boolean }) => {
   const [, number, unit] = /^(.*?)( dBi| dB| up)?$/.exec(value)!;
   return <div className="tile" title={about} role="group" tabIndex={0} aria-label={`${label}: ${value}${note ? `, ${note}` : ""}`}><span>{label}</span><b className={good ? "good" : undefined}>{number}{unit && <i>{unit}</i>}</b>{note && <small>{note}</small>}</div>;
@@ -41,26 +43,89 @@ const ABOUT = {
   error: "Power that this model can't account for.",
 };
 
-/** One line for each band, so that a compromise on one of them doesn't stay hidden. */
-function AllBands() {
-  const bands = useApp((s) => s.project.bands), answers = useApp((s) => s.answers), unfit = useApp((s) => s.unfit), now = useApp((s) => s.band);
-  // Another frequency can be picked on the chart, and a band keeps it until its next calculation.
-  const moved = bands.flatMap((id) => { const f = answers[id]?.focus?.f; return f && Math.abs(f - middleOf(bandOf(id))) > 1e-6 ? [`${mhz(f)} MHz on ${bandOf(id).label}`] : []; });
-  return (
-    <><p className="about" id="bands-about">Frequencies in MHz. Gain, angle, and radiated power are for the middle of each band{moved.length ? `, except for ${moved.join(", ")}` : ""}.</p><table className="all-bands" aria-label="All bands" aria-describedby="bands-about">
+const modes = [
+  { label: "CW/Digital", sections: ["CW/Digital", "CW"] },
+  { label: "Mid-Band", sections: [] },
+  { label: "Voice", sections: ["Voice", "SSB"] },
+  { label: "FM", sections: ["FM"] },
+];
+
+function AllBands({ tuner, onToggle, target, onTarget }: {
+  tuner: boolean; onToggle: () => void; target: string; onTarget: (label: string) => void;
+}) {
+  const bands = useApp((s) => s.project.bands), region = useApp((s) => s.settings.region);
+  const rows = bands.map((id) => ({ band: bandOf(id), sections: sectionsOf(bandOf(id), region) }));
+  const options = modes.filter((mode) => !mode.sections.length || rows.some(({ sections }) => sections.some((s) => mode.sections.includes(s.label))));
+  const selected = options.findIndex((mode) => mode.label === target);
+  const index = selected < 0 ? options.findIndex((mode) => mode.label === "Mid-Band") : selected;
+  const mode = options[index];
+  const limit = tuner ? 10 : 3;
+  return <>
+    <div className="bands-header">
+      <div className="band-target">
+        <input type="range" aria-label="Target frequency" aria-valuetext={mode.label} min={0} max={options.length - 1}
+          value={index} disabled={options.length === 1} onChange={(e) => onTarget(options[+e.target.value].label)} />
+        <div className="target-labels">
+          {options.map(({ label }) => <button key={label} className="plain" aria-pressed={label === mode.label} onClick={() => onTarget(label)}>{label}</button>)}
+        </div>
+      </div>
+      <button className="swr-limit" role="switch" aria-label="10:1 SWR limit" aria-checked={tuner} onClick={onToggle}>
+        <span>3:1</span><span>10:1</span>
+      </button>
+    </div>
+    <table className="all-bands" aria-label="All Bands">
+      <colgroup><col /><col /><col /><col /><col /></colgroup>
       <thead><tr><th>Band</th><th>Lowest SWR</th><th>Gain</th><th>Angle</th><th>Radiated</th></tr></thead>
-      <tbody>{bands.map((id) => {
-        const a = answers[id], sum = a?.whole ? summarize(a.points) : null, g = a?.focus?.figures;
-        return <tr key={id} className={id === now ? "on" : ""}><td><button className="link" onClick={() => setBand(id)}>{bandOf(id).label}</button></td>
-          {a && g ? <><td>{!sum ? <span className="muted">Calculating…</span> : <>{swrText(sum.best.swr)} at {mhz(sum.best.f)}<small>{sum.usable ? `under 2:1 from ${rangeOf(a.points, sum.best.f, sum.usable)}` : "never under 2:1"}</small></>}</td><td>{db(g.gain, " dBi")}<small title={ABOUT[reach(g)]}>{REACH[reach(g)].label} {db(g[reach(g)])}</small></td><td>{angle(g.elevation)}°</td><td>{percent(g.radiated, "<1%")}</td></>
-            : unfit[id] ? <td colSpan={4} className="muted" title={unfit[id].why}>{unfit[id].word[0].toUpperCase() + unfit[id].word.slice(1)}</td> : <td colSpan={4} className="muted">Calculating…</td>}</tr>;
-      })}</tbody></table></>
-  );
+      <tbody>{rows.map(({ band, sections }) => {
+        const section = sections.find((s) => mode.sections.includes(s.label));
+        const frequency = focusPoint(band.id, middleOf(section ?? band));
+        return <BandRow key={band.id} id={band.id} frequency={frequency} limit={limit} />;
+      })}</tbody>
+    </table>
+  </>;
+}
+
+function BandRow({ id, frequency, limit }: { id: string; frequency: number; limit: number }) {
+  const project = useApp((s) => s.project), answer = useApp((s) => s.answers[id]);
+  const unfit = useApp((s) => s.unfit[id]), active = useApp((s) => s.band === id);
+  const ready = answer?.whole && !!answer.focus;
+  const current = answer?.focus?.f === frequency ? answer.focus.figures : undefined;
+  const [reading, setReading] = useState<{ project: typeof project; frequency: number; figures: typeof current }>();
+  const matches = reading?.project === project && reading.frequency === frequency;
+  useEffect(() => {
+    if (!ready || current || matches) return;
+    let cancelled = false;
+    void bandFigures(project, id, frequency).catch(() => undefined).then((figures) => {
+      if (!cancelled) setReading({ project, frequency, figures });
+    });
+    return () => { cancelled = true; };
+  }, [project, id, frequency, ready, current, matches]);
+  const g = current ?? (matches ? reading.figures : undefined);
+  const points = answer?.whole ? answer.points : [];
+  const sum = summarize(points, limit);
+  return <tr className={active ? "on" : ""}>
+    <td>
+      <button className="link" onClick={() => setBand(id)}>{bandOf(id).label}</button>
+      <small title="Target frequency in MHz">{mhz(frequency)}</small>
+    </td>
+    {unfit && !answer?.focus ? <td colSpan={4} className="muted" title={unfit.why}>{unfit.word[0].toUpperCase() + unfit.word.slice(1)}</td> : <>
+      <td>{sum ? <>
+        {swrText(sum.best.swr)} ({impedance(sum.best.z)}) at {mhz(sum.best.f)}
+        <small>{sum.usable ? `under ${limit}:1 from ${rangeOf(points, sum.best.f, sum.usable)}` : `never under ${limit}:1`}</small>
+      </> : <span className="muted">Calculating…</span>}</td>
+      {g ? <>
+        <td>{db(g.gain, " dBi")}<small title={ABOUT[reach(g)]}>{REACH[reach(g)].label} {db(g[reach(g)])}</small></td>
+        <td>{angle(g.elevation)}°</td>
+        <td>{percent(g.radiated, "<1%")}</td>
+      </> : <td colSpan={3} className="muted">{matches ? "Unavailable" : "Calculating…"}</td>}
+    </>}
+  </tr>;
 }
 
 export function Results({ tools, main }: { tools: ReactNode; /** It is the only pane there is. */ main?: boolean }) {
   const role = main ? "main" : undefined;
   const [picked, setTab] = useState<Tab>("swr"), [table, setTable] = useState(false);
+  const [tuner, setTuner] = useState(false), [target, setTarget] = useState("Mid-Band");
   const s = useApp(), tab = picked === "bands" && s.project.bands.length < 2 ? "swr" : picked, answer = s.answers[s.band], focus = answer?.focus;
   const errors = s.compiled.issues.some((i) => i.level === "error");
   const lost = s.engine !== undefined && !s.engine?.ok;
@@ -111,11 +176,12 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
         <Tile label="Radiated" value={percent(f.radiated, "<1%")} note={old ? `${word} ${percent(old.figures.radiated, "<1%")}` : undefined} good={Math.round(f.radiated * 100) > GOOD.radiated} about={ABOUT.radiated} />
       </div>
       {s.stability && !s.stability.stable && <p className="unstable" role="alert"><b>⚠ This calculation isn't stable.</b> {s.stability.reason}</p>}
-      <Tabs label="Results" panel="tab-panel" now={tab} onPick={setTab} all={[["swr", "SWR"], ["pattern", "Pattern"], ["power", "Power"], ...(s.project.bands.length > 1 ? [["bands", "All bands"] as const] : [])]} />
-      {s.pinned && <div className="legend">{((tab === "swr" && !table) || tab === "pattern") && <><span><i className="now" />Now</span><span><i className="pinned" />{word === "dipole" ? pinnedName[0].toUpperCase() + pinnedName.slice(1) : "Pinned"}</span></>}{!pin && <em>{word === "dipole" ? "No results for the dipole on this band yet." : "The pinned version has no results for this band."}</em>}
-        {old && Math.abs(old.f - focus.f) > 1e-6 && <em>{word === "dipole" ? "The dipole's" : "The pinned"} gain and pattern are for {mhz(old.f)} MHz.</em>}</div>}
+      <Tabs label="Results" panel="tab-panel" now={tab} onPick={setTab} all={[["swr", "SWR"], ["smith", "Smith"], ...(s.project.bands.length > 1 ? [["bands", "All Bands"] as const] : []), ["pattern", "Pattern"], ["power", "Power"]]} />
+      {s.pinned && <div className="legend">{((tab === "swr" && !table) || tab === "smith" || tab === "pattern") && <><span><i className="now" />Now</span><span><i className="pinned" />{word === "dipole" ? pinnedName[0].toUpperCase() + pinnedName.slice(1) : "Pinned"}</span></>}{!pin && <em>{word === "dipole" ? "No results for the dipole on this band yet." : "The pinned version has no results for this band."}</em>}
+        {tab !== "bands" && old && Math.abs(old.f - focus.f) > 1e-6 && <em>{word === "dipole" ? "The dipole's" : "The pinned"} gain and pattern are for {mhz(old.f)} MHz.</em>}</div>}
       <div className={`body ${tab}`} role="tabpanel" id="tab-panel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
         {tab === "swr" && <Swr table={table} onTable={setTable} answer={answer} pinned={pin} word={word} focus={s.focus ?? middleOf(bandOf(s.band))} onFocus={setFocus} />}
+        {tab === "smith" && <Smith answer={answer} pinned={pin} focus={s.focus ?? focus.f} onFocus={setFocus} />}
         {tab === "pattern" && <>
           <div className="polar-room"><div className="polars">
             <PolarChart up title={`From the side, toward ${f.bearing}°`} rays={elevationCut(focus.pattern, f.bearing)} pinned={old ? elevationCut(old.pattern, f.bearing) : undefined} outer={outer} word={word} />
@@ -126,7 +192,7 @@ export function Results({ tools, main }: { tools: ReactNode; /** It is the only 
             <tbody><tr><td>dBi</td>{[5, 10, 20, 30, 60].map((a) => <td key={a}>{db(gainAt(focus.pattern, a, f.bearing))}</td>)}</tr>
               {old && <tr><td>Difference</td>{[5, 10, 20, 30, 60].map((a) => { const d = gainAt(focus.pattern, a, f.bearing) - gainAt(old.pattern, a, f.bearing); return <td key={a}>{d >= 0 ? "+" : "−"}{Math.abs(d).toFixed(1)}</td>; })}</tr>}</tbody></table>
         </>}
-        {tab === "bands" && <AllBands />}
+        {tab === "bands" && <AllBands tuner={tuner} onToggle={() => setTuner(!tuner)} target={target} onTarget={setTarget} />}
         {tab === "power" && <>
           <table className="losses" aria-label="Where the power goes">
             <tbody>{powerTable(focus.power, focus.losses).map((r, i) => ({ ...r, i, cut: brief(r.label.replace(/ loss$/, ""), 22) })).map(({ i, cut, ...r }) => (

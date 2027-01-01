@@ -50,7 +50,7 @@ export function useWorkspace() {
   const nav = compact && <nav className="pane-nav" aria-label="Workspace">
     {tab("blocks", choosing ? "New" : "Blocks")}
     {phone && <>{tab("parts", "Parts")}{tab("inspector", "Settings")}</>}
-    {tab("view", "3D view")}{tab("results", "Results")}
+    {tab("view", "3D View")}{tab("results", "Results")}
   </nav>;
   return { compact, nav, pane, size, editPart: phone && selected && <button className="link" onClick={() => setPage("inspector")}>Edit selection</button> };
 }

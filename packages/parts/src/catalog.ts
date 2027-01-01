@@ -134,9 +134,9 @@ export interface Section { label: string; from: number; to: number }
  * no voice.
  */
 const SECTIONS: Record<string, [string, number, number][]> = {
-  "160m": [["CW/digital", 1.8, 1.843], ["Voice", 1.843, 2]], "80m": [["CW/digital", 3.5, 3.6], ["Voice", 3.6, 4]], "40m": [["CW/digital", 7, 7.125], ["Voice", 7.125, 7.3]],
-  "20m": [["CW/digital", 14, 14.15], ["Voice", 14.15, 14.35]], "17m": [["CW/digital", 18.068, 18.11], ["Voice", 18.11, 18.168]], "15m": [["CW/digital", 21, 21.2], ["Voice", 21.2, 21.45]],
-  "12m": [["CW/digital", 24.89, 24.93], ["Voice", 24.93, 24.99]], "10m": [["CW/digital", 28, 28.3], ["Voice", 28.3, 29.3]],
+  "160m": [["CW/Digital", 1.8, 1.843], ["Voice", 1.843, 2]], "80m": [["CW/Digital", 3.5, 3.6], ["Voice", 3.6, 4]], "40m": [["CW/Digital", 7, 7.125], ["Voice", 7.125, 7.3]],
+  "20m": [["CW/Digital", 14, 14.15], ["Voice", 14.15, 14.35]], "17m": [["CW/Digital", 18.068, 18.11], ["Voice", 18.11, 18.168]], "15m": [["CW/Digital", 21, 21.2], ["Voice", 21.2, 21.45]],
+  "12m": [["CW/Digital", 24.89, 24.93], ["Voice", 24.93, 24.99]], "10m": [["CW/Digital", 28, 28.3], ["Voice", 28.3, 29.3]],
   "6m": [["CW", 50, 50.1], ["SSB", 50.1, 50.3], ["FM", 51.1, 54]], "2m": [["CW", 144, 144.1], ["SSB", 144.1, 144.275], ["FM", 146, 148]], "70cm": [["CW", 432, 432.1], ["SSB", 432.1, 432.3], ["FM", 442, 450]],
 };
 /** Outside the United States, modes follow national band plans, but the edges of some bands differ by region. */

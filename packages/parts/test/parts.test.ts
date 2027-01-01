@@ -33,7 +33,7 @@ describe("bands", () => {
       const s = sectionsOf(b);
       s.forEach((x, i) => { expect(x.from).toBeGreaterThanOrEqual(i ? s[i - 1].to : b.from); expect(x.to).toBeGreaterThan(x.from); expect(x.to).toBeLessThanOrEqual(b.to); });
     }
-    expect(sectionsOf(bandOf("20m")).map((s) => [s.label, +middleOf(s).toFixed(4)])).toEqual([["CW/digital", 14.075], ["Voice", 14.25]]);
+    expect(sectionsOf(bandOf("20m")).map((s) => [s.label, +middleOf(s).toFixed(4)])).toEqual([["CW/Digital", 14.075], ["Voice", 14.25]]);
     for (const id of ["30m", "60m"]) expect(sectionsOf(bandOf(id))).toEqual([]); // the middle of the band says it all
   });
   it("reads typed frequencies", () => {

@@ -182,6 +182,32 @@ svg .strong{font-weight:600}svg .reading{fill:var(--elec);font-size:11.5px}svg.s
 }
 .chart{display:flex;flex-direction:column;height:100%}.chart .room{flex:1;min-height:130px}.chart svg{display:block;width:100%;cursor:crosshair}.chart figcaption{display:flex;align-items:start;gap:10px;margin-bottom:6px;font-size:13px;color:var(--muted)}.chart figcaption span{flex:1}.chart .swap{margin:0}
 .grid{stroke:var(--grid);fill:none;stroke-width:1}
+.smith svg{flex:1;min-height:200px}
+.smith .tick{text-anchor:middle;font-size:10px;stroke:var(--panel);stroke-width:2px;paint-order:stroke}
+.swr .chart figcaption{justify-content:flex-end}
+.bands-header{display:flex;align-items:flex-start;gap:10px;margin-bottom:6px}
+.band-target{flex:1;min-width:0;display:grid;justify-items:center}
+.band-target input{width:calc(100% - 33% + 16px);height:20px;padding:0;margin:0;cursor:pointer}
+.band-target:has(.target-labels button:nth-child(4)) input{width:calc(75% + 16px)}
+.band-target:has(.target-labels button:only-child) input{display:none}
+.target-labels{display:flex;width:100%;font-size:12px;color:var(--muted)}
+.target-labels button.plain{flex:1;min-width:0;line-height:1.2}
+.target-labels button[aria-pressed=true]{color:var(--accent);font-weight:600}
+.swr-limit{position:relative;display:grid;grid-template-columns:1fr 1fr;isolation:isolate;padding:2px;border-radius:18px;background:var(--bg);font-size:12px;line-height:24px;color:var(--muted)}
+.swr-limit span{width:44px;position:relative;transition:color .15s ease}
+.swr-limit::before{content:"";position:absolute;inset:2px auto 2px 2px;width:calc(50% - 2px);background:var(--accent);border-radius:14px;transition:transform .15s ease}
+.swr-limit[aria-checked=true]::before{transform:translateX(100%)}
+.swr-limit[aria-checked=false] span:first-child,.swr-limit[aria-checked=true] span:last-child{color:var(--on-accent);font-weight:600}
+@container (max-width:500px){
+  .results .tabs button{font-size:12px;padding-inline:1px}
+  .body.bands .all-bands :is(th,td){font-size:11.5px}
+  .body.bands .all-bands :is(th,td):not(:last-child){padding-right:5px}
+}
+@container (max-width:380px){
+  .target-labels{font-size:10.5px}
+  .bands-header{gap:4px}
+  .swr-limit span{width:36px}
+}
 .polar :is(.ring,.tick){stroke:var(--panel);stroke-width:3px;paint-order:stroke;stroke-linejoin:round}
 .limit{stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 4}
 .series,.grid,.limit,.cross{vector-effect:non-scaling-stroke}.series{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.series.now{stroke:var(--now)}.series.pinned{stroke:var(--pinned)}.series.untuned{stroke:var(--muted);stroke-dasharray:4 4}.series.wash{fill:var(--now);fill-opacity:.1}
@@ -212,7 +238,6 @@ pre{font:12px/1.4 "Cascadia Mono",Consolas,monospace;white-space:pre-wrap;margin
 .name{width:100%;height:32px;font-weight:600;font-size:15px}
 .about{color:var(--muted);font-size:13px;margin:2px 0 8px}
 .field{display:grid;grid-template-columns:minmax(0,1fr) var(--value);gap:1px 8px;align-items:center;margin:6px 0}
-.field.roomy{grid-template-columns:1fr}
 .field label{font-size:13px;position:relative;top:1px}.field input,.field select{width:100%;min-width:0;height:30px}.field output,.comes-to{padding-left:8px;font-style:italic;color:var(--muted);font-size:13px}
 .field select{padding-block:5px 3px} /* the text of a list sits one pixel higher than that of a field */
 .field [title]{cursor:help}.field input[title]{cursor:text}.field select[title]{cursor:default}
@@ -252,10 +277,32 @@ dialog::backdrop{background:rgb(0 0 0/.35)}.sheet{padding:16px 20px 20px;display
 @media (max-height:860px){.app{grid-template-rows:auto var(--view,minmax(150px,1fr)) minmax(200px,1.7fr) var(--checks,auto)}}
 @media (max-width:1240px){.fields{--value:146px}.app{grid-template-columns:var(--left,270px) minmax(360px,1.3fr) var(--right,minmax(320px,1fr))}.key{font-size:11.5px;gap:0 3px}.key i{width:10px;margin-left:4px}.part{font-size:12px;padding-inline:4px}}
 .unstable{margin:0;padding:0 12px 6px;font-size:12.5px;flex:none}.unstable b{color:var(--bad);font-weight:600}
-.body.bands{display:block}.all-bands{width:100%;border-collapse:collapse}.all-bands th,.all-bands td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}.all-bands :is(th,td):last-child{padding-right:0}@container (max-width:420px){.all-bands small{white-space:normal}}@container (max-width:340px){.all-bands :is(th,td){padding-right:5px}}.all-bands th{font-weight:500;color:var(--muted);font-size:12.5px}.all-bands tr.on td{font-weight:600}
+.body.bands{display:block;scrollbar-gutter:stable}.all-bands{width:100%;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.all-bands col:nth-child(1){width:14%}
+.all-bands col:nth-child(2){width:44%}
+.all-bands col:nth-child(3){width:17%}
+.all-bands col:nth-child(4){width:11%}
+.all-bands col:nth-child(5){width:14%}
+.all-bands td{white-space:normal;overflow-wrap:anywhere}
+.all-bands td .link{padding:0}
+@container (max-width:500px){
+  .all-bands col:nth-child(1){width:15%}
+  .all-bands col:nth-child(2){width:39%}
+  .all-bands col:nth-child(4){width:13%}
+  .all-bands col:nth-child(5){width:16%}
+}
+@container (max-width:360px){
+  .all-bands col:nth-child(2){width:35%}
+  .all-bands col:nth-child(3){width:18%}
+  .all-bands col:nth-child(4){width:14%}
+  .all-bands col:nth-child(5){width:18%}
+  .body.bands .all-bands :is(th,td){font-size:11px;padding-right:2px}
+}
+.all-bands th,.all-bands td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}.all-bands :is(th,td):last-child{padding-right:0}.all-bands th{font-weight:500;color:var(--muted);font-size:12.5px}.all-bands tr.on td{font-weight:600}
 input.soil{width:72px}
 .actions-row{display:flex;flex-wrap:wrap;gap:2px 14px;padding:0 10px 4px;flex:none}.actions-row .link{padding:0;white-space:nowrap;font-size:12.5px}
 .tile span{white-space:nowrap}.all-bands small{display:block;font-weight:400;font-size:11.5px}
+@container (max-width:360px){.all-bands small,.all-bands td .link{font-size:11px}}
 /* A small window, or everything enlarged: the panes go below each other, and the page scrolls. */
 .new{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding:8px 14px 14px;width:min(560px,100%);margin:0 auto}
 .new fieldset{border:0;margin:0;padding:0;min-width:0;min-height:0;display:flex;flex-direction:column}.new legend{padding:0 0 5px;font-size:12.5px;font-weight:600;color:var(--muted)}
