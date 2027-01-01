@@ -1,4 +1,4 @@
-# Checks every push to main and every pull request. The web-app branch only builds and tests the static site.
+# Checks the desktop and web apps on every push to main and every pull request.
 # A push to main that passes also gets the next version: 0.0.1 more, a tag, and a release that holds
 # only source code. That release is marked as a pre-release, so that GitHub's "latest release" is always one with a build.
 # Versions such as 0.2.0 and 1.0.0 are made by hand and come with a build, so they are left alone here. See tools/version.mjs.
@@ -6,7 +6,7 @@ name: Check and release
 
 on:
   push:
-    branches: [main, web-app]
+    branches: [main]
   pull_request:
 
 permissions:
@@ -38,7 +38,6 @@ jobs:
           retention-days: 14
 
   check:
-    if: github.ref != 'refs/heads/web-app'
     runs-on: windows-latest # where the app runs. Tests that need NEC-5 are skipped
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
