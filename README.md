@@ -4,6 +4,8 @@ Model amateur radio antennas on your desktop or in a browser. Put together eleme
 
 ## Getting started
 
+**[Run the latest version](https://k9eo.com/software/antenna-builder)** in the browser.
+
 **[Download the latest release](https://github.com/posimagi/antenna-builder/releases/latest)** for Windows, macOS, or Linux.
 
 [INSTALL.md](INSTALL.md) says which file to take, how to open it the first time, and how to build the app from source.
